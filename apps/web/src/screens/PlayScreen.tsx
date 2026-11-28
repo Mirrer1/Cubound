@@ -209,6 +209,8 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
         <section
           ref={sectionRef}
           data-night={night?.phase}
+          // 어둠 판인지만, 값이 안 바뀌어 header 아래 전체 규칙이 수마다 판 전체 스타일을 다시 세지 않음
+          data-night-stage={night ? '' : undefined}
           style={night?.back as CSSProperties | undefined}
           className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.375rem] border border-line bg-base-bg transition-soft-colors"
         >

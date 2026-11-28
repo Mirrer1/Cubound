@@ -678,7 +678,9 @@ html[data-cycle='5'] {
   initial-value: 0;
 }
 
-section[data-night] {
+/* 어둠 판 표시(data-night-stage)는 판 내내 그대로, 바뀌는 data-night 값에 header 아래 전체(*) 규칙을 걸면
+   그 값이 바뀌는 수마다 판까지 다 스타일을 다시 셈(21-3 24수 구르기 끊김) */
+section[data-night-stage] {
   --day-ink: var(--color-ink);
   --day-mute: var(--color-mute);
   --day-faint: var(--color-faint);
@@ -689,7 +691,7 @@ section[data-night] {
   --day-base-bg: var(--color-base-bg);
 }
 
-section[data-night] header {
+section[data-night-stage] header {
   --night-mix: 0;
   --color-ink: color-mix(in srgb, #ebe7f2 calc(var(--night-mix) * 100%), var(--day-ink));
   --color-mute: color-mix(in srgb, #8e889b calc(var(--night-mix) * 100%), var(--day-mute));
@@ -708,7 +710,7 @@ section[data-night] header {
 }
 
 /* 섞는 값이 매 프레임 바뀌어 요소마다 따로 거는 색 전환은 뒤처짐 */
-section[data-night] header * {
+section[data-night-stage] header * {
   transition: none;
 }
 

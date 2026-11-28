@@ -38,7 +38,6 @@ import {
   veilMiddle,
 } from './view'
 import { TILE, blockFaces } from '@/game/iso'
-import { useNightFade } from '@/hooks/useNightFade'
 
 // 왼쪽 위 모서리와 나란하게 누운 얼음 윗면의 광택 면
 const GLOSS_SPOTS: [number, number][] = [
@@ -56,19 +55,17 @@ type Faces = { top: string; left: string; right: string }
 // 어둠 칸의 바닥 타일과 빛 조각 칠, 어둠 세기 --veil은 이 묶음에만
 const Shaded = ({
   on,
-  fade,
   pieces,
   faces,
   children,
 }: {
   on: boolean
-  fade: (element: Element | null) => void
   pieces: ShadePiece[]
   faces: Faces
   children: ReactNode
 }) =>
   on ? (
-    <g ref={fade}>
+    <g>
       {children}
       {pieces.map((piece, i) => (
         <polygon
@@ -148,7 +145,6 @@ const BoardFloor = ({
   const quarters = crack.on && crack.broken === 0 ? crackQuarters(x, y, split, crack.seed) : []
   const shards = crackShards(x, y, crack.broken, depth)
   const collar = swamp.risen >= 0 ? swampCollar(swamp.risen) * swamp.deep : 0
-  const shadeFade = useNightFade(shade?.beat ?? null)
   const goalVeil = shade ? veilMiddle(shade.veil.split(',').map(Number)) : 0
   // 무너져 구덩이로 가라앉는 조각은 한 층 내려가는 동안 칸 빛에서 까만 어둠까지, 구덩이 속은 빛이 안 닿음
   const sinkVeil = shade ? goalVeil + (1 - goalVeil) * Math.min(1, crack.fall / TILE.layer) : null
@@ -164,7 +160,7 @@ const BoardFloor = ({
     <>
       {crack.shadow > 0 && (
         // 어둠 칸에서는 무너진 자리 그림자를 다 어둡게, 아래 까만 구덩이보다 밝으면 어둠 속에 회색 판으로 보임
-        <g ref={shade ? shadeFade : undefined}>
+        <g>
           <polygon
             points={blockFaces(x, y - crack.fall, TILE.width, 0).top}
             style={{
@@ -177,7 +173,7 @@ const BoardFloor = ({
       <g opacity={ground.blockOpacity}>
         {shards.length > 0 ? (
           // 무너지는 동안 어둠 칸의 조각은 가라앉는 만큼 어둡게 고르게 칠함
-          <g ref={shade ? shadeFade : undefined}>
+          <g>
             {shards.map((shard) => (
               <BoardBlock
                 key={shard.key}
@@ -229,7 +225,7 @@ const BoardFloor = ({
           />
         ) : shade && (crack.on || device.lift) ? (
           // 어둠의 무너지는 칸과 엘리베이터는 상자처럼 칸째로 칸 가운데 값 한 색, 줄무늬(빛 층)는 평범한 바닥만
-          <g ref={shadeFade}>
+          <g>
             <BoardBlock
               x={x}
               y={y}
@@ -241,7 +237,7 @@ const BoardFloor = ({
             />
           </g>
         ) : (
-          <Shaded fade={shadeFade} on={shade !== null} pieces={pieces} faces={floorFaces}>
+          <Shaded on={shade !== null} pieces={pieces} faces={floorFaces}>
             <BoardBlock
               x={x}
               y={y}
@@ -364,7 +360,7 @@ const BoardFloor = ({
         )}
         {(device.lift || device.warp) &&
           (shade ? (
-            <g ref={shadeFade}>
+            <g>
               <BoardPlate x={x} y={y} warp={device.warp} grid={veilGrid} />
             </g>
           ) : (
@@ -373,7 +369,7 @@ const BoardFloor = ({
         {ambient.kind === 'warp' &&
           (shade ? (
             // 짝 칸 반짝임은 까마귀처럼 어둠이 내리는 만큼 사라짐, 막 위에 그려져 어둠 속에서 하얗게 보임
-            <g ref={shadeFade} style={{ opacity: 'calc(1 - var(--veil))' }}>
+            <g style={{ opacity: 'calc(1 - var(--veil))' }}>
               <BoardAmbient x={x} y={y} {...ambient} kind="warp" />
             </g>
           ) : (
@@ -394,7 +390,7 @@ const BoardFloor = ({
         )}
         {shade ? (
           // 어둠 칸의 조각도 칸과 같은 한 색
-          <g ref={shadeFade}>
+          <g>
             {quarters.map((quarter) => (
               <BoardBlock
                 key={quarter.key}
@@ -426,7 +422,6 @@ const BoardFloor = ({
           // 어둠 칸의 골 구멍은 칸 어둠 값만큼 어둡게 칠함
           <g className={shade ? 'deco-day' : undefined}>
             <g
-              ref={shade ? shadeFade : undefined}
               className={shade ? 'deco-night' : undefined}
               style={shade ? ({ '--deco-veil': goalVeil } as CSSProperties) : undefined}
             >

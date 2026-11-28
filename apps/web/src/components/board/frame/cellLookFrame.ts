@@ -474,7 +474,7 @@ const keyCount = (o: Record<string, unknown>) => {
   return n
 }
 
-const sameBundle = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+export const sameBundle = (a: Record<string, unknown>, b: Record<string, unknown>) => {
   let n = 0
   for (const key in a) {
     if (!Object.is(a[key], b[key])) return false

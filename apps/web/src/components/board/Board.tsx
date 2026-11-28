@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, useEffect, useMemo, useState } from 'react'
 
 import BoardSlot, { type SlotScene } from './BoardSlot'
 import BoardTether from './BoardTether'
@@ -42,8 +42,18 @@ import { useAmbient } from '@/hooks/useAmbient'
 import { useBoardAnimation } from '@/hooks/useBoardAnimation'
 import { useBoardCamera } from '@/hooks/useBoardCamera'
 import { useLoop } from '@/hooks/useLoop'
-import { useNightFade } from '@/hooks/useNightFade'
+import { useNightFade, useNightTurning, useSteadyBeat } from '@/hooks/useNightFade'
 import { cycleOf, parseStageId } from '@/stages'
+
+// 게임 화면 묶음이 수마다 바꾸는 물려받는 값(어둠 바탕 전환 시간, 가이드 가림막 색), 판 안에서는 안 씀
+// 판 첫 요소에서 고정해 그 값이 바뀔 때 판 요소 수천 개 스타일을 다시 계산하지 않게
+const SCREEN_VARS = {
+  '--night-seconds': 'initial',
+  '--night-delay': 'initial',
+  '--night-ease': 'initial',
+  '--guide-scrim': 'initial',
+  '--guide-wash': 'initial',
+} as CSSProperties
 
 interface BoardProps {
   game: GameState
@@ -153,7 +163,7 @@ const Board = ({
     setGuideShift({ game, shown: guideNight, from: guideFrom })
   }
   // 판 칸 어둠 세기의 수 처음과 끝, 바탕 전환과 같은 시간
-  const beat = useMemo(
+  const moveBeat = useMemo(
     () =>
       nightVeils(
         guideFrom ?? guideNight ?? prevGame,
@@ -162,6 +172,7 @@ const Board = ({
       )?.field ?? null,
     [guideFrom, guideNight, prevGame, game, events],
   )
+  const beat = useSteadyBeat(moveBeat)
   // 다리 막대가 걸친 구덩이 칸과 그림자 다리 칸, 그 위의 물건과 큐브를 그리는 자리
   const bareKeys = [barKeys(scene.bar), ...bridges.keys()].join(' ')
   const cells = useMemo(
@@ -200,7 +211,9 @@ const Board = ({
     scene,
     cells,
   })
-  const view: SlotScene = { ...frame, leanLoop }
+  // 어둠 세기가 바뀌는 중인지 판 하나로 재서 칸 막에 넘김
+  const turning = useNightTurning(beat)
+  const view: SlotScene = { ...frame, leanLoop, turning }
   const drawOrder = railsUnder(
     cubeFirst(
       underWall(scene.tramFrames, heights).reduce(
@@ -270,7 +283,7 @@ const Board = ({
   const boardFade = useNightFade(beat)
 
   return (
-    <svg ref={ref} viewBox={viewBox} className="h-full w-full">
+    <svg ref={ref} viewBox={viewBox} className="h-full w-full" style={SCREEN_VARS}>
       <g ref={boardFade}>
         {ordered.map((cell, i) => (
           <BoardSlot

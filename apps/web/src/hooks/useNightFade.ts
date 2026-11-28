@@ -15,37 +15,58 @@ export const useNightFade = (beat: NightBeat | null) =>
     (element: Element | null) => {
       if (!element || !beat) return
       const target = element as SVGElement | HTMLElement
-      const settle = () => target.style.setProperty('--veil', String(beat.to))
+      // 값이 같으면 다시 쓰지 않음, 지웠다 같은 값을 다시 써도 판 전체 스타일을 다시 셈
+      const put = (value: number) => {
+        if (target.style.getPropertyValue('--veil') !== String(value))
+          target.style.setProperty('--veil', String(value))
+      }
+      const settle = () => put(beat.to)
       const now = performance.now()
       if (!began.has(beat)) began.set(beat, now)
       const over = now - (began.get(beat) ?? now) > (beat.seconds + beat.delay) * 1000 + 30
       if (beat.from === beat.to || over) {
         settle()
-        return () => target.style.removeProperty('--veil')
+        // 다음 박자가 값을 덮어씀, 지우면 수마다 판 전체 스타일을 다시 셈
+        return undefined
       }
-      const fade = element.animate([{ '--veil': beat.from }, { '--veil': beat.to }], {
-        duration: beat.seconds * 1000,
-        delay: beat.delay * 1000,
-        easing: beat.ease,
-        fill: 'both',
-      })
-      const leader = leaders.get(beat)
-      // 진행 위치를 바로 맞춤, 시작 시각만 맞추면 폰 브라우저는 첫 화면을 처음 값으로 그려 새 그림이 번쩍임
-      // 기준 그림이 떼어졌으면 전환이 처음 시작한 시각으로 맞춤, 처음부터 다시 틀면 밝은 값으로 번쩍임
-      if (leader?.currentTime != null) fade.currentTime = leader.currentTime
-      else fade.currentTime = now - (began.get(beat) ?? now)
-      if (!leader || leader.playState === 'idle') leaders.set(beat, fade)
-      fade.finished
-        .then(() => {
-          settle()
-          fade.cancel()
+      // 기다리는 동안은 처음 값만 두고 전환은 기다림이 끝난 때 검
+      // 기다림까지 실은 전환을 바로 걸면 거는 순간 판 전체 스타일을 다시 셈, 큐브가 구르는 도중이라 폰에서 구르기가 끊겼음(21-3 24수)
+      let fade: Animation | null = null
+      const start = () => {
+        fade = element.animate([{ '--veil': beat.from }, { '--veil': beat.to }], {
+          duration: beat.seconds * 1000,
+          easing: beat.ease,
+          fill: 'both',
         })
-        .catch(() => {})
+        const leader = leaders.get(beat)
+        // 진행 위치를 바로 맞춤, 시작 시각만 맞추면 폰 브라우저는 첫 화면을 처음 값으로 그려 새 그림이 번쩍임
+        // 기준 그림이 떼어졌으면 전환이 처음 시작한 시각으로 맞춤, 처음부터 다시 틀면 밝은 값으로 번쩍임
+        if (leader?.currentTime != null) fade.currentTime = leader.currentTime
+        else
+          fade.currentTime = Math.max(
+            0,
+            performance.now() - (began.get(beat) ?? now) - beat.delay * 1000,
+          )
+        if (!leader || leader.playState === 'idle') leaders.set(beat, fade)
+        const own = fade
+        own.finished
+          .then(() => {
+            settle()
+            own.cancel()
+          })
+          .catch(() => {})
+      }
+      const wait = beat.delay * 1000 - (now - (began.get(beat) ?? now))
+      let timer = 0
+      if (wait > 0) {
+        put(beat.from)
+        timer = window.setTimeout(start, wait)
+      } else start()
       return () => {
+        window.clearTimeout(timer)
         // 떼어진 첫 전환은 다음 요소가 이어받음, 개발 모드는 붙였다 떼었다 다시 붙임
-        if (leaders.get(beat) === fade) leaders.delete(beat)
-        fade.cancel()
-        target.style.removeProperty('--veil')
+        if (fade && leaders.get(beat) === fade) leaders.delete(beat)
+        fade?.cancel()
       }
     },
     [beat],
@@ -73,4 +94,16 @@ export const useNightTurning = (beat: NightBeat | null) => {
     }
   }, [beat, turning])
   return turning && settled !== beat
+}
+
+const steady = (beat: NightBeat | null): beat is NightBeat => beat !== null && beat.from === beat.to
+
+// 어둠 세기가 그대로인 수는 같은 값에 닿는 앞 수 박자를 이어 씀
+// 새 박자면 판 전체 --veil을 지웠다 다시 써 수 처음마다 판 전체 스타일을 다시 계산함
+// 앞 수 전환이 아직 도는 중에 다음 수를 눌러도 끝 값으로 튀지 않고 이어 감
+export const useSteadyBeat = (beat: NightBeat | null) => {
+  const [kept, setKept] = useState(beat)
+  const same = kept !== null && kept !== beat && steady(beat) && kept.to === beat.to
+  if (kept !== beat && !same) setKept(beat)
+  return same ? kept : beat
 }
