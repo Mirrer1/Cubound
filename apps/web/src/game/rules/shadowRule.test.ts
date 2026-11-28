@@ -4,16 +4,16 @@ import { solve } from '../solver'
 import type { Stage } from '../types'
 import { play } from './testStages'
 
-// (3,0) (4,0)이 높이 0의 그림자 다리 두 칸, 그 아래 줄은 구덩이
+// (3,0)~(6,0)이 높이 0의 그림자 다리 네 칸, 그 아래 줄은 구덩이
 const SHADOW_STAGE: Stage = {
   version: 1,
   id: 'test-shadow',
   heights: [
-    [0, 0, 0, -1, -1, 0, 0],
-    [0, 0, 0, -1, -1, 0, 0],
+    [0, 0, 0, -1, -1, -1, -1, 0, 0],
+    [0, 0, 0, -1, -1, -1, -1, 0, 0],
   ],
-  shadow: ['...00..', '.......'],
-  start: { x: 6, y: 0 },
+  shadow: ['...0000..', '.........'],
+  start: { x: 8, y: 0 },
   goal: { x: 0, y: 1 },
   entities: [],
 }
@@ -53,26 +53,26 @@ describe('그림자 다리', () => {
     expect(state.moves).toBe(0)
   })
 
-  it('어둠 1수 전부터 올라 어둠 두 수 동안 두 칸 다리를 건넌다', () => {
-    const path = ['down', 'left', 'up', 'left', 'left', 'left'] as const
+  it('어둠 1수 전부터 올라 어둠 네 수 동안 네 칸 다리를 건넌다', () => {
+    const path = ['down', 'left', 'up', 'left', 'left', 'left', 'left', 'left'] as const
     const { state } = play(SHADOW_STAGE, [...path])
 
-    expect(play(SHADOW_STAGE, path.slice(0, 4)).state.player).toEqual({ x: 4, y: 0 })
+    expect(play(SHADOW_STAGE, path.slice(0, 4)).state.player).toEqual({ x: 6, y: 0 })
     expect(state.player).toEqual({ x: 2, y: 0 })
-    expect(state.moves).toBe(6)
+    expect(state.moves).toBe(8)
   })
 
   it('밝아질 때 다리 위의 큐브는 다리에 오르기 전 칸으로 간다', () => {
-    const path = ['right', 'right', 'down', 'up', 'right', 'right'] as const
+    const path = ['right', 'right', 'down', 'up', 'right', 'right', 'right', 'right'] as const
     const { state, events } = play(at(SHADOW_STAGE, 0, 0), [...path])
 
     expect(state.player).toEqual({ x: 2, y: 0 })
-    expect(state.moves).toBe(6)
-    expect(events).toContainEqual({ type: 'returned', from: { x: 4, y: 0 }, to: { x: 2, y: 0 } })
+    expect(state.moves).toBe(8)
+    expect(events).toContainEqual({ type: 'returned', from: { x: 6, y: 0 }, to: { x: 2, y: 0 } })
   })
 
-  it('두 칸 다리는 한쪽에서만 건너진다', () => {
-    expect(solve({ ...at(SHADOW_STAGE, 0, 0), goal: { x: 6, y: 1 } }).status).toBe('unsolvable')
+  it('네 칸 다리는 한쪽에서만 건너진다', () => {
+    expect(solve({ ...at(SHADOW_STAGE, 0, 0), goal: { x: 8, y: 1 } }).status).toBe('unsolvable')
     expect(solve(SHADOW_STAGE).status).toBe('solved')
   })
 
@@ -85,7 +85,7 @@ describe('그림자 다리', () => {
   })
 
   it('어둠에 다리 위로 민 상자는 밝아질 때 그 칸을 다리 높이로 메운다', () => {
-    const path = ['right', 'down', 'up', 'right', 'right', 'left'] as const
+    const path = ['right', 'down', 'up', 'right', 'right', 'left', 'left', 'right'] as const
     const { state, events } = play(BOX_STAGE, [...path])
 
     expect(state.boxes).toEqual([])

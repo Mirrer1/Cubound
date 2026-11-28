@@ -371,7 +371,7 @@ export const es: Partial<Texts> = {
   'stage.21-10': 'Puente de sombra',
   'world.21': 'Reino de la oscuridad que cae',
   'world.21.note':
-    'Cuatro movimientos de luz y dos de oscuridad. La respuesta es qué mirar con luz.',
+    'Cuatro movimientos de luz y cuatro de oscuridad. La respuesta es qué mirar con luz.',
   'world.22': 'Reino de los huesos que andan',
   'world.22.note':
     'Al llegar la oscuridad, las calaveras caminan hacia el cubo. La respuesta es dónde esperar.',

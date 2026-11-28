@@ -1,6 +1,6 @@
 import { type AmbientKind, bridgeAxis } from '../view'
 import { clamp01 } from './curveFrame'
-import { isNightStage, nightBeat } from '@/game/rules'
+import { DARK_FROM, isNightStage, nightBeat } from '@/game/rules'
 import type { GameEvent, GameState, Stage } from '@/game/types'
 
 // 밝아질 때 큐브 되돌림과 다리 사라짐 시간, 막이 걷히는 박자
@@ -59,4 +59,5 @@ export const bridgeLooks = (stage: Stage) =>
 // 짝 칸 반짝임이 어두워지는 도중에 나오면 판 둘레 빛 테두리가 잠깐 보였다 꺼짐
 export const quietAmbient = (game: GameState, kind: AmbientKind) =>
   isNightStage(game.stage) &&
-  ((kind === 'crow' && nightBeat(game) >= 4) || (kind === 'warp' && nightBeat(game) >= 3))
+  ((kind === 'crow' && nightBeat(game) >= DARK_FROM) ||
+    (kind === 'warp' && nightBeat(game) >= DARK_FROM - 1))

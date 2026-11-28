@@ -32,7 +32,7 @@ const walk = (dirs: Direction[]) =>
   dirs.reduce<GameState>((s, d) => move(s, d).state, createState(SHADOW))
 
 // 다리 둘째 칸에 오르는 순간 밝아져 (2,0)으로 돌아가는 수
-const prev = walk(['right', 'right', 'down', 'up', 'right'])
+const prev = walk(['right', 'right', 'down', 'up', 'down', 'up', 'right'])
 const { state: game, events } = move(prev, 'right')
 
 describe('shadowSeconds', () => {
@@ -85,7 +85,7 @@ describe('quietAmbient', () => {
   it('짝 칸은 어둠 1수 전부터 새로 반짝이지 않는다', () => {
     const night = (moves: number) => ({ ...createState(SHADOW), moves })
 
-    expect([2, 3, 4, 5, 6].map((m) => quietAmbient(night(m), 'warp'))).toEqual([
+    expect([2, 3, 4, 7, 8].map((m) => quietAmbient(night(m), 'warp'))).toEqual([
       false,
       true,
       true,

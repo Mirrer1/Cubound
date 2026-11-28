@@ -366,7 +366,7 @@ export const en = {
   'stage.21-10': 'Shadow Bridge',
   'world.21': 'Realm of Falling Dark',
   'world.21.note':
-    'Four moves of light, then two of darkness. What to look at in the light is the answer.',
+    'Four moves of light, then four of darkness. What to look at in the light is the answer.',
   'world.22': 'Realm of Walking Bones',
   'world.22.note': 'When darkness falls, skulls walk toward the cube. Where to wait is the answer.',
   'world.23': 'Realm of Pulling Chains',

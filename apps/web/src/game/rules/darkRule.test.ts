@@ -14,12 +14,12 @@ describe('isNightStage', () => {
 })
 
 describe('isDark', () => {
-  it('네 수 밝고 두 수 어둡다', () => {
-    const darks = [0, 1, 2, 3, 4, 5, 6, 7, 10].map((moves) =>
+  it('네 수 밝고 네 수 어둡다', () => {
+    const darks = [0, 1, 2, 3, 4, 5, 6, 7, 8, 11, 12].map((moves) =>
       isDark({ ...play(NIGHT, []).state, moves }),
     )
 
-    expect(darks).toEqual([false, false, false, false, true, true, false, false, true])
+    expect(darks).toEqual([false, false, false, false, true, true, true, true, false, false, true])
   })
 
   it('20월드까지는 늘 밝다', () => {
