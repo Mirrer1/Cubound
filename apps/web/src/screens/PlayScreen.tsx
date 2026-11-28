@@ -69,7 +69,15 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
   const nextGuide = useGameStore((s) => s.nextGuide)
   const closeGuide = useGameStore((s) => s.closeGuide)
   const [asking, setAsking] = useState(false)
-  const [overview, setOverview] = useState(localOverviewStorage.load)
+  // 스테이지마다 기억한 보기, 다른 스테이지로 옮기면 그 스테이지 값으로 다시 읽음, 재시작은 그대로
+  const [overviewOf, setOverviewOf] = useState(() => ({
+    id: currentId,
+    on: localOverviewStorage.load(currentId),
+  }))
+  if (overviewOf.id !== currentId)
+    setOverviewOf({ id: currentId, on: localOverviewStorage.load(currentId) })
+  const overview =
+    overviewOf.id === currentId ? overviewOf.on : localOverviewStorage.load(currentId)
   const [showsAll, setShowsAll] = useState(true)
   const sectionRef = useRef<HTMLElement>(null)
   const swipeStart = useRef<{ x: number; y: number } | null>(null)
@@ -120,9 +128,9 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
     else restart()
   }, [game, guideStep, restart])
   const toggleOverview = useCallback(() => {
-    setOverview(!overview)
-    localOverviewStorage.save(!overview)
-  }, [overview])
+    setOverviewOf({ id: currentId, on: !overview })
+    localOverviewStorage.save(currentId, !overview)
+  }, [overview, currentId])
   const handleOverview = (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur()
     toggleOverview()

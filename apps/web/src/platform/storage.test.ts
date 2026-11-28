@@ -157,21 +157,30 @@ describe('localSessionStorage', () => {
 })
 
 describe('localOverviewStorage', () => {
-  it('전체 보기를 고른 상태를 다시 읽는다', () => {
-    expect(localOverviewStorage.load()).toBe(false)
+  it('전체 보기를 고른 상태를 스테이지마다 다시 읽는다', () => {
+    expect(localOverviewStorage.load('1-1')).toBe(false)
 
-    localOverviewStorage.save(true)
-    expect(localOverviewStorage.load()).toBe(true)
+    localOverviewStorage.save('1-1', true)
+    expect(localOverviewStorage.load('1-1')).toBe(true)
+    expect(localOverviewStorage.load('1-2')).toBe(false)
 
-    localOverviewStorage.save(false)
-    expect(localOverviewStorage.load()).toBe(false)
+    localOverviewStorage.save('1-1', false)
+    expect(localOverviewStorage.load('1-1')).toBe(false)
+  })
+
+  it('예전 한 값 저장은 버리고 기본 화면으로 시작한다', () => {
+    localStorage.setItem('cubound:overview', 'true')
+
+    expect(localOverviewStorage.load('1-1')).toBe(false)
+    localOverviewStorage.save('1-2', true)
+    expect(localOverviewStorage.load('1-2')).toBe(true)
   })
 
   it('저장소가 막혀도 기본 화면으로 시작한다', () => {
     vi.stubGlobal('localStorage', brokenStorage)
 
-    expect(() => localOverviewStorage.save(true)).not.toThrow()
-    expect(localOverviewStorage.load()).toBe(false)
+    expect(() => localOverviewStorage.save('1-1', true)).not.toThrow()
+    expect(localOverviewStorage.load('1-1')).toBe(false)
   })
 })
 

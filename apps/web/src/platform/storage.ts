@@ -26,8 +26,8 @@ export interface WorldStorage {
 }
 
 export interface OverviewStorage {
-  load: () => boolean
-  save: (overview: boolean) => void
+  load: (stageId: string) => boolean
+  save: (stageId: string, overview: boolean) => void
 }
 
 export interface SelectGuideStorage {
@@ -134,18 +134,37 @@ export const localSessionStorage: SessionStorage = {
   },
 }
 
+// 스테이지마다 고른 보기, 스테이지 id에 켠 상태, 처음 들어간 스테이지는 기본 보기
+// 맵 크기마다 맞는 보기가 달라 한 값으로 나누어 쓰지 않음, 나중에 보기 단계가 늘어도 스테이지마다 기억
+const readOverview = (): Record<string, boolean> => {
+  const saved = localStorage.getItem(OVERVIEW_KEY)
+  if (!saved) return {}
+  try {
+    const parsed: unknown = JSON.parse(saved)
+    // 예전 한 값 저장('true', 'false')은 스테이지 기록이 아니라 버림
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, boolean>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
 // 판 전체를 한 화면에 담는 보기를 고른 상태
 export const localOverviewStorage: OverviewStorage = {
-  load: () => {
+  load: (stageId) => {
     try {
-      return localStorage.getItem(OVERVIEW_KEY) === 'true'
+      return readOverview()[stageId] === true
     } catch {
       return false
     }
   },
-  save: (overview) => {
+  save: (stageId, overview) => {
     try {
-      localStorage.setItem(OVERVIEW_KEY, String(overview))
+      const all = readOverview()
+      if (overview) all[stageId] = true
+      else delete all[stageId]
+      localStorage.setItem(OVERVIEW_KEY, JSON.stringify(all))
     } catch {
       // 이번 세션 진행과 무관한 저장 실패
     }
