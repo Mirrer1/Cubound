@@ -66,6 +66,7 @@ export {
   pileLumps,
   pileReach,
   uvQuad,
+  wallAshTone,
   wallCrumble,
 } from './fireView'
 export {
@@ -206,7 +207,9 @@ export {
   coverPath,
   edgeFade,
   cellVeil,
+  lightReach,
   veilFootprint,
+  pileVeil,
   veilMiddle,
   nightTone,
   veilShapes,

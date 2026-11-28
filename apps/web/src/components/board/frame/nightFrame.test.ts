@@ -29,14 +29,16 @@ const at = (moves: number, stage = NIGHT) => ({ ...createState(stage), moves })
 
 describe('nightDisplay', () => {
   it('밝을 때는 다음 어둠까지 남은 수, 어두울 때는 남은 어둠 수', () => {
-    const shown = [0, 1, 2, 3, 4, 5, 6].map((m) => nightDisplay(at(m)))
+    const shown = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((m) => nightDisplay(at(m)))
 
-    expect(shown.map((s) => s?.left)).toEqual([4, 3, 2, 1, 2, 1, 4])
+    expect(shown.map((s) => s?.left)).toEqual([4, 3, 2, 1, 4, 3, 2, 1, 4])
     expect(shown.map((s) => s?.phase)).toEqual([
       'light',
       'light',
       'light',
       'pre',
+      'dark',
+      'dark',
       'dark',
       'dark',
       'light',
@@ -128,9 +130,9 @@ describe('nightScene', () => {
   })
 
   it('밝아지는 수에 막과 다리가 걷힌다', () => {
-    expect(scene(5, 6, 0)?.field).toBe(1)
-    expect(scene(5, 6, 1)?.field).toBe(0)
-    expect(scene(5, 6, 1)?.bridge).toBe(0)
+    expect(scene(7, 8, 0)?.field).toBe(1)
+    expect(scene(7, 8, 1)?.field).toBe(0)
+    expect(scene(7, 8, 1)?.bridge).toBe(0)
   })
 
   it('20월드까지는 막이 없다', () => {
@@ -263,7 +265,7 @@ describe('stillBoxCover', () => {
 
 describe('nightVeils', () => {
   it('되돌림이 있는 수는 이동 뒤에 바탕 어둠이 걷힌다', () => {
-    const veils = nightVeils(at(5), at(6), [
+    const veils = nightVeils(at(7), at(8), [
       { type: 'moved', from: { x: 0, y: 0 }, to: { x: 1, y: 0 } },
       { type: 'returned', from: { x: 1, y: 0 }, to: { x: 0, y: 0 } },
     ])
@@ -274,9 +276,9 @@ describe('nightVeils', () => {
 
 describe('sinkingBoxCovers', () => {
   it('다리에서 빠지는 상자 칸마다 덮개와 바닥 막 구멍을 낸다', () => {
-    const game = at(6)
+    const game = at(8)
     const night = nightScene({
-      prev: at(5),
+      prev: at(7),
       game,
       events: [{ type: 'shadowFilled', at: { x: 1, y: 0 } }],
       t: 0.5,
@@ -335,7 +337,7 @@ describe('nightVeils 어둠 세기', () => {
   })
 
   it('걷히는 수는 ease-out으로 1에서 0, 앞 상태가 없으면 그대로', () => {
-    expect(nightVeils(at(5), at(6), [])?.field).toMatchObject({ from: 1, to: 0, ease: 'ease-out' })
+    expect(nightVeils(at(7), at(8), [])?.field).toMatchObject({ from: 1, to: 0, ease: 'ease-out' })
     expect(nightVeils(null, at(4), [])?.field).toMatchObject({ from: 1, to: 1 })
   })
 })

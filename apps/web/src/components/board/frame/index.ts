@@ -129,6 +129,7 @@ export {
   type ShadeLook,
   type Slot,
   type SlotFrame,
+  sameSlot,
   slotFrame,
   slotOf,
 } from './slotFrame'

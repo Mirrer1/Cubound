@@ -1,6 +1,6 @@
-import { VEIL_STEPS } from '../view'
+import { VEIL_STEPS, veilMiddle } from '../view'
 import { type boardCells } from './cellFrame'
-import { type cellLook } from './cellLookFrame'
+import { type cellLook, sameBundle, sameCellLook } from './cellLookFrame'
 import {
   type MovingCover,
   type NightBeat,
@@ -70,6 +70,7 @@ export interface SlotFrame {
   sinkCovers: MovingCover[]
   tramCovers: MovingCover[] // 움직이는 발판, to는 발판을 그리는 칸
   covers: MovingCover[] // 바닥 막에서 모양을 잘라 내는 지나가는 것 모두
+  climbFrom: Point | null // 이 수에 큐브가 사다리를 타고 떠나는 칸
 }
 
 export interface Slot extends Look {
@@ -84,7 +85,6 @@ export interface Slot extends Look {
   veil: NightCell | null
   behindGoal: BehindGoal | null
   content: boolean // 칸 위에 그 순간 장면 값으로 얹어 그리는 것
-  beat: NightBeat | null // 화로와 까마귀 칸의 어둠 세기, 그 밖 칸은 null
   shade: ShadeLook | null // 막 대신 타일 색 자체를 어둡게 칠하는 평범한 바닥 칸
 }
 
@@ -93,9 +93,10 @@ export interface ShadeLook {
   veil: string // 윗면 빛 지도, 쉼표로 이음
   sides: string // 옆면 빛 지도, 윗면과 같으면 빈 글자
   inner: string // 판 안쪽 칸을 보는 앞 옆면, 'L'은 왼쪽(아래 칸), 'R'은 오른쪽(오른 칸), 받침 띠도 빛대로
+  shut: string // 같거나 높은 옆 칸에 가려지는 앞 옆면, 'L' 왼쪽, 'R' 오른쪽
   depth: number
   deco: boolean // 바닥 위 장식이 있는 칸, 장식 모양대로 어둠 막을 씌움
-  beat: NightBeat | null
+  ladder?: number // 기댄 사다리 어둠 값, 없으면 칸 가운데 값
 }
 
 // 그 순간 판 전체에서 칸마다 쓰는 값
@@ -145,7 +146,9 @@ export const slotFrame = ({
   const playerCover = night ? cubeCover(night, prevGame, game, scene) : null
   const sinkCovers = night && night.sink < 1 ? sinkingBoxCovers(night, game) : []
   const tramCovers = night ? scene.tramFrames.map((frame) => tramCover(night, frame)) : []
+  const climb = events.find((e) => e.type === 'climbed' && e.via === 'ladder')
   return {
+    climbFrom: climb?.type === 'climbed' ? climb.from : null,
     guideShift: guideFrom !== null,
     game,
     beat,
@@ -206,18 +209,20 @@ const innerFaces = (game: GameState, p: Point) =>
   ((game.heights[p.y + 1]?.[p.x] ?? -1) >= 0 ? 'L' : '') +
   ((game.heights[p.y]?.[p.x + 1] ?? -1) >= 0 ? 'R' : '')
 
-const shadeOf = (
-  veil: NightCell,
-  look: Look['look'],
-  beat: NightBeat | null,
-  inner: string,
-): ShadeLook => ({
+// 같거나 높은 옆 칸에 가려지는 앞 옆면, 무너지는 칸은 작게 그려 틈으로 보여 뺌
+const shutFaces = (game: GameState, p: Point, h: number) => {
+  const covers = (x: number, y: number) =>
+    (game.heights[y]?.[x] ?? -1) >= h && !game.cracks.some((c) => c.x === x && c.y === y)
+  return (covers(p.x, p.y + 1) ? 'L' : '') + (covers(p.x + 1, p.y) ? 'R' : '')
+}
+
+const shadeOf = (veil: NightCell, look: Look['look'], inner: string, shut: string): ShadeLook => ({
   veil: veil.veil,
   sides: veil.sides,
   inner,
+  shut,
   depth: veil.depth,
   deco: decorated(look),
-  beat,
 })
 
 // 빛 층을 그리는 이어진 바닥, 같은 높이의 땅이고 금 간 칸, 장치, 숯 더미, 화로가 없는 칸
@@ -291,7 +296,12 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
       : null
   const floorShade =
     nightVeil && plainFloor(cell, drawn.look)
-      ? shadeOf(nightVeil, drawn.look, frame.beat, innerFaces(game, cell.p))
+      ? shadeOf(
+          nightVeil,
+          drawn.look,
+          innerFaces(game, cell.p),
+          shutFaces(game, cell.p, drawn.look.h),
+        )
       : null
   // 엘리베이터는 요소라 상자, 문처럼 칸 바닥 높이 빛으로 한 색, 빛보다 높은 칸 규칙(윗면 까맘)은 벽 같은 바닥만
   const shade =
@@ -309,6 +319,17 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     drawn.look.iceStone.boat === 0 &&
     drawn.look.water.depth === 0
   const veil = nightVeil && painted ? { ...nightVeil, cover: '' } : nightVeil
+  // 사다리를 타는 수의 사다리는 오르기 첫 3분의 1 동안 다 오른 뒤 밝기로 옮겨 감, 그 뒤 그대로
+  // 큐브가 떠나며 드러나는 사다리가 큐브 빛에 밝은 노랑으로 보였다가 어두워져 번쩍이는 듯했음(21-3 54수)
+  const ladderOf = (start: ShadeLook) => {
+    const from = veilMiddle(start.veil.split(',').map(Number))
+    const end = veilMiddle(night!.settledVeilOf(1)(cell.p, drawn.look.h).top)
+    return Math.round((from + (end - from) * Math.min(1, night!.arrived * 3)) * 100) / 100
+  }
+  const climbed =
+    shade && night && frame.climbFrom && same(frame.climbFrom, cell.p)
+      ? { ...shade, ladder: ladderOf(shade) }
+      : shade
   return {
     ...drawn,
     cell,
@@ -322,7 +343,26 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     veil,
     behindGoal: frame.sunkGoal && frontOfGoal(game.stage.goal, cell.p) ? frame.sunkGoal : null,
     content: drawn.over.overlay || taps.length > 0 || sinkingBox,
-    beat: drawn.look.brazier.on || drawn.look.ambient.kind === 'crow' ? frame.beat : null,
-    shade,
+    shade: climbed,
   }
 }
+
+const sameOrBundle = (a: object | null | undefined, b: object | null | undefined) =>
+  a === b || (!!a && !!b && sameBundle(a as Record<string, unknown>, b as Record<string, unknown>))
+
+// 칸 그림만 그리는 칸(content 없음)의 그릴 값이 앞 프레임과 같은지, 같으면 그 칸은 다시 안 그림
+// 빛이 안 바뀐 칸까지 프레임마다 다시 그려 어두운 수가 끊겼음
+export const sameSlot = (a: Slot, b: Slot) =>
+  !a.content &&
+  !b.content &&
+  a.cell === b.cell &&
+  a.sinkingBox === b.sinkingBox &&
+  a.shownBridge === b.shownBridge &&
+  a.bridgeFade === b.bridgeFade &&
+  a.bridgeLit === b.bridgeLit &&
+  sameOrBundle(a.bridge, b.bridge) &&
+  sameOrBundle(a.bridgeBox, b.bridgeBox) &&
+  sameOrBundle(a.behindGoal, b.behindGoal) &&
+  sameOrBundle(a.shade, b.shade) &&
+  sameOrBundle(a.veil, b.veil) &&
+  sameCellLook(a.look, b.look)

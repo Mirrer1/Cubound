@@ -1,8 +1,6 @@
 import { memo } from 'react'
 
-import { type NightBeat } from './frame'
-import { coverOutline, coverPath, veilFootprint, veilMiddle, veilShapes } from './view'
-import { useNightFade, useNightTurning } from '@/hooks/useNightFade'
+import { coverOutline, coverPath, pileVeil, veilFootprint, veilMiddle, veilShapes } from './view'
 
 // 물건을 뺀 바닥 막 잘라내기 범위 px
 const CLIP = { x: -120, y: -200, width: 240, height: 400 }
@@ -19,7 +17,7 @@ interface BoardNightProps {
   openBackLeft: boolean // 왼쪽 뒤 칸이 없거나 구덩이
   openBackRight: boolean // 오른쪽 뒤 칸이 없거나 구덩이
   hole: string // 지나가는 상자 모양 경로, 바닥 막에서 잘라 냄
-  beat: NightBeat | null
+  edged: boolean // 어둠 세기가 바뀌는 중, 바닥 막을 칸 둘레 안으로
   floor: boolean // 바닥 막, 타일 색을 직접 칠하는 칸은 물건 덮개만
 }
 
@@ -37,22 +35,23 @@ const BoardNight = ({
   openBackLeft,
   openBackRight,
   hole,
-  beat,
+  edged,
   floor,
 }: BoardNightProps) => {
-  const fade = useNightFade(beat)
   const opacityOf = (value: number) => ({ fillOpacity: `calc(var(--veil) * ${value})` })
   const values = veil.split(',').map(Number)
   const sideValues = sides ? sides.split(',').map(Number) : values
+  // 숯 벽 더미(덩이 여럿)는 칸의 밝은 쪽 절반, 상자처럼 블록 하나인 물건은 가운데 값
+  const coverVeil = cover.includes(',') ? pileVeil(values) : veilMiddle(values)
   // 빛 밖 물건 덮개는 둘레를 1px 넓혀 물건 색 실선이 새지 않게, 빛 안은 둘레가 겹쳐 진한 선이 생겨 그대로
-  const coverVeil = veilMiddle(values)
   const dimCover = coverVeil >= 0.98
   const coverStyle = {
     ...opacityOf(coverVeil),
     ...(dimCover
       ? {
           stroke: 'var(--color-night)',
-          strokeWidth: 1,
+          // 2px: 1px면 둘레 반 점이 남아 빛 밖 숯 벽 윤곽이 희미하게 비쳤음(21-2)
+          strokeWidth: 2,
           // 둘레는 거의 다 어두워졌을 때만, 바뀌는 중에는 바닥 막과 겹쳐 검은 선
           strokeOpacity: `calc(max(0, var(--veil) * 10 - 9) * ${coverVeil})`,
         }
@@ -76,15 +75,13 @@ const BoardNight = ({
   const cut = [`M${box.x},${box.y}h${box.w}v${box.h}h${-box.w}Z`, outline && `M${outline}Z`, hole]
     .filter(Boolean)
     .join(' ')
-  // 어둠이 바뀌는 동안은 바닥 막을 칸 둘레 안으로, 다 바뀐 뒤엔 옆 칸과 겹쳐 틈 덮기
-  const turning = useNightTurning(beat)
   const open = {
     left: openLeft,
     right: openRight,
     backLeft: openBackLeft,
     backRight: openBackRight,
   }
-  const edged = turning
+  // 어둠이 바뀌는 동안은 바닥 막을 칸 둘레 안으로, 다 바뀐 뒤엔 옆 칸과 겹쳐 틈 덮기
   const shapes = veilShapes(x, y, depth, values, sideValues, open, edged)
   const rimId = `rim-${x}-${y}`
   const edgeId = `edge-${x}-${y}`
@@ -93,13 +90,13 @@ const BoardNight = ({
 
   if (!floor)
     return outline ? (
-      <g ref={fade} style={{ fill: 'var(--color-night)' }} shapeRendering="crispEdges">
+      <g style={{ fill: 'var(--color-night)' }} shapeRendering="crispEdges">
         {outline && coverEl}
       </g>
     ) : null
 
   return merged ? (
-    <g ref={fade} style={{ fill: 'var(--color-night)' }} shapeRendering="crispEdges">
+    <g style={{ fill: 'var(--color-night)' }} shapeRendering="crispEdges">
       <path d={`M${shapes[0].points}Z ${shape}`} style={opacityOf(values[0])} />
       {dimCover && <path d={shape} style={{ ...coverStyle, fill: 'none' }} />}
       {shapes.slice(1).map((shape, i) => (
@@ -107,7 +104,7 @@ const BoardNight = ({
       ))}
     </g>
   ) : (
-    <g ref={fade} style={{ fill: 'var(--color-night)' }} shapeRendering="crispEdges">
+    <g style={{ fill: 'var(--color-night)' }} shapeRendering="crispEdges">
       {clipped && (
         <clipPath id={clipId}>
           <path d={cut} clipRule="evenodd" />

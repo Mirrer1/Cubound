@@ -127,6 +127,11 @@ export const wallCrumble = (crumble: number) => ({
 // 재 자국 칸 폭 배수
 export const ASH_MARK = 0.5
 
+// 숯 벽 재 자국의 재 색 몫, 부서지는 동안 진했다가 다 부서지면 남는 자국 값으로 이어 옅어짐
+// 다 부서지는 순간 한 번에 옅어지면 어둠에서 재 칸이 깜빡였음(21-1 31수)
+export const wallAshTone = (crumble: number) =>
+  crumble > 0 ? 0.4 + 0.15 * (1 - smooth(crumble)) : 0.4
+
 // 숯 다리가 부서지며 떨어지는 조각 셋
 const BRIDGE_PIECES = [
   { u: -0.22, v: -0.2, scale: 0.42, height: 8, ember: true },

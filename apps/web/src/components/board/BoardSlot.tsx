@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment } from 'react'
+import { type CSSProperties, Fragment, memo } from 'react'
 
 import BoardBar from './BoardBar'
 import BoardBox from './BoardBox'
@@ -14,11 +14,10 @@ import BoardSluice from './BoardSluice'
 import BoardTram from './BoardTram'
 import BoardWater from './BoardWater'
 import BoardWhirlpool from './BoardWhirlpool'
-import { type Slot, type SlotFrame, same } from './frame'
+import { type Slot, type SlotFrame, same, sameSlot } from './frame'
 import { WATER, leanShift, veilMiddle } from './view'
 import { TILE } from '@/game/iso'
 import type { Point } from '@/game/types'
-import { useNightFade } from '@/hooks/useNightFade'
 
 // 가이드로 어둠이 바뀌는 동안 그림자 다리는 칸 어둠 세기만큼 보임
 const BRIDGE_FADE = { opacity: 'var(--veil)' }
@@ -26,6 +25,7 @@ const BRIDGE_FADE = { opacity: 'var(--veil)' }
 // 다시 그리는 칸에만 넘기는 그 순간 판 전체 값
 export interface SlotScene extends SlotFrame {
   leanLoop: (element: Element | null) => void
+  turning: boolean // 이 수의 어둠 세기가 아직 바뀌는 중
 }
 
 // base: 평소 칸 그림, bridge: 그림자 다리만, top: 다리 위로 올라와야 하는 것(다리 위 상자, 큐브)만
@@ -52,7 +52,6 @@ const BoardSlot = ({
   bridgesAbove = false,
 }: BoardSlotProps) => {
   const { cell, look, sinkingBox, bridge, shownBridge, bridgeBox, veil } = slot
-  const coverFade = useNightFade(frame.beat)
   const dark = frame.night !== null
   const showBridge = layer === 'all' || layer === 'bridge' || (layer === 'base' && !bridgesAbove)
   const showTop = layer === 'all' || layer === 'top' || (layer === 'base' && !lifted)
@@ -64,10 +63,7 @@ const BoardSlot = ({
   return cell.bare ? (
     <g>
       {showBridge && bridge && shownBridge > 0 && (
-        <g
-          ref={slot.bridgeFade ? coverFade : undefined}
-          style={slot.bridgeFade ? BRIDGE_FADE : undefined}
-        >
+        <g style={slot.bridgeFade ? BRIDGE_FADE : undefined}>
           <BoardShadow
             x={cell.x}
             y={cell.y - bridge.level * TILE.layer}
@@ -84,7 +80,7 @@ const BoardSlot = ({
       {showTop && bridgeBox && (
         <>
           {/* 다리 위 상자도 덮개 대신 색을 직접 어둡게, 덮개는 테두리가 반쯤 덮여 밝게 샘 */}
-          <g ref={dark ? coverFade : undefined}>
+          <g>
             <BoardBox x={cell.x} y={bridgeBox.top} dim={dark ? bridgeBox.opacity : null} />
           </g>
         </>
@@ -94,10 +90,7 @@ const BoardSlot = ({
   ) : (
     <Fragment>
       {showBridge && sinkingBox && bridge && shownBridge > 0 && (
-        <g
-          ref={slot.bridgeFade ? coverFade : undefined}
-          style={slot.bridgeFade ? BRIDGE_FADE : undefined}
-        >
+        <g style={slot.bridgeFade ? BRIDGE_FADE : undefined}>
           <BoardShadow
             x={cell.x}
             y={cell.y - bridge.level * TILE.layer}
@@ -116,14 +109,13 @@ const BoardSlot = ({
           {...look}
           hidden={look.hidden || sinkingBox}
           behindGoal={slot.behindGoal}
-          beat={slot.beat}
           shade={dark ? slot.shade : null}
         >
           {content}
         </BoardCell>
       )}
       {layer !== 'bridge' && veil && dark && (
-        <BoardNight x={look.x} y={look.y} {...veil} beat={frame.beat} floor={!slot.shade} />
+        <BoardNight x={look.x} y={look.y} {...veil} edged={frame.turning} floor={!slot.shade} />
       )}
     </Fragment>
   )
@@ -144,7 +136,6 @@ const barNight = (
 const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
   const { cell, cellY, look, over, taps, sinkingBox } = slot
   const { scene, night, sinkCovers, boxCover, kegCover, playerCover, leanLoop } = frame
-  const coverFade = useNightFade(frame.beat)
   const dark = frame.night !== null
   const cubeLean = scene.cubeLean
     ? (leanShift(scene.cubeLean.toward, scene.cubeLean.amp) as CSSProperties)
@@ -160,7 +151,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
     <>
       {sinkingBox && (
         // 떨어지는 상자도 다리 위에 있던 때처럼 덮개 대신 색을 직접 어둡게, 바뀌는 순간 모양이 이어짐
-        <g ref={dark ? coverFade : undefined}>
+        <g>
           <BoardBox
             x={cell.x}
             y={cellY - TILE.layer + (night?.sink ?? 0) * TILE.layer}
@@ -185,7 +176,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
       </g>
       {over.tram && (
         // 어둠에서 발판은 상자처럼 한 색, 지나는 칸 막은 발판 모양만큼 비움(tramCover)
-        <g ref={dark ? coverFade : undefined} opacity={over.tram.opacity}>
+        <g opacity={over.tram.opacity}>
           <BoardTram
             x={over.tram.x}
             y={over.tram.y}
@@ -228,7 +219,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
             />
           ) : dark && boxCover && same(box.to, boxCover.to) ? (
             // 어둠에 밀리는 상자는 덮개 대신 색을 직접 어둡게, 덮개는 상자와 어긋나 윗면이 찌그러져 보임
-            <g ref={coverFade}>
+            <g>
               <BoardBox x={box.x} y={box.y} dim={boxCover.opacity} />
             </g>
           ) : (
@@ -236,7 +227,6 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
           )}
           {dark && boxCover && same(box.to, boxCover.to) && brazier.boss && (
             <path
-              ref={coverFade}
               // 점에 맞춰 자르면 움직이는 동안 상자 테두리가 새었다 말았다 번쩍임
               d={boxCover.d}
               style={{
@@ -322,16 +312,19 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
       )}
       <BoardCube scene={scene} drawCube={over.drawCube} lean={cubeLean} leanRef={leanLoop} />
       {dark && !scene.dropping && over.drawCube && playerCover && (
-        <g transform={scene.cubeSquash || undefined}>
-          <path
-            ref={coverFade}
-            // 점에 맞춰 자르면 움직이는 동안 큐브 테두리가 새었다 말았다 번쩍임
-            d={playerCover.d}
-            style={{
-              fill: 'var(--color-night)',
-              fillOpacity: `calc(var(--veil) * ${playerCover.opacity})`,
-            }}
-          />
+        // 내려앉은 칸에 걸친 큐브처럼 큐브 그림이 잘리면 덮개도 같은 선에서 자름
+        // 안 자르면 앞 칸에 가려진 큐브 아랫부분 모양대로 앞 칸 위에 어두운 조각이 보였음(21-1 22수)
+        <g clipPath={scene.cubeClip ? 'url(#crack-cube-clip)' : undefined}>
+          <g transform={scene.cubeSquash || undefined}>
+            <path
+              // 점에 맞춰 자르면 움직이는 동안 큐브 테두리가 새었다 말았다 번쩍임
+              d={playerCover.d}
+              style={{
+                fill: 'var(--color-night)',
+                fillOpacity: `calc(var(--veil) * ${playerCover.opacity})`,
+              }}
+            />
+          </g>
         </g>
       )}
       {taps.map((tap) => (
@@ -364,4 +357,15 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
   )
 }
 
-export default BoardSlot
+// 칸 그림만 그리는 칸은 그릴 값이 같으면 다시 안 그림, 판 값(scene)을 쓰는 칸 위 물건은 늘 다시 그림
+const sameSlotView = (a: BoardSlotProps, b: BoardSlotProps) =>
+  a.layer === b.layer &&
+  a.lifted === b.lifted &&
+  a.under === b.under &&
+  a.cut === b.cut &&
+  a.bridgesAbove === b.bridgesAbove &&
+  (a.frame.night === null) === (b.frame.night === null) &&
+  a.frame.turning === b.frame.turning &&
+  sameSlot(a.slot, b.slot)
+
+export default memo(BoardSlot, sameSlotView)

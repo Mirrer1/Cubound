@@ -5,6 +5,7 @@ import {
   coverOutline,
   coverPath,
   edgeFade,
+  lightReach,
   lightVeil,
   shadeShapes,
   veilFootprint,
@@ -52,6 +53,15 @@ describe('cellVeil', () => {
 
   it('켜지는 빛은 무게만큼 옅게 한다', () => {
     expect(cellVeil([{ ...CUBE, weight: 0.5 }], 2, 2)).toEqual([0.6])
+  })
+
+  it('빛이 닿는 거리 밖 칸은 1, 닿는 거리 끝 칸은 빛을 받음', () => {
+    for (const wide of [false, true]) {
+      const light = { ...CUBE, wide }
+      const reach = lightReach(wide)
+      expect(cellVeil([light], 2 + reach, 2)).toEqual([1])
+      expect(cellVeil([light], 2 + reach - 1, 2 + reach - 1).some((v) => v < 1)).toBe(true)
+    }
   })
 })
 

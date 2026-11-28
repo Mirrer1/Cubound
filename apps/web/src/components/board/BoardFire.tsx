@@ -21,6 +21,7 @@ import {
   logQuads,
   lumpTops,
   pileLumps,
+  wallAshTone,
   wallCrumble,
 } from './view'
 import { TILE, blockFaces } from '@/game/iso'
@@ -150,16 +151,20 @@ const SPARK_GLIDE_MS = 750
 const useGlide = (lit: number, glide: boolean) => {
   const ref = useRef<SVGGElement>(null)
   const shown = useRef(lit)
+  // 이 훅이 건 전환, getAnimations는 부를 때마다 판 전체 스타일 계산을 강제해 어둠 판에서 느림
+  const running = useRef<Animation | null>(null)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const running = el.getAnimations()
-    const from = running.length > 0 ? Number(getComputedStyle(el).opacity) : shown.current
-    running.forEach((a) => a.cancel())
+    const last = running.current
+    const live = last !== null && last.playState !== 'finished' && last.playState !== 'idle'
+    const from = live ? Number(getComputedStyle(el).opacity) : shown.current
+    last?.cancel()
+    running.current = null
     shown.current = lit
     // 켜질 땐 바로(큐브 밑이라 안 보임), 꺼질 때만 천천히. 번갈아 밟아도 떠날 때마다 다 켜진 채로 식어 감
     if (!glide || lit >= from) return
-    el.animate([{ opacity: from }, { opacity: lit }], {
+    running.current = el.animate([{ opacity: from }, { opacity: lit }], {
       duration: SPARK_GLIDE_MS,
       easing: 'ease-in-out',
     })
@@ -335,7 +340,7 @@ const BoardFire = ({
         <polygon
           points={plate(x, y, crumble > 0 ? wall.smudge : ASH_MARK)}
           opacity={mark}
-          style={{ fill: blend(floorTop, 'var(--color-ash-top)', crumble > 0 ? 0.55 : 0.4) }}
+          style={{ fill: blend(floorTop, 'var(--color-ash-top)', wallAshTone(crumble)) }}
         />
       )}
       {burning > 0 && (

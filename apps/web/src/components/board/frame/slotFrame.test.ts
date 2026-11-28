@@ -6,7 +6,7 @@ import { cellLook } from './cellLookFrame'
 import { NO_CHAIN } from './curveFrame'
 import { sceneFrame } from './sceneFrame'
 import { bridgeLooks } from './shadowFrame'
-import { slotFrame, slotOf } from './slotFrame'
+import { type Slot, sameSlot, slotFrame, slotOf } from './slotFrame'
 import { swampTime } from './swampFrame'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState, Stage } from '@/game/types'
@@ -119,5 +119,41 @@ describe('slotFrame', () => {
     expect(slot('4-0').shownBridge).toBe(0)
     expect(slot('4-0').veil).not.toBeNull()
     expect(frame.playerCover).not.toBeNull()
+  })
+})
+
+describe('sameSlot', () => {
+  const cell = { key: '1-1' }
+  const base = (over: Partial<Slot> = {}) =>
+    ({
+      cell,
+      look: { x: 1, y: 2, ice: { on: false } },
+      content: false,
+      sinkingBox: false,
+      shownBridge: 0,
+      bridgeFade: false,
+      bridgeLit: 0,
+      bridge: undefined,
+      bridgeBox: null,
+      behindGoal: null,
+      shade: { veil: '1', sides: '', inner: '', shut: '', depth: 8, deco: false },
+      veil: null,
+      ...over,
+    }) as unknown as Slot
+
+  it('그릴 값이 같으면 새 묶음이어도 같은 칸', () => {
+    expect(sameSlot(base(), base())).toBe(true)
+  })
+
+  it('빛 지도나 칸 모습이 바뀌면 다시 그림', () => {
+    const lit = base({ shade: { ...base().shade!, veil: '0.5' } })
+    expect(sameSlot(base(), lit)).toBe(false)
+    expect(sameSlot(base(), base({ look: { x: 1, y: 3, ice: { on: false } } } as never))).toBe(
+      false,
+    )
+  })
+
+  it('칸 위 물건이 있는 칸은 늘 다시 그림', () => {
+    expect(sameSlot(base({ content: true }), base({ content: true }))).toBe(false)
   })
 })

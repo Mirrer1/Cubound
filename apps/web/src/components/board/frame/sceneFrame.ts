@@ -53,7 +53,7 @@ import { leanOf, pulledBeside, whirlFrames } from './whirlpoolFrame'
 import { ownProgress } from './windFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { fadedCells, occludingCells } from '@/game/occlusion'
-import { standHeight } from '@/game/rules'
+import { isDark, standHeight } from '@/game/rules'
 import type { GameEvent, GameState, Point, Tram } from '@/game/types'
 
 interface SceneView {
@@ -73,6 +73,11 @@ interface SceneView {
 }
 
 // 그 순간 판 전체의 연출 값
+// 사다리를 타는 수에 큐브 바닥 불빛을 남기는 몫, 처음과 끝 10%에서만 바뀌고 그 사이는 0
+// 오르는 동안 바닥 불빛이 큐브를 따라 벽면에 떠 붉게 번졌음(21-3 54수)
+const climbGlow = (events: GameEvent[], t: number, moving: boolean) =>
+  moving && events.some((e) => e.type === 'climbed') ? Math.max(0, 1 - t * 10, (t - 0.9) * 10) : 1
+
 export const sceneFrame = ({
   game,
   prevGame,
@@ -438,7 +443,7 @@ export const sceneFrame = ({
     cubeLean,
     rowLean,
     cubeDrop,
-    cubePool: game.stage.rules?.trail ? landedGlow(cubeDrop) : 1,
+    cubePool: (game.stage.rules?.trail ? landedGlow(cubeDrop) : 1) * climbGlow(events, t, moving),
     cubeLevel,
     cubeScreen,
     cubeSquash,
@@ -481,7 +486,17 @@ export const sceneFrame = ({
     kegFrame,
     bar,
     seedFrame,
-    faded,
+    // 어둠에서는 큐브 아랫부분만 가리는 앞 칸은 반투명하게 하지 않음, 빛이 안 닿아 까만 벽이 반투명해지면 짙은 유리 상자가 떠 보였음(21-3 36수)
+    // 큐브를 통째로 가리는 높은 칸(두 층 이상 위)만 반투명으로 남겨 큐브를 놓치지 않음
+    faded: isDark(game)
+      ? faded.filter(
+          (c) =>
+            c.x >= cubeCell.x &&
+            c.y >= cubeCell.y &&
+            (shown[c.y]?.[c.x] ?? -1) >=
+              Math.round(cube.level) + (c.x - cubeCell.x) + (c.y - cubeCell.y) + 1,
+        )
+      : faded,
     vineFrame,
     tramFrames,
     nextRails,

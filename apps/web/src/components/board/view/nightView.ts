@@ -60,7 +60,9 @@ const veilAt = (lights: NightLight[], px: number, py: number) => {
   return (1 - Math.max(each, both)) * rest
 }
 
-const REACH = 3
+// 빛 가운데에서 이 거리(체비셰프) 밖 칸은 빛이 하나도 안 닿음, 칸 안 가장 가까운 점도 마지막 매듭 밖
+// 보통 빛은 1.5칸, 넓은 빛은 2.5칸에서 어둠 1, 칸 반 폭을 더한 거리
+export const lightReach = (wide: boolean) => (wide ? 3 : 2)
 const quantize = (v: number) => Math.round(v * 50) / 50
 
 // 칸 하나의 8x8 어둠, 행 먼저, 고르면 값 하나
@@ -91,8 +93,19 @@ export const edgeFade = (values: number[], edges: VeilEdges): number[] => {
   return faded.every((v) => v === faded[0]) ? [faded[0]] : faded
 }
 
+// 옆면 띠 k번째 값, 왼쪽 면은 맨 앞 줄, 오른쪽 면은 맨 오른쪽 열
+// 두 면이 만나는 모서리 띠는 그 면의 옆 띠 값, 한 면만 판 끝 쪽으로 사그라질 때 모서리 값을 같이 쓰면
+// 어두운 면 끝에 밝은 세로줄이 남았음(21-3 4수)
+const sideAt = (grid: number[], left: boolean, k: number) => {
+  const n = VEIL_STEPS
+  const i = Math.min(k, n - 2)
+  return left ? grid[(n - 1) * n + i] : grid[i * n + n - 1]
+}
+
 export const cellVeil = (lights: NightLight[], x: number, y: number): number[] => {
-  const near = lights.filter((l) => Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) <= REACH)
+  const near = lights.filter(
+    (l) => Math.max(Math.abs(l.x - x), Math.abs(l.y - y)) < lightReach(l.wide),
+  )
   if (near.length === 0) return [1]
   const step = 1 / VEIL_STEPS
   const values = Array.from({ length: VEIL_STEPS * VEIL_STEPS }, (_, k) =>
@@ -185,6 +198,14 @@ export const coverOutline = (cx: number, cy: number, blocks: VeilBlock[]) => {
 // 물건 덮개 세기, 빛 지도 가운데 값
 export const veilMiddle = (values: number[]) =>
   values.length === 1 ? values[0] : values[(VEIL_STEPS / 2) * (VEIL_STEPS + 1)]
+
+// 숯 벽 더미 덮개 세기, 칸에서 밝은 쪽 절반 평균
+// 칸 가운데 값이면 큐브가 바로 옆에 와도 숯은 그대로 어둡고 큐브 쪽 받침만 밝아 보였음(21-3 61수)
+export const pileVeil = (values: number[]) => {
+  if (values.length === 1) return values[0]
+  const bright = [...values].sort((a, b) => a - b).slice(0, values.length / 2)
+  return bright.reduce((a, b) => a + b, 0) / bright.length
+}
 
 // 어둠 칸의 물건은 덮개 대신 색을 직접 어둡게, dim은 칸 어둠 값이고 --veil과 곱함, null이면 제 색
 // 덮개는 물건 테두리가 반쯤 덮여 밝게 샘
@@ -293,7 +314,7 @@ export const veilShapes = (
   const top = rows.length <= columns.length ? rows : columns
   // 앞 두 옆면, 같은 값끼리 묶은 띠
   const strips = (left: boolean) => {
-    const value = (k: number) => (left ? sideGrid[(n - 1) * n + k] : sideGrid[k * n + n - 1])
+    const value = (k: number) => sideAt(sideGrid, left, k)
     const edge = (k: number) => (left ? onTop(cx, cy, at(k), 0.5) : onTop(cx, cy, 0.5, at(k)))
     const lift = (left ? open.left : open.right) && !tight ? SEAM_PX : 0
     const down = (pt: string, by: number) => {
@@ -413,7 +434,7 @@ export const shadeShapes = (
   }
   const side = Math.max(0, depth - TILE.lip)
   const strip = (left: boolean) => {
-    const value = (k: number) => (left ? sides[(n - 1) * n + k] : sides[k * n + n - 1])
+    const value = (k: number) => sideAt(sides, left, k)
     const edge = (k: number) => (left ? xy(at(k), 0.5) : xy(0.5, at(k)))
     const face = left ? 'left' : 'right'
     // 판 안쪽을 보는 면은 받침 띠까지 옆면 빛으로, 금 간 칸처럼 작게 그린 옆 칸 틈으로 드러나는 테두리
@@ -435,7 +456,9 @@ export const shadeShapes = (
     if (lit) return
     // 구덩이나 판 밖을 보는 받침 띠는 윗면 그 변의 빛, 빛을 받는 칸은 테두리가 보이고 빛 밖 칸은 까맘
     // 판 끝 쪽으로 사그라진 옆면 값을 쓰면 빛을 받는 칸도 테두리가 까매 칸이 떠 보였음
-    const rim = (k: number) => (left ? top[(n - 1) * n + k] : top[k * n + n - 1])
+    // 옆면이 있는 높은 칸은 옆면 값, 위가 사그라져 어두운데 테두리만 밝으면 벽 중간에 뜬 가로줄(21-3 4수)
+    const rim = (k: number) =>
+      side > 0 ? value(k) : left ? top[(n - 1) * n + k] : top[k * n + n - 1]
     let from = 0
     for (let k = 1; k <= n; k++) {
       if (k < n && rim(k) === rim(from)) continue
