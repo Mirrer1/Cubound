@@ -390,5 +390,6 @@ export const eachMove = (stage: Stage, visit: Visit, { maxStates = 1_000_000 } =
 export const moveLimit = (best: number) => best + Math.ceil(best * SLACK)
 
 // ★★ 기준은 스테이지의 보스 이동 제한, 없으면 best로 계산한 여유
+// ★★★ 기준은 ★★ 여유의 절반(올림), 보통 판은 최소 이동 + 10%
 export const stars = (moves: number, best: number, limit = moveLimit(best)) =>
-  moves <= best ? 3 : moves <= limit ? 2 : 1
+  moves <= best + Math.ceil((limit - best) / 2) ? 3 : moves <= limit ? 2 : 1

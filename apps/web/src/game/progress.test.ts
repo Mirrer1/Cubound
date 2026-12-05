@@ -34,9 +34,9 @@ describe('recordClear', () => {
 
   it('더 적은 이동으로 클리어하면 기록을 갱신한다', () => {
     const first = recordClear(EMPTY_PROGRESS, '1-1', 30, 20)
-    const second = recordClear(first, '1-1', 22, 20)
+    const second = recordClear(first, '1-1', 23, 20)
 
-    expect(second.stages['1-1']).toEqual({ bestMoves: 22, stars: 2 })
+    expect(second.stages['1-1']).toEqual({ bestMoves: 23, stars: 2 })
   })
 
   it('보스 이동 제한이 있으면 그 제한을 별 기준으로 쓴다', () => {

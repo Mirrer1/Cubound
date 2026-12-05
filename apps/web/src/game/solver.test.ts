@@ -304,14 +304,24 @@ describe('moveLimit', () => {
 })
 
 describe('stars', () => {
-  it('최소 이동이면 3개, 여유 안이면 2개, 그 밖은 1개다', () => {
+  it('★★ 여유의 절반 안이면 3개, 여유 안이면 2개, 그 밖은 1개다', () => {
     expect(stars(20, 20)).toBe(3)
+    expect(stars(22, 20)).toBe(3)
+    expect(stars(23, 20)).toBe(2)
     expect(stars(24, 20)).toBe(2)
     expect(stars(25, 20)).toBe(1)
   })
 
+  it('보통 판 ★★★ 기준은 최소 이동 + 10%(올림)다', () => {
+    expect(stars(33, 30)).toBe(3)
+    expect(stars(34, 30)).toBe(2)
+    expect(stars(66, 60)).toBe(3)
+    expect(stars(99, 90)).toBe(3)
+    expect(stars(100, 90)).toBe(2)
+  })
+
   it('보스 이동 제한을 넘기면 그 제한을 별 기준으로 쓴다', () => {
-    expect(stars(20, 20, 22)).toBe(3)
+    expect(stars(21, 20, 22)).toBe(3)
     expect(stars(22, 20, 22)).toBe(2)
     expect(stars(23, 20, 22)).toBe(1)
   })
