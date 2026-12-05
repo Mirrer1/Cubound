@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  barVeils,
   bridgeLight,
   cubeCover,
   guideNightOf,
@@ -121,9 +122,9 @@ describe('nightScene', () => {
     expect(scene(0).veilOf({ x: 2, y: 0 }, 0).top).toEqual([0.2])
   })
 
-  it('빛보다 높은 칸은 윗면이 까맣고 옆면만 빛을 받는다', () => {
+  it('빛보다 높은 칸은 윗면이 까맣고 빛 쪽 옆면만 빛을 받는다', () => {
     const dark = scene(3, 4, 1)
-    const wall = dark?.veilOf({ x: 2, y: 1 }, 2)
+    const wall = dark?.veilOf({ x: 1, y: 0 }, 2)
 
     expect(wall?.top).toEqual([1])
     expect(Math.min(...(wall?.sides ?? []))).toBeLessThan(1)
@@ -150,7 +151,7 @@ describe('nightScene', () => {
 })
 
 describe('nightCellOf', () => {
-  it('큐브 칸은 칸 덮개 없이 판 끝 옆면 빛 지도를 쉼표로 잇고, 큐브 덮개는 큐브 그림이 따라간다', () => {
+  it('큐브 칸은 칸 덮개 없이 옆면 빛을 따로 넘기고, 큐브 덮개는 큐브 그림이 따라간다', () => {
     const game = at(4)
     const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
     const cell = nightCellOf(night, game, { x: 0, y: 0 }, 0, [])
@@ -162,7 +163,7 @@ describe('nightCellOf', () => {
     })
 
     expect(cell.veil).toBe('0.2')
-    expect(cell.sides.split(',')).toHaveLength(64)
+    expect(Number(cell.sides)).toBeCloseTo(0.52)
     expect(cell.cover).toBe('')
     expect(cover.d).toBe('M0,2 10,7 0,12Z')
     expect(nightCellOf(night, game, { x: 0, y: 0 }, 0, [cover]).hole).toBe(cover.d)
@@ -232,23 +233,34 @@ describe('guideNightOf', () => {
 })
 
 describe('nightScene', () => {
-  it('판 끝에 닿은 빛 칸은 윗면이 끝까지 밝고 옆면만 끝 변 쪽으로 어두워진다', () => {
+  it('판 끝에 닿은 빛 칸은 윗면과 옆면이 끝까지 고르게 밝다', () => {
     const game = at(4)
     const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
     const { top, sides } = night.veilOf({ x: 0, y: 0 }, 0)
 
     expect(top).toEqual([0.2])
-    expect(Math.max(...sides)).toBeGreaterThan(0.8)
-    expect(Math.min(...sides)).toBeLessThan(0.5)
+    expect(sides.map((v) => Math.round(v * 100) / 100)).toEqual([0.52])
   })
 
-  it('판 안쪽을 보는 옆면은 뒤가 판 끝이어도 사그라지지 않는다', () => {
+  it('빛을 등진 옆면은 어둡고 빛을 보는 옆면만 밝다', () => {
     const game = at(4)
     const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
-    const { sides } = night.veilOf({ x: 0, y: 0 }, 0)
+    const { sides } = night.veilOf({ x: 1, y: 0 }, 0)
     const right = [0, 1, 2, 3, 4, 5, 6].map((k) => sides[k * 8 + 7])
+    const left = [0, 1, 2, 3, 4, 5, 6].map((k) => sides[56 + k])
 
-    expect(right).toEqual(Array(7).fill(0.2))
+    expect(right).toEqual(Array(7).fill(1))
+    expect(Math.min(...left)).toBeLessThan(1)
+  })
+
+  it('빛보다 한 층 낮은 칸 윗면은 같은 층 칸보다 어둡다', () => {
+    const game = at(4)
+    const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
+    const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length
+
+    expect(mean(night.veilOf({ x: 1, y: 0 }, -1).top)).toBeGreaterThan(
+      mean(night.veilOf({ x: 1, y: 0 }, 0).top),
+    )
   })
 })
 
@@ -305,6 +317,27 @@ describe('nightScene', () => {
 
     expect(night.veilOf({ x: 2.5, y: 1 }, 0).top.every((v) => v < 0.9)).toBe(true)
   })
+
+  it('빛보다 높은 벽 너머 칸에는 빛이 닿지 않는다', () => {
+    const night = (row: number[]) => {
+      const stage: Stage = { ...NIGHT, heights: [row], start: { x: 1, y: 0 }, goal: { x: 4, y: 0 } }
+      const game = { ...at(4, stage), flame: 4 }
+      return nightScene({
+        prev: { ...at(3, stage), flame: 4 },
+        game,
+        events: [],
+        t: 1,
+        cube: { x: 1, y: 0 },
+      })!
+    }
+
+    expect(night([2, 2, 3, 2, 2]).veilOf({ x: 3, y: 0 }, 2)).toMatchObject({ top: [1], sides: [1] })
+    expect(
+      night([2, 2, 2, 2, 2])
+        .veilOf({ x: 3, y: 0 }, 2)
+        .top.some((v) => v < 1),
+    ).toBe(true)
+  })
 })
 
 describe('bridgeLight', () => {
@@ -314,6 +347,46 @@ describe('bridgeLight', () => {
     expect(bridgeLight(night, { x: 0, y: 0 }, 0)).toBeGreaterThan(0.5)
     expect(bridgeLight(night, { x: 2, y: 0 }, 0)).toBeLessThan(0.1)
     expect(bridgeLight(null, { x: 0, y: 0 }, 0)).toBe(0)
+  })
+})
+
+describe('barVeils', () => {
+  it('막대 양 끝 자리 빛을 재서 큐브 쪽 끝이 더 밝고 칸 가운데보다 밝다', () => {
+    const stage = { ...NIGHT, heights: [[0, 0, 0, 0]], goal: { x: 3, y: 0 } }
+    const night = nightScene({
+      prev: at(3, stage),
+      game: at(4, stage),
+      events: [],
+      t: 1,
+      cube: { x: 0, y: 0 },
+    })!
+    const ends = [
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+    ]
+    const [near, far] = barVeils(night, { from: ends, to: ends }, 0)
+    const middle = night.settledVeilOf(1)({ x: 1, y: 0 }, 0).top
+
+    expect(near).toBeLessThan(far)
+    expect(near).toBeLessThan(middle[36])
+  })
+
+  it('떨어지는 막대는 내려간 몫만큼 처음 높이 빛에서 닿을 높이 빛으로', () => {
+    const stage = { ...NIGHT, heights: [[1, 1, 1, 0]], goal: { x: 3, y: 0 } }
+    const night = nightScene({
+      prev: at(3, stage),
+      game: at(4, stage),
+      events: [],
+      t: 1,
+      cube: { x: 0, y: 0 },
+    })!
+    const ends = { from: [{ x: 1, y: 0 }], to: [{ x: 1, y: 0 }] }
+    const high = barVeils(night, ends, 1)
+    const low = barVeils(night, ends, 0)
+
+    expect(high).not.toEqual(low)
+    expect(barVeils(night, ends, 0, { level: 1, p: 0 })).toEqual(high)
+    expect(barVeils(night, ends, 0, { level: 1, p: 1 })).toEqual(low)
   })
 })
 

@@ -216,6 +216,8 @@ const BoardCell = ({
             shade.veil.split(',').map(Number),
             (shade.sides || shade.veil).split(',').map(Number),
             { left: shade.inner.includes('L'), right: shade.inner.includes('R') },
+            shade.fall,
+            shade.rise,
           ).map((piece) =>
             // 옆 칸에 가려지는 옆면은 까맣게, 큐브 앞 칸이 반투명해지면 그 뒤로 빛 받은 면이 세로선으로 비쳤음(21-3 4수)
             (piece.face === 'left' && shade.shut.includes('L')) ||

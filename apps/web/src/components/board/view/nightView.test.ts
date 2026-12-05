@@ -4,12 +4,12 @@ import {
   cellVeil,
   coverOutline,
   coverPath,
-  edgeFade,
   lightReach,
   lightVeil,
   shadeShapes,
   veilFootprint,
   veilMiddle,
+  veilPoint,
   veilShapes,
 } from './nightView'
 import { TILE } from '@/game/iso'
@@ -144,6 +144,17 @@ describe('veilMiddle', () => {
   })
 })
 
+describe('veilPoint', () => {
+  it('칸 안 자리의 빛 지도 값을 고르고 칸 밖은 가장자리 값이다', () => {
+    const grid = Array.from({ length: 64 }, (_, k) => k / 64)
+    expect(veilPoint([0.4], 0.3, -0.2)).toBe(0.4)
+    expect(veilPoint(grid, -0.49, -0.49)).toBe(0)
+    expect(veilPoint(grid, 0.49, -0.49)).toBe(7 / 64)
+    expect(veilPoint(grid, -0.49, 0.49)).toBe(56 / 64)
+    expect(veilPoint(grid, 2, 2)).toBe(63 / 64)
+  })
+})
+
 describe('coverPath', () => {
   it('덩이마다 닫힌 경로 하나씩 이어 합친 모양을 만든다', () => {
     const path = coverPath(0, 0, [
@@ -153,22 +164,6 @@ describe('coverPath', () => {
 
     expect(path.match(/M/g)).toHaveLength(2)
     expect(path.match(/Z/g)).toHaveLength(2)
-  })
-})
-
-describe('edgeFade', () => {
-  const CLOSED = { left: false, right: false, back: false, front: false }
-
-  it('판 끝에 닿지 않으면 그대로다', () => {
-    expect(edgeFade([0.2], CLOSED)).toEqual([0.2])
-  })
-
-  it('판 끝 변 쪽은 어둠 색에 가깝고 반대쪽은 그대로다', () => {
-    const faded = edgeFade([0.2], { ...CLOSED, right: true })
-
-    expect(faded).toHaveLength(64)
-    expect(faded[7]).toBeGreaterThan(0.8)
-    expect(faded[0]).toBe(0.2)
   })
 })
 
@@ -207,6 +202,38 @@ describe('shadeShapes', () => {
     const pieces = shadeShapes(0, 0, 40, [0.5])
     expect(pieces.filter((p) => p.face === 'top')).toHaveLength(1)
     expect(pieces.filter((p) => p.face === 'left').length).toBeGreaterThan(0)
+  })
+
+  it('아래로 어두워지는 옆면은 위 띠가 가장 밝고 아래로 갈수록 어둡다', () => {
+    const inner = { left: true, right: true }
+    const left = shadeShapes(0, 0, 76, [0.2], [0.2], inner, 1)
+      .filter((p) => p.face === 'left')
+      .map((p) => p.value)
+
+    expect(left[0]).toBeLessThan(0.3)
+    expect(left.every((v, i) => i === 0 || v >= left[i - 1])).toBe(true)
+    expect(left.at(-1)).toBeGreaterThan(0.6)
+  })
+
+  it('위 빛의 몫이 작으면 아래로 덜 어두워진다', () => {
+    const inner = { left: true, right: true }
+    const bottom = (fall: number) =>
+      shadeShapes(0, 0, 76, [0.2], [0.2], inner, fall)
+        .filter((p) => p.face === 'left')
+        .at(-1)!.value
+
+    expect(bottom(0.5)).toBeLessThan(bottom(1))
+    expect(bottom(0)).toBe(0.2)
+  })
+
+  it('아래 빛만 받는 옆면은 아래가 가장 밝고 위로 갈수록 어둡다', () => {
+    const left = shadeShapes(0, 0, 76, [1], [0.2], { left: true, right: true }, 0, 76 / TILE.layer)
+      .filter((p) => p.face === 'left')
+      .map((p) => p.value)
+
+    expect(left[0]).toBeGreaterThan(0.6)
+    expect(left.every((v, i) => i === 0 || v <= left[i - 1])).toBe(true)
+    expect(left.at(-1)).toBeLessThan(0.3)
   })
 })
 

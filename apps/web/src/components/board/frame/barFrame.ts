@@ -23,7 +23,7 @@ import {
   totalSeconds,
 } from './pathFrame'
 import { restartDrop, restartDuration } from './restartFrame'
-import { TILE } from '@/game/iso'
+import { TILE, toScreen } from '@/game/iso'
 import { barCells, isBridge, standHeight } from '@/game/rules'
 import type { Bar, Direction, GameEvent, GameState, Point } from '@/game/types'
 
@@ -100,6 +100,45 @@ const touchSag = (
   const tip = Math.abs((sag.angle > 0 ? length / 2 : -length / 2) - sag.at) * TILE.height
   const angle = Math.max(BAR.sag, Math.asin(Math.min(1, drop / tip)))
   return { ...sag, angle: Math.sign(sag.angle) * angle }
+}
+
+// 칸 기둥이 화면에서 차지하는 모양, 윗면에서 아래로 끝까지
+const columnOf = (p: Point, h: number) =>
+  [
+    [p.x - 0.5, p.y + 0.5, 0],
+    [p.x - 0.5, p.y - 0.5, 0],
+    [p.x + 0.5, p.y - 0.5, 0],
+    [p.x + 0.5, p.y - 0.5, 10000],
+    [p.x - 0.5, p.y + 0.5, 10000],
+  ]
+    .map(([x, y, down]) => {
+      const s = toScreen({ x, y }, h)
+      return `${s.x},${s.y + down}`
+    })
+    .join(' ')
+
+// 한 덩이 막대가 낮은 칸으로 처진 끝을 가리는 앞 칸 중 막대보다 먼저 그려지는 칸의 모양
+const coversOf = (state: GameState, pose: BarPose, level: number) => {
+  const hold = pose.hold
+  if (!hold) return undefined
+  const cells = footprintCells(pose)
+  const drawnBefore = (p: Point) =>
+    p.x + p.y < hold.x + hold.y || (p.x + p.y === hold.x + hold.y && p.y < hold.y)
+  const fronts = new Map<string, string>()
+  for (const c of cells) {
+    const ground = groundOf(state, c)
+    if (ground >= level) continue
+    for (const n of [
+      { x: c.x + 1, y: c.y },
+      { x: c.x, y: c.y + 1 },
+    ]) {
+      const h = state.heights[n.y]?.[n.x] ?? -1
+      if (h > ground && drawnBefore(n) && !cells.some((b) => same(b, n))) {
+        fronts.set(`${n.x}-${n.y}`, columnOf(n, h))
+      }
+    }
+  }
+  return fronts.size > 0 ? [...fronts.values()] : undefined
 }
 
 // 멈춰 있는 막대 모습
@@ -217,7 +256,19 @@ const pushPose = (
 
   const da = turnOf(from.angle, to.angle)
   const spun = turned(from, e.pivot, da * p)
-  const pose = { ...shape, x: spun.x, y: spun.y, angle: spun.angle }
+  // 낮은 땅에 닿게 처진 막대가 돌며 떨어지면 내려가는 만큼 처짐이 풀려 닿은 끝이 땅에 붙은 채
+  const landed =
+    from.sag && Math.abs(from.sag.angle) > BAR.sag + 1e-6 && !to.sag && to.z < from.z
+      ? {
+          z: lerp(from.z, to.z, p),
+          sag: {
+            at: from.sag.at,
+            angle:
+              Math.sign(from.sag.angle) * Math.asin(Math.sin(Math.abs(from.sag.angle)) * (1 - p)),
+          },
+        }
+      : {}
+  const pose = { ...shape, ...landed, x: spun.x, y: spun.y, angle: spun.angle }
   const cos = Math.cos(pose.angle)
   const sin = Math.sin(pose.angle)
   const side = Math.sign((e.pivot.x - pose.x) * cos + (e.pivot.y - pose.y) * sin)
@@ -232,8 +283,15 @@ const pushPose = (
   }
   // 축 칸을 뺀 도는 끝 칸, 축 칸이 앞이어도 끝이 큐브를 덮지 않는 차례
   const { pivot } = e
-  const away = footprintCells(swing).filter((c) => !same(c, pivot))
-  const front = frontCell(away.length > 0 ? away : [pivot])
+  // 앞쪽으로 미는 큐브가 들어서는 칸은 제외, 큐브보다 뒤에 그려 큐브가 막대 앞으로 나오지 않는 차례
+  const dx = game.player.x - before.player.x
+  const dy = game.player.y - before.player.y
+  const ahead = dx + dy > 0
+  const away = footprintCells(swing).filter(
+    (c) => !same(c, pivot) && !(ahead && same(c, game.player)),
+  )
+  const past = { x: game.player.x + dx, y: game.player.y + dy }
+  const front = frontCell(away.length > 0 ? away : [ahead ? past : pivot])
   return { ...pose, turn: { cut, side, pivot, front } }
 }
 
@@ -326,7 +384,21 @@ export interface BarDraw {
   // 어둠에서 막대 한 색을 고르는 양 끝 칸 가운데 자리(칸 좌표), 수 처음과 끝 자리, 더 밝은 쪽 빛
   // 움직이는 순간 자리로 재면 큐브 빛이 두 칸에 함께 켜지는 수 중간에 막대가 잠깐 밝아짐
   ends: { from: Point[]; to: Point[] }
+  tips: [Point, Point] // 그 순간 꼬리와 머리 받침 끝의 화면 자리
   level: number // 막대가 얹힌 높이
+  fall: { level: number; p: number } | null // 높이가 바뀌는 막대의 처음 높이와 내려간 몫 0~1
+}
+
+// 그 순간 꼬리와 머리 받침 끝 밑면의 화면 자리
+const tipsOf = (pose: BarPose): [Point, Point] => {
+  const at = (u: number) => {
+    const p = toScreen(
+      { x: pose.x + u * Math.cos(pose.angle), y: pose.y + u * Math.sin(pose.angle) },
+      0,
+    )
+    return { x: p.x, y: p.y - pose.z }
+  }
+  return [at(-pose.length / 2), at(pose.length / 2)]
 }
 
 // 막대 양 끝 칸 가운데 자리, 움직이는 동안은 그 순간 자리
@@ -487,7 +559,9 @@ export const barScene = (view: BarView) => {
                 heat: 0,
                 waiting: false,
                 ends: { from: barEnds(was), to: barEnds(was) },
+                tips: tipsOf(was),
                 level: before.bars[i].level,
+                fall: null,
               },
             ]
           : []),
@@ -497,7 +571,9 @@ export const barScene = (view: BarView) => {
           heat: 0,
           waiting: false,
           ends: { from: barEnds(now), to: barEnds(now) },
+          tips: tipsOf(now),
           level: bar.level,
+          fall: null,
         },
       ]
     })
@@ -514,6 +590,7 @@ export const barScene = (view: BarView) => {
     const stretched = moving && stretchedIn(events, i)
     const heated = moving && events.some((e) => e.type === 'barHeated' && e.bar === i)
     const final = restPose(game, bar)
+    const home = restPose(before, was)
 
     let pose: BarPose
     const push = pushed ? moveEase(clamp01(elapsed / pushSeconds(pushed)), chain) : 0
@@ -522,15 +599,19 @@ export const barScene = (view: BarView) => {
       pose = pushPose(before, game, pushed, push, sink)
       if (pushed.tip) {
         const final = restPose(game, pushed.to)
+        const first = restPose(before, pushed.from)
         // 도는 막대는 무너지는 칸 기울기가 풀리는 곡선과 같은 곡선, 합친 기울기가 한 방향으로만 바뀜
         const q = pushed.pivot ? smooth(push) : tipProgress(pushed, elapsed)
-        const sag = blendSag(restPose(before, pushed.from).sag, final.sag, q)
-        // 곧게 밀리는 막대의 처짐 축은 땅 모서리에 고정, 모서리를 넘어간 몫만 처짐
+        const sag = blendSag(first.sag, final.sag, q)
+        // 곧게 밀리는 막대의 처짐 축은 땅 모서리에 고정, 처짐이 반대로 바뀌면 앞 절반은 앞 자리 모서리
+        const flips =
+          first.sag && final.sag && Math.sign(first.sag.angle) !== Math.sign(final.sag.angle)
+        const anchor = flips && q < 0.5 ? first : final
         const edge =
-          sag && final.sag && !pushed.pivot
-            ? final.sag.at +
-              (final.x - pose.x) * Math.cos(pose.angle) +
-              (final.y - pose.y) * Math.sin(pose.angle)
+          sag && anchor.sag && !pushed.pivot
+            ? anchor.sag.at +
+              (anchor.x - pose.x) * Math.cos(pose.angle) +
+              (anchor.y - pose.y) * Math.sin(pose.angle)
             : null
         pose = { ...pose, sag: sag && edge !== null ? { ...sag, at: edge } : sag }
       }
@@ -606,13 +687,22 @@ export const barScene = (view: BarView) => {
         ]),
       }
     else if (tilted) pose = { ...pose, hold: frontCell(footprintCells(pose)) }
+    const covers = tilted ? coversOf(game, pose, Math.max(was.level, bar.level)) : undefined
     return {
-      pieces: barPieces(pose),
+      pieces: barPieces(pose).map((piece) => (covers ? { ...piece, covers } : piece)),
       opacity: 1,
       heat,
       waiting: bar.heat !== null,
       ends: { from: barEnds(restPose(before, was)), to: barEnds(final) },
+      tips: tipsOf(pose),
       level: bar.level,
+      fall:
+        was.level === bar.level || home.z === final.z
+          ? null
+          : {
+              level: was.level,
+              p: clamp01((pose.z + (pose.dip ?? 0) - home.z) / (final.z - home.z)),
+            },
     }
   })
 
@@ -638,7 +728,9 @@ type BarDrawPiece = {
   heat: number
   waiting: boolean
   ends: { from: Point[]; to: Point[] }
+  tips: [Point, Point]
   level: number
+  fall: BarDraw['fall']
 }
 
 const pieceMemo = new WeakMap<BarScene, Map<string, BarDrawPiece[]>>()
@@ -658,7 +750,9 @@ const piecesOf = (scene: BarScene) => {
         heat: draw.heat,
         waiting: draw.waiting,
         ends: draw.ends,
+        tips: draw.tips,
         level: draw.level,
+        fall: draw.fall,
       }
       bars.set(key, [...(bars.get(key) ?? []), { ...look, piece }])
     }

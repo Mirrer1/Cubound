@@ -1,25 +1,33 @@
 import {
+  BAR,
   CUBE,
   NIGHT_PRE,
   type NightLight,
   TRAM,
   VEIL_STEPS,
   type VeilBlock,
-  type VeilEdges,
   cellVeil,
   coverPath,
-  edgeFade,
   lightReach,
   pileLumps,
   pileVeil,
   veilMiddle,
+  veilPoint,
 } from '../view'
 import { clamp01, easeIn, easeOut } from './curveFrame'
 import { SHADOW_SECONDS, fallProgress, shadowProgress, shadowSeconds } from './shadowFrame'
 import { swampTime } from './swampFrame'
 import { durationOf, moveSeconds } from './timeFrame'
 import { TILE, toScreen } from '@/game/iso'
-import { DARK_FROM, NIGHT_CYCLE, isNightStage, nightBeat, same, standHeight } from '@/game/rules'
+import {
+  DARK_FROM,
+  NIGHT_CYCLE,
+  isNightStage,
+  nightBeat,
+  rawHeight,
+  same,
+  standHeight,
+} from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
 
 export type NightPhase = 'light' | 'pre' | 'dark'
@@ -43,6 +51,10 @@ export const nightDisplay = (game: GameState | null) => {
 const GUIDE_FADE = 0.3
 // 빛보다 높은 벽 옆면이 받는 빛의 몫
 const WALL_LIGHT = 0.5
+// 빛보다 한 층 낮은 칸 윗면이 받는 빛의 몫
+const LOW_LIGHT = 0.6
+// 빛과 같거나 낮은 칸 옆면이 받는 빛의 몫
+const DROP_LIGHT = 0.6
 // 높은 벽 옆면을 비추는 낮은 빛의 칸 거리, 1.5칸부터 줄어 2칸에서 꺼짐
 const WALL_REACH = { from: 1.5, to: 2 }
 
@@ -134,9 +146,10 @@ const nightLights = (
   const from = prev?.player ?? game.player
   const to = game.player
   const arrived = settled ?? snap(cubeArrived(prev, game, cube, warped))
+  // 떠나는 칸 빛은 폭발에 깎이기 전 높이 기준
   const cubeLight = (p: Point, flame: number, weight: number) => ({
     ...p,
-    h: standHeight(game, p),
+    h: standHeight(same(p, to) ? game : (prev ?? game), p),
     wide: flame > 0,
     weight,
     cube: true,
@@ -183,11 +196,20 @@ interface NightInput {
   dropping?: boolean // 다시 시작해 내려앉는 중
 }
 
+// 칸 윗면과 옆면 빛 지도, fall은 옆면 빛 중 위에서 오는 몫 0~1, 그만큼 아래로 어두워짐
+// rise는 칸 윗면에서 아래 빛까지 층 수, 아래 빛 몫은 거기서 위로 어두워짐
+interface Veil {
+  top: number[]
+  sides: number[]
+  fall?: number
+  rise?: number
+}
+
 export interface NightScene {
   field: number // 칸 막 세기 몫, 칸 막은 field × 빛 지도 값
   bridge: number // 그림자 다리 진하기
-  veilOf: (p: Point, h: number) => { top: number[]; sides: number[] } // 칸 윗면과 옆면 빛 지도, 8x8 또는 고른 값 하나
-  settledVeilOf: (settled: number) => (p: Point, h: number) => { top: number[]; sides: number[] } // 큐브 빛을 출발 칸 0에서 도착 칸 1 사이 어디에 둔 빛 지도
+  veilOf: (p: Point, h: number) => Veil // 칸 윗면과 옆면 빛 지도, 8x8 또는 고른 값 하나
+  settledVeilOf: (settled: number) => (p: Point, h: number) => Veil // 큐브 빛을 출발 칸 0에서 도착 칸 1 사이 어디에 둔 빛 지도
   arrived: number // 큐브가 간 몫 0~1, 1/8로 끊지 않은 값
   sinking: Point[] // 밝아질 때 다리에서 빠져 메우는 상자 칸
   sink: number // 그 상자가 내려간 층 0~1
@@ -203,6 +225,8 @@ export interface NightCell {
   openBackLeft: boolean // 왼쪽 뒤 칸이 없거나 구덩이
   openBackRight: boolean // 오른쪽 뒤 칸이 없거나 구덩이
   hole: string // 지나가는 상자 모양 경로, 바닥 막에서 잘라 냄
+  fall: number // 옆면 빛 중 위에서 오는 몫 0~1
+  rise: number // 칸 윗면에서 아래 빛까지 층 수
 }
 
 const BLOCK: VeilBlock = { x: 0, y: 0, width: TILE.width * CUBE, height: TILE.layer }
@@ -239,6 +263,34 @@ const joined = (values: number[]) => {
   return text
 }
 
+// 두 빛 지도를 t만큼 섞음, 고른 값끼리는 하나로
+const mixVeil = (a: number[], b: number[], t: number) => {
+  const q = (v: number) => Math.round(v * 50) / 50
+  if (a.length === 1 && b.length === 1) return [q(a[0] + (b[0] - a[0]) * t)]
+  const grid = (list: number[]) =>
+    list.length === 1 ? Array<number>(VEIL_STEPS * VEIL_STEPS).fill(list[0]) : list
+  const [ga, gb] = [grid(a), grid(b)]
+  const out = ga.map((v, i) => q(v + (gb[i] - v) * t))
+  return out.every((v) => v === out[0]) ? [out[0]] : out
+}
+
+// 오르내리는 중인 칸은 위아래 두 층 빛 지도를 간 몫만큼 섞음
+// 정수 높이로만 재면 깎여 내려앉는 벽이 빛보다 높은 칸으로 까맣다가 다 내려온 순간 툭 밝아졌음(21-4 39수)
+const veilBetween = (night: NightScene, p: Point, h: number) => {
+  const lo = Math.floor(h)
+  const frac = h - lo
+  if (frac < 0.001) return night.veilOf(p, lo)
+  const [low, high] = [night.veilOf(p, lo), night.veilOf(p, lo + 1)]
+  const top = mixVeil(low.top, high.top, frac)
+  const same = low.sides === low.top && high.sides === high.top
+  return {
+    top,
+    sides: same ? top : mixVeil(low.sides, high.sides, frac),
+    fall: (low.fall ?? 0) + ((high.fall ?? 0) - (low.fall ?? 0)) * frac,
+    rise: (low.rise ?? 0) + ((high.rise ?? 0) - (low.rise ?? 0)) * frac,
+  }
+}
+
 export const nightCellOf = (
   night: NightScene,
   game: GameState,
@@ -247,10 +299,11 @@ export const nightCellOf = (
   moving: MovingCover[],
   dropping = false,
 ): NightCell => {
-  const { top, sides } = night.veilOf(p, h)
+  const { top, sides, fall, rise } = veilBetween(night, p, h)
+  const veil = joined(top)
   return {
-    veil: joined(top),
-    sides: sides === top ? '' : joined(sides),
+    veil,
+    sides: sides === top || joined(sides) === veil ? '' : joined(sides),
     cover: coverOf(game, p, moving.find((m) => same(m.to, p))?.to ?? null, dropping)
       .map((b) => [b.x, b.y, b.width, b.height].join(' '))
       .join(','),
@@ -260,6 +313,8 @@ export const nightCellOf = (
     openBackLeft: (game.heights[p.y]?.[p.x - 1] ?? -1) < 0,
     openBackRight: (game.heights[p.y - 1]?.[p.x] ?? -1) < 0,
     hole: moving.find((m) => m.cells.some((q) => same(q, p)))?.d ?? '',
+    fall: fall ?? 0,
+    rise: rise ?? 0,
   }
 }
 
@@ -346,16 +401,27 @@ export const movingBoxCover = (
   opacity: pushedBoxVeil(night, box, events),
 })
 
-// 밀려 가는 화약통을 따라가는 덮개, 세기는 화약통이 지금 있는 자리의 빛
+// 밀려 가는 화약통을 따라가는 덮개, 세기는 출발 칸의 처음 빛에서 도착 칸의 끝 빛으로 간 몫만큼
+// 지금 자리 칸 빛을 쓰면 1/8칸씩 끊기는 큐브 빛 따라 밝기가 오락가락해 깜빡였음(21-4 46수)
 export const movingKegCover = (
   night: NightScene,
   frame: { x: number; y: number; to: Point; from: Point; cell: Point; grid: Point; level: number },
-): MovingCover => ({
-  to: frame.to,
-  cells: [frame.from, frame.to, frame.cell],
-  d: coverPath(frame.x, frame.y, [BLOCK]),
-  opacity: veilMiddle(night.veilOf(frame.grid, Math.round(frame.level)).top),
-})
+): MovingCover => {
+  const h = Math.round(frame.level)
+  const span = Math.hypot(frame.to.x - frame.from.x, frame.to.y - frame.from.y)
+  const gone =
+    span === 0
+      ? 1
+      : clamp01(Math.hypot(frame.grid.x - frame.from.x, frame.grid.y - frame.from.y) / span)
+  const start = veilMiddle(night.settledVeilOf(0)(frame.from, h).top)
+  const end = veilMiddle(night.settledVeilOf(1)(frame.to, h).top)
+  return {
+    to: frame.to,
+    cells: [frame.from, frame.to, frame.cell],
+    d: coverPath(frame.x, frame.y, [BLOCK]),
+    opacity: start + (end - start) * gone,
+  }
+}
 
 // 구르는 큐브를 따라가는 덮개, 세기는 출발 칸의 처음 빛에서 도착 칸의 끝 빛으로 이어 바꿈
 export const cubeCover = (
@@ -431,6 +497,35 @@ export const sinkingBoxCovers = (night: NightScene, game: GameState): MovingCove
 export const bridgeLight = (night: NightScene | null, p: Point, level: number) =>
   night ? (1 - veilMiddle(night.settledVeilOf(night.arrived)(p, level).top)) * night.field : 0
 
+// 막대 꼬리와 머리 끝 자리의 어둠 값, 수 처음 자리 빛에서 끝 자리 빛으로 큐브가 간 몫만큼
+export const barVeils = (
+  night: NightScene,
+  ends: { from: Point[]; to: Point[] },
+  level: number,
+  fall: { level: number; p: number } | null = null,
+): [number, number] => {
+  const tips = (list: Point[], settled: number, h: number) => {
+    const [tail, head] = [list[0], list[list.length - 1]]
+    const span = Math.hypot(head.x - tail.x, head.y - tail.y) || 1
+    const ux = (head.x - tail.x) / span
+    const uy = (head.y - tail.y) / span
+    const veil = night.settledVeilOf(settled)
+    return [
+      { x: tail.x - ux * BAR.reach, y: tail.y - uy * BAR.reach },
+      { x: head.x + ux * BAR.reach, y: head.y + uy * BAR.reach },
+    ].map((tip) => {
+      const cell = { x: Math.round(tip.x), y: Math.round(tip.y) }
+      return veilPoint(veil(cell, h).top, tip.x - cell.x, tip.y - cell.y)
+    })
+  }
+  // 떨어지는 막대는 지금 빛으로 처음 높이에서 닿을 높이까지 내려간 몫만큼
+  const [a, b] = fall
+    ? [tips(ends.from, night.arrived, fall.level), tips(ends.to, night.arrived, level)]
+    : [tips(ends.from, 0, level), tips(ends.to, 1, level)]
+  const k = fall ? fall.p : night.arrived
+  return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]
+}
+
 // 그림자 다리 위에 멈춘 상자와 덮개, 칸 중심 화면 자리와 다리 높이로 셈
 export const stillBoxCover = (
   night: NightScene,
@@ -466,8 +561,8 @@ const HELD_STEP = 0.35
 // 빛 지도대로만 두면 받침 앞쪽과 옆면이 까매 숯이 떠 보였음(21-2 38수)
 // 앞 칸보다 1층 이하로 높은 칸만(옆면이 짧은 칸), 옆면이 길게 내려가는 숯 기둥은 빛 지도대로
 // 기둥까지 하면 빛 밖 기둥 옆면이 통째로, 윗면만 해도 먼 기둥 윗면이 평평하게 보였음(21-3 6수, 54수)
-const helds = new WeakMap<object, { top: number[]; sides: number[] }>()
-const heldVeil = (veil: { top: number[]; sides: number[] }) => {
+const helds = new WeakMap<object, Veil>()
+const heldVeil = (veil: Veil) => {
   const hit = helds.get(veil)
   if (hit) return hit
   const pile = pileVeil(veil.top)
@@ -476,7 +571,10 @@ const heldVeil = (veil: { top: number[]; sides: number[] }) => {
     list.some((v) => v > floor) ? list.map((v) => Math.min(v, floor)) : list
   const top = clamp(veil.top)
   const sides = veil.sides === veil.top ? top : clamp(veil.sides)
-  const out = top === veil.top && sides === veil.sides ? veil : { top, sides }
+  const out =
+    top === veil.top && sides === veil.sides
+      ? veil
+      : { top, sides, fall: veil.fall, rise: veil.rise }
   helds.set(veil, out)
   return out
 }
@@ -487,25 +585,6 @@ const addLight = (a: number[], b: number[]): number[] => {
   const n = VEIL_STEPS * VEIL_STEPS
   const at = (list: number[], k: number) => (list.length === 1 ? list[0] : list[k])
   const out = Array.from({ length: n }, (_, k) => Math.max(0, at(a, k) + at(b, k) - 1))
-  return out.every((v) => v === out[0]) ? [out[0]] : out
-}
-
-// 옆면 빛 지도, 판 바깥을 보는 옆면(앞 변이 열린 왼쪽 면, 오른쪽 변이 열린 오른쪽 면)만 판 끝 쪽으로 사그라짐
-// 왼쪽 면은 맨 앞 줄, 오른쪽 면은 맨 오른쪽 열을 씀, 두 면이 만나는 모서리는 둘 다 열렸을 때만
-const outerSideFade = (values: number[], edges: VeilEdges): number[] => {
-  if (edges.front && edges.right) return edgeFade(values, edges)
-  if (!edges.front && !edges.right) return values
-  const n = VEIL_STEPS
-  const faded = edgeFade(values, edges)
-  const at = (list: number[], k: number) => (list.length === 1 ? list[0] : list[k])
-  const out = Array.from({ length: n * n }, (_, k) => {
-    const row = Math.floor(k / n)
-    const col = k % n
-    const leftFace = row === n - 1 && col < n - 1
-    const rightFace = col === n - 1 && row < n - 1
-    const outer = (leftFace && edges.front) || (rightFace && edges.right)
-    return at(outer ? faded : values, k)
-  })
   return out.every((v) => v === out[0]) ? [out[0]] : out
 }
 
@@ -538,8 +617,6 @@ const snap = (v: number) => Math.round(v * VEIL_STEPS) / VEIL_STEPS
 
 // 칸 하나의 윗면과 옆면 빛 지도
 // 칸보다 낮은 빛은 윗면에 닿지 않고 옆면만 비춤
-// 윗면은 판 끝까지 꽉 차게 밝고, 판 끝 옆면 띠만 판 끝 쪽으로 사그라져 까맘
-// 판 안쪽을 보는 벽 옆면은 사그라지지 않음, 큐브가 선 턱 옆면이 판 끝 쪽으로 단져 보였음
 // 거의 까만 옆면은 다 까맣게, 어둠 96%쯤 남은 벽 옆면끼리 모서리가 희미한 선으로 보였음(21-3 4수)
 const SIDE_BLACK = 0.95
 // 바뀔 값이 없으면 같은 배열, 윗면과 같은 옆면은 빈 글자로 넘겨 한 덩이로 그림
@@ -549,12 +626,39 @@ const darkSides = (values: number[]) => {
   return out.every((v) => v === out[0]) ? [out[0]] : out
 }
 
-const litVeil = (lights: NightLight[], q: Point, h: number, edges: VeilEdges) => {
-  const above = lights.filter((l) => l.h >= h)
+// 옆면 빛 중 위 빛의 몫, 켜고 끄면 낮은 빛이 막 켜지는 수에 깊은 벽이 한 번에 고른 밝기로 바뀌었음(21-4 22수)
+const fromAbove = (upper: number[], sides: number[]) => {
+  const lit = (list: number[]) => list.reduce((sum, v) => sum + 1 - v, 0) / list.length
+  const all = lit(sides)
+  return all === 0 ? 1 : Math.round(Math.min(1, lit(upper) / all) * 20) / 20
+}
+
+const litVeil = (lights: NightLight[], q: Point, h: number) => {
+  // 빛보다 낮은 칸은 층마다 LOW_LIGHT씩 덜 밝게
+  const above = lights
+    .filter((l) => l.h >= h)
+    .map((l) => (l.h > h ? { ...l, weight: l.weight * LOW_LIGHT ** (l.h - h) } : l))
   const high = above.length < lights.length
+  const wall = (share: number) => (v: number) => 1 - (1 - v) * share
   // 빛보다 높은 벽의 옆면은 바닥보다 덜 밝게, 바닥만큼 밝으면 빛 기둥처럼 보임
   // 낮은 빛 몫만 덜 밝게 더해, 큐브가 내려가는 수에 낮은 빛이 막 켜질 때 벽 옆면이 한 번에 바뀌지 않음
-  const sideOf = (list: NightLight[]) => outerSideFade(cellVeil(list, q.x, q.y), edges)
+  // 면이 보는 쪽 빛만 그 면을 비춤, 칸 뒤 빛이 구덩이 안쪽 벽까지 밝혔음(21-4 28수)
+  // 위 빛은 같은 줄까지, 벽보다 낮은 빛은 면 앞 칸부터
+  const sideOf = (list: NightLight[], reach: number) => {
+    const n = VEIL_STEPS
+    const facing = (axis: 'x' | 'y') =>
+      list
+        .map((l) => ({ ...l, weight: l.weight * clamp01(reach + l[axis] - q[axis]) }))
+        .filter((l) => l.weight > 0)
+    const grid = (list: number[]) => (list.length === 1 ? Array<number>(n * n).fill(list[0]) : list)
+    const left = grid(cellVeil(facing('y'), q.x, q.y))
+    const right = grid(cellVeil(facing('x'), q.x, q.y))
+    const out = left.map((v, k) => {
+      if (k % n < n - 1) return v
+      return Math.floor(k / n) < n - 1 ? right[k] : Math.min(v, right[k])
+    })
+    return out.every((v) => v === out[0]) ? [out[0]] : out
+  }
   // 벽 옆면에 닿는 낮은 빛은 바로 옆과 대각선 칸 빛까지, 불 든 큐브의 넓은 빛이 두 칸 너머 높은 벽 옆면 끝만 비춰
   // 윗면은 까만 채 판자가 떠 보였음(21-3 31수)
   const near = (l: NightLight) => {
@@ -564,29 +668,40 @@ const litVeil = (lights: NightLight[], q: Point, h: number, edges: VeilEdges) =>
       weight: l.weight * clamp01((WALL_REACH.to - d) / (WALL_REACH.to - WALL_REACH.from)),
     }
   }
-  const sides = high
-    ? addLight(
-        sideOf(above),
-        sideOf(lights.filter((l) => l.h < h).map(near)).map((v) => 1 - (1 - v) * WALL_LIGHT),
-      )
-    : sideOf(lights)
-  const top = cellVeil(high ? above : lights, q.x, q.y)
-  return { top, sides: darkSides(sides) }
+  // 옆면은 빛 높이와 상관없이 벽 몫, 낮은 칸으로 떨어지는 벽이 바닥만큼 밝으면 같은 층으로 읽힘
+  const upper = sideOf(above, 1).map(wall(DROP_LIGHT))
+  const lows = lights.filter((l) => l.h < h).map(near)
+  const sides = high ? addLight(upper, sideOf(lows, 0).map(wall(WALL_LIGHT))) : upper
+  const top = cellVeil(above, q.x, q.y)
+  const reached = lows.filter((l) => l.weight > 0)
+  const rise = reached.length > 0 ? h - Math.max(...reached.map((l) => l.h)) : 0
+  return { top, sides: darkSides(sides), fall: high ? fromAbove(upper, sides) : 1, rise }
 }
 
 // 빛 지도 저장, 칸에서 본 닿는 빛들의 자리, 넓이, 세기, 높이와 판 끝 변이 같으면 같은 값
 // 빛은 1/8칸씩 옮겨 가 여러 프레임과 여러 칸이 한 값을 씀, 빛이 안 닿는 칸은 다 같은 열쇠
 // 빛보다 높은 칸 여부는 안 닿는 빛까지 따져 옆면 셈이 저장 전과 같음
 const VEIL_CACHE_SIZE = 4000
-const veilCache = new Map<string, { top: number[]; sides: number[] }>()
+const veilCache = new Map<string, Veil>()
 
-const veilKey = (lights: NightLight[], q: Point, h: number, edges: VeilEdges) => {
+// 빛과 칸 사이가 빛보다 높은 벽으로 막힌 경우, 두 칸 떨어진 칸만 사이 칸이 있음
+// 사이가 두 칸에 걸치면 둘 다 높을 때만 막힘
+const shaded = (game: GameState, l: NightLight, q: Point) => {
+  const [x, y] = [Math.round(q.x), Math.round(q.y)]
+  if (Math.max(Math.abs(x - l.x), Math.abs(y - l.y)) < 2) return false
+  const [mx, my] = [(l.x + x) / 2, (l.y + y) / 2]
+  const xs = [...new Set([Math.floor(mx), Math.ceil(mx)])]
+  const ys = [...new Set([Math.floor(my), Math.ceil(my)])]
+  return xs.every((cx) => ys.every((cy) => (rawHeight(game, { x: cx, y: cy }) ?? -1) > l.h))
+}
+
+const veilKey = (lights: NightLight[], q: Point, h: number) => {
   const flag = (on: boolean | undefined) => (on ? 1 : 0)
-  let key = `${flag(edges.left)}${flag(edges.right)}${flag(edges.back)}${flag(edges.front)}${flag(lights.some((l) => l.h < h))}`
+  let key = `${flag(lights.some((l) => l.h < h))}`
   for (const l of lights) {
     const [dx, dy] = [l.x - q.x, l.y - q.y]
     if (Math.max(Math.abs(dx), Math.abs(dy)) >= lightReach(l.wide)) continue
-    key += `|${dx},${dy},${flag(l.wide)},${l.weight},${flag(l.cube)},${flag(l.h >= h)}`
+    key += `|${dx},${dy},${flag(l.wide)},${l.weight},${flag(l.cube)},${l.h - h}`
   }
   return key
 }
@@ -621,20 +736,13 @@ export const nightScene = ({
       e.type === 'warped' || (e.type === 'blasted' && !same(e.to, prev?.player ?? game.player)),
   )
   const field = mix(fieldOf(from), fieldOf(to))
-  const veilFor = (lights: NightLight[]) => (q: Point, h: number) => {
+  const veilFor = (all: NightLight[]) => (q: Point, h: number) => {
     if (!lit) return { top: [1], sides: [1] }
-    const ground = (x: number, y: number) =>
-      (game.heights[Math.round(y)]?.[Math.round(x)] ?? -1) < 0
-    const edges = {
-      left: ground(q.x - 1, q.y),
-      right: ground(q.x + 1, q.y),
-      back: ground(q.x, q.y - 1),
-      front: ground(q.x, q.y + 1),
-    }
+    const lights = all.filter((l) => !shaded(game, l, q))
     // 같은 빛 배치는 저장한 값, 빛 밖 칸과 빛이 안 옮겨 간 프레임은 다시 안 셈
-    const key = veilKey(lights, q, h, edges)
+    const key = veilKey(lights, q, h)
     const hit = veilCache.get(key)
-    const veil = hit ?? litVeil(lights, q, h, edges)
+    const veil = hit ?? litVeil(lights, q, h)
     if (!hit) {
       if (veilCache.size >= VEIL_CACHE_SIZE) veilCache.clear()
       veilCache.set(key, veil)

@@ -14,8 +14,8 @@ import BoardSluice from './BoardSluice'
 import BoardTram from './BoardTram'
 import BoardWater from './BoardWater'
 import BoardWhirlpool from './BoardWhirlpool'
-import { type Slot, type SlotFrame, same, sameSlot } from './frame'
-import { WATER, leanShift, veilMiddle } from './view'
+import { type Slot, type SlotFrame, barVeils, same, sameSlot } from './frame'
+import { WATER, leanShift } from './view'
 import { TILE } from '@/game/iso'
 import type { Point } from '@/game/types'
 
@@ -121,16 +121,16 @@ const BoardSlot = ({
   )
 }
 
-// 막대 한 색 어둠 값, 수 처음 자리 빛에서 끝 자리 빛으로 큐브가 간 몫만큼 곧게 바꿈
-const barNight = (
+// 막대 어둠, 받침 끝마다 그 자리 빛으로 꼬리에서 머리까지 이어 칠함
+const barFade = (
   night: NonNullable<SlotFrame['night']>,
   ends: { from: Point[]; to: Point[] },
+  tips: [Point, Point],
   level: number,
+  fall: { level: number; p: number } | null,
 ) => {
-  const at = (list: Point[], settled: number) =>
-    Math.min(...list.map((p) => veilMiddle(night.settledVeilOf(settled)(p, level).top)))
-  const [a, b] = [at(ends.from, 0), at(ends.to, 1)]
-  return a + (b - a) * night.arrived
+  const [near, far] = barVeils(night, ends, level, fall)
+  return { from: tips[0], to: tips[1], near, far }
 }
 
 const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
@@ -167,10 +167,13 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
         </clipPath>
       )}
       <g clipPath={over.barClip ? `url(#crack-bar-clip-${cell.p.x}-${cell.p.y})` : undefined}>
-        {over.bars.map(({ ends, level, ...bar }, i) => (
-          // 어둠에서 막대는 상자처럼 한 색, 양 끝 칸 중 더 밝은 쪽 빛(큐브 옆 막대가 까맣게 구멍처럼 보였음)
+        {over.bars.map(({ ends, tips, level, fall, ...bar }, i) => (
           <g key={i}>
-            <BoardBar {...bar} dim={night ? barNight(night, ends, Math.round(level)) : null} />
+            <BoardBar
+              {...bar}
+              dim={night ? Math.min(...barVeils(night, ends, Math.round(level), fall)) : null}
+              fade={night ? barFade(night, ends, tips, Math.round(level), fall) : null}
+            />
           </g>
         ))}
       </g>

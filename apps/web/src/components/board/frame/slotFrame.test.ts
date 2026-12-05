@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { pullLanes } from '../view'
+import { pullLanes, veilMiddle } from '../view'
 import { boardCells } from './cellFrame'
 import { cellLook } from './cellLookFrame'
 import { NO_CHAIN } from './curveFrame'
@@ -122,6 +122,32 @@ describe('slotFrame', () => {
   })
 })
 
+describe('slotOf 엘리베이터', () => {
+  it('어둠에서 솟은 발판에 선 큐브 밑 발판은 다른 바닥처럼 밝다', () => {
+    const made = createState({
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 0, 0]],
+      shadow: undefined,
+      start: { x: 1, y: 0 },
+      goal: { x: 5, y: 0 },
+      entities: [
+        { type: 'switch', x: 3, y: 0, target: 'a' },
+        { type: 'box', x: 3, y: 0 },
+        { type: 'lift', x: 1, y: 0, id: 'a' },
+      ],
+    })
+    const game = { ...made, moves: 4 }
+    const { slot } = slotsOf(game, game, [], 1)
+    const lift = slot('1-0').shade
+    const floor = slotsOf({ ...game, player: { x: 4, y: 0 } }, game, [], 1).slot('4-0').shade
+
+    expect(game.player).toEqual({ x: 1, y: 0 })
+    expect(veilMiddle(lift!.veil.split(',').map(Number))).toBeLessThan(
+      veilMiddle(floor!.veil.split(',').map(Number)) + 0.05,
+    )
+  })
+})
+
 describe('sameSlot', () => {
   const cell = { key: '1-1' }
   const base = (over: Partial<Slot> = {}) =>
@@ -136,7 +162,7 @@ describe('sameSlot', () => {
       bridge: undefined,
       bridgeBox: null,
       behindGoal: null,
-      shade: { veil: '1', sides: '', inner: '', shut: '', depth: 8, deco: false },
+      shade: { veil: '1', sides: '', inner: '', shut: '', depth: 8, deco: false, fall: 0 },
       veil: null,
       ...over,
     }) as unknown as Slot
@@ -155,5 +181,26 @@ describe('sameSlot', () => {
 
   it('칸 위 물건이 있는 칸은 늘 다시 그림', () => {
     expect(sameSlot(base({ content: true }), base({ content: true }))).toBe(false)
+  })
+})
+
+describe('slotOf 무너지는 칸', () => {
+  it('어둠에서 큐브가 내려서며 무너지는 칸 조각은 떠나기 전 빛에서 시작한다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[2, 2, 1, 1, 1, 1]],
+      shadow: undefined,
+      cracks: ['.1....'],
+      start: { x: 0, y: 0 },
+      goal: { x: 5, y: 0 },
+    }
+    const { prev, game, events } = after(stage, ['right', 'right'])
+    const shift = (s: GameState) => ({ ...s, moves: s.moves + 2 })
+    const { slot } = slotsOf(shift(game), shift(prev), events, 0.6)
+    const shade = slot('1-0').shade!
+
+    expect(slot('1-0').look.crack.broken).toBeGreaterThan(0)
+    expect(veilMiddle(shade.veil.split(',').map(Number))).toBe(1)
+    expect(shade.crumble).toBeLessThan(0.5)
   })
 })

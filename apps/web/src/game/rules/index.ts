@@ -5,6 +5,7 @@ export { waterLevel } from './sluiceRule'
 export {
   createState,
   isBridge,
+  rawHeight,
   readCracks,
   readMushrooms,
   readSwamps,

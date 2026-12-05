@@ -19,6 +19,7 @@ import {
   type CellLook,
   type ShadeLook,
   crackThickness,
+  crumbleDark,
   swampCollar,
 } from './frame'
 import {
@@ -146,8 +147,9 @@ const BoardFloor = ({
   const shards = crackShards(x, y, crack.broken, depth)
   const collar = swamp.risen >= 0 ? swampCollar(swamp.risen) * swamp.deep : 0
   const goalVeil = shade ? veilMiddle(shade.veil.split(',').map(Number)) : 0
-  // 무너져 구덩이로 가라앉는 조각은 한 층 내려가는 동안 칸 빛에서 까만 어둠까지, 구덩이 속은 빛이 안 닿음
-  const sinkVeil = shade ? goalVeil + (1 - goalVeil) * Math.min(1, crack.fall / TILE.layer) : null
+  // 무너져 구덩이로 가라앉는 조각은 다 떨어지는 동안 떠나기 전 빛에서 까만 어둠까지, 구덩이 속은 빛이 안 닿음
+  const sinkFrom = shade?.crumble ?? goalVeil
+  const sinkVeil = shade ? sinkFrom + (1 - sinkFrom) * crumbleDark(crack.fall) : null
   // 빛 조각 밑 타일은 다 어두운 색, 조각 가장자리로 밝은 타일이 비치는 선 막기
   const shadeOf = (color: string) =>
     shade ? `color-mix(in srgb, var(--color-night) calc(var(--veil) * 100%), ${color})` : color
@@ -246,6 +248,7 @@ const BoardFloor = ({
               top={shadeOf(floorFaces.top)}
               left={shadeOf(faces.left)}
               right={shadeOf(faces.right)}
+              sealed={shade !== null && pieces.length === 0}
             />
           </Shaded>
         )}

@@ -64,6 +64,7 @@ export {
   crackProgress,
   crackSink,
   crackThickness,
+  crumbleDark,
   type CrackView,
   sinkAt,
   standSink,
@@ -110,6 +111,7 @@ export {
 export { meltDisplay, type StoneFrame } from './iceStoneFrame'
 export { tideDisplay } from './tideFrame'
 export {
+  barVeils,
   bridgeLight,
   cubeCover,
   guideNightOf,

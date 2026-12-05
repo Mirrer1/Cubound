@@ -215,6 +215,77 @@ describe('barScene', () => {
     expect(drop(settled)).toBeGreaterThan(0)
   })
 
+  it('처진 쪽이 반대로 바뀌는 밀기는 멈춘 모습에서 바로 이어진다', () => {
+    const before = stateOf({
+      heights: [
+        [1, 1, 1, 1, 1],
+        [1, 1, 0, 1, 1],
+        [1, 1, 1, 1, 1],
+      ],
+    })
+    const { state, events } = move(before, 'right')
+    const pushed = events.find((e) => e.type === 'barPushed')
+    expect(pushed?.type === 'barPushed' && pushed.tip).toBe(true)
+    const faces = (scene: ReturnType<typeof barScene>) =>
+      scene.draws[0].pieces.flatMap((p) => p.faces.map((f) => f.points)).join(' ')
+    expect(faces(sceneAt(before, state, events, 0))).toBe(faces(sceneAt(before, before, [], 0)))
+  })
+
+  it('낮은 땅에 닿게 처진 막대가 돌며 떨어지면 닿은 끝은 땅에 붙어 있다', () => {
+    const before = createState({
+      ...FLAT,
+      heights: [
+        [1, 1, 1, 1, 1],
+        [1, 1, 0, 1, 1],
+        [1, 1, 0, 1, 1],
+      ],
+      start: { x: 1, y: 0 },
+      entities: [{ type: 'bar', x: 1, y: 1, axis: 'x' }],
+    })
+    const { state, events } = move(before, 'down')
+    const pushed = events.find((e) => e.type === 'barPushed')
+    expect(pushed?.type === 'barPushed' && pushed.pivot !== null && pushed.to.level).toBe(0)
+    const bottom = (s: number) =>
+      Math.max(
+        ...sceneAt(before, state, events, s).draws[0].pieces.flatMap((p) =>
+          p.faces.flatMap((f) => f.points.split(' ').map((q) => Number(q.split(',')[1]))),
+        ),
+      )
+    const rest = bottom(0)
+    for (const k of [0.1, 0.2, 0.3, 0.4]) {
+      expect(bottom(SECONDS.fell * k)).toBeGreaterThanOrEqual(rest - 0.5)
+    }
+    const fall = (s: number) => sceneAt(before, state, events, s).draws[0].fall
+    expect(fall(0)).toEqual({ level: 1, p: 0 })
+    expect(fall(SECONDS.fell * 0.3)?.p).toBeLessThan(0.5)
+    expect(fall(10)).toEqual({ level: 1, p: 1 })
+  })
+
+  it('높이가 그대로인 밀기는 내려앉는 몫 없음', () => {
+    const before = stateOf()
+    const { state, events } = move(before, 'right')
+    expect(sceneAt(before, state, events, 0.1).draws[0].fall).toBeNull()
+  })
+
+  it('크게 처져 한 덩이로 그린 막대는 먼저 그려지는 앞 칸 모양만큼 비운다', () => {
+    const made = createState({
+      ...FLAT,
+      heights: [
+        [1, 1, 1],
+        [1, 0, 1],
+        [1, 1, 1],
+      ],
+      start: { x: 0, y: 0 },
+      goal: { x: 2, y: 2 },
+      entities: [{ type: 'bar', x: 1, y: 1, axis: 'y' }],
+    })
+    const game = { ...made, bars: [{ ...made.bars[0], level: 1 }] }
+    const [held] = barsAt(sceneAt(game, game, [], 0), { x: 1, y: 2 })
+    expect(held.piece.covers?.length).toBeGreaterThan(0)
+    const flat = stateOf()
+    expect(sceneAt(flat, flat, [], 0).draws[0].pieces.every((p) => !p.covers)).toBe(true)
+  })
+
   it('막혀서 못 돌면 끝이 들렸다 제자리로 돌아온다', () => {
     const before = createState({
       ...FLAT,
@@ -351,6 +422,20 @@ describe('barScene 축 칸이 앞인 돌기', () => {
     for (const elapsed of [0.02, TURN_SECONDS / 2]) {
       const cells = sceneAt(before, state, events, elapsed).draws[0].pieces.map((p) => p.cell)
       expect(cells.some((c) => c.x + c.y < pivot.x + pivot.y)).toBe(true)
+    }
+  })
+
+  it('앞쪽으로 밀려 도는 끝은 큐브가 들어서는 칸보다 뒤에 그린다', () => {
+    const before = stateOf({ start: { x: 0, y: 0 } }, [{ type: 'bar', x: 1, y: 0, axis: 'y' }])
+    const { events, state } = move(before, 'right')
+
+    expect(state.player).toEqual({ x: 1, y: 0 })
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'barPushed', pivot: { x: 1, y: 1 } }),
+    )
+    for (const elapsed of [0.02, TURN_SECONDS / 2]) {
+      const cells = sceneAt(before, state, events, elapsed).draws[0].pieces.map((p) => p.cell)
+      expect(cells).not.toContainEqual(state.player)
     }
   })
 })

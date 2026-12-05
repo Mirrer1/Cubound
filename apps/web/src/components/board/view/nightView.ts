@@ -66,33 +66,6 @@ export const lightReach = (wide: boolean) => (wide ? 3 : 2)
 const quantize = (v: number) => Math.round(v * 50) / 50
 
 // 칸 하나의 8x8 어둠, 행 먼저, 고르면 값 하나
-// 판 끝 변에서 안쪽으로 빛이 사그라지는 칸 비율
-const EDGE_FADE = 0.5
-
-export interface VeilEdges {
-  left: boolean // x가 작은 쪽 이웃 칸이 없거나 구덩이
-  right: boolean
-  back: boolean // y가 작은 쪽
-  front: boolean
-}
-
-// 판 끝에 닿는 변 쪽으로 빛을 어둠 색까지 서서히 줄인 8x8 어둠
-export const edgeFade = (values: number[], edges: VeilEdges): number[] => {
-  const open = [edges.left, edges.right, edges.back, edges.front]
-  if (!open.some(Boolean) || values.every((v) => v === 1)) return values
-  const n = VEIL_STEPS
-  const grid = values.length === 1 ? Array<number>(n * n).fill(values[0]) : values
-  const faded = grid.map((value, k) => {
-    const u = -0.5 + ((k % n) + 0.5) / n
-    const v = -0.5 + (Math.floor(k / n) + 0.5) / n
-    const fade = [u + 0.5, 0.5 - u, v + 0.5, 0.5 - v]
-      .filter((_, i) => open[i])
-      .map((d) => 1 - smooth(Math.min(1, d / EDGE_FADE)))
-    return quantize(value + (1 - value) * Math.max(...fade))
-  })
-  return faded.every((v) => v === faded[0]) ? [faded[0]] : faded
-}
-
 // 옆면 띠 k번째 값, 왼쪽 면은 맨 앞 줄, 오른쪽 면은 맨 오른쪽 열
 // 두 면이 만나는 모서리 띠는 그 면의 옆 띠 값, 한 면만 판 끝 쪽으로 사그라질 때 모서리 값을 같이 쓰면
 // 어두운 면 끝에 밝은 세로줄이 남았음(21-3 4수)
@@ -198,6 +171,14 @@ export const coverOutline = (cx: number, cy: number, blocks: VeilBlock[]) => {
 // 물건 덮개 세기, 빛 지도 가운데 값
 export const veilMiddle = (values: number[]) =>
   values.length === 1 ? values[0] : values[(VEIL_STEPS / 2) * (VEIL_STEPS + 1)]
+
+// 칸 가운데에서 dx, dy 떨어진 자리의 빛 지도 값, 칸 끝은 ±0.5
+export const veilPoint = (values: number[], dx: number, dy: number) => {
+  if (values.length === 1) return values[0]
+  const index = (d: number) =>
+    Math.min(VEIL_STEPS - 1, Math.max(0, Math.floor((d + 0.5) * VEIL_STEPS)))
+  return values[index(dy) * VEIL_STEPS + index(dx)]
+}
 
 // 숯 벽 더미 덮개 세기, 칸에서 밝은 쪽 절반 평균
 // 칸 가운데 값이면 큐브가 바로 옆에 와도 숯은 그대로 어둡고 큐브 쪽 받침만 밝아 보였음(21-3 61수)
@@ -392,6 +373,18 @@ export interface ShadePiece {
 
 // 칸 윗면과 앞 두 옆면을 빛 지도 조각으로 나눈 칠, 막 대신 타일 색 자체를 어둡게 칠하는 조각
 // 칸 둘레는 타일 끝에 딱 맞추고 칸 안 조각끼리만 살짝 겹쳐 틈 없음, 옆면 맨 아래 받침 띠는 까맣게
+// 옆면 아래로 어두워지는 띠 높이와 다 어두워지는 깊이 px
+const FALL_BAND = 10
+const FALL_DEPTH = TILE.layer * 3
+
+// 윗변 값 v인 옆면의 깊이 d px 자리 값, s는 위 빛의 몫, 나머지 아래 빛은 빛 높이 bottom px에서 위로 어두워짐
+const fallen = (v: number, d: number, s: number, bottom: number) => {
+  if (v >= 1) return 1
+  const above = s * Math.max(0, 1 - d / FALL_DEPTH)
+  const below = (1 - s) * Math.max(0, 1 - Math.max(0, bottom - d) / FALL_DEPTH)
+  return Math.round((1 - (1 - v) * (above + below)) * 50) / 50
+}
+
 export const shadeShapes = (
   cx: number,
   cy: number,
@@ -399,6 +392,8 @@ export const shadeShapes = (
   values: number[],
   sideValues = values,
   inner = { left: false, right: false }, // 판 안쪽 칸을 보는 옆면, 받침 띠도 빛대로
+  fall = 0, // 옆면 빛 중 위에서 오는 몫, 그만큼 아래로 어두워지고 나머지는 위로 어두워짐
+  rise = 0, // 칸 윗면에서 아래 빛까지 층 수
 ): ShadePiece[] => {
   const n = VEIL_STEPS
   const e = 0.02
@@ -445,12 +440,22 @@ export const shadeShapes = (
     for (let k = 1; k <= n; k++) {
       if (k < n && value(k) === value(start)) continue
       const [p, q] = [edge(start > 0 ? start - e * n : start), edge(k < n ? k + e * n : k)]
-      if (reach > 0)
+      // 옆면은 FALL_BAND px 띠마다 깊이만큼 어둡게, 다 어두워진 아래는 한 조각
+      for (let d = 0; d < reach;) {
+        const v = fallen(value(start), d + FALL_BAND / 2, fall, rise * TILE.layer)
+        const to = v < 1 ? Math.min(reach, d + FALL_BAND) : reach
         pieces.push({
-          points: text([p, q, [q[0], q[1] + reach], [p[0], p[1] + reach]]),
-          value: value(start),
+          points: text([
+            [p[0], p[1] + d],
+            [q[0], q[1] + d],
+            [q[0], q[1] + to],
+            [p[0], p[1] + to],
+          ]),
+          value: v,
           face,
         })
+        d = to
+      }
       start = k
     }
     if (lit) return
@@ -470,7 +475,7 @@ export const shadeShapes = (
           [q[0], q[1] + depth],
           [p[0], p[1] + depth],
         ]),
-        value: rim(from),
+        value: fallen(rim(from), side + TILE.lip / 2, fall, rise * TILE.layer),
         face,
       })
       from = k

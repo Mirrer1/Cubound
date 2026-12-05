@@ -97,6 +97,9 @@ export interface ShadeLook {
   depth: number
   deco: boolean // 바닥 위 장식이 있는 칸, 장식 모양대로 어둠 막을 씌움
   ladder?: number // 기댄 사다리 어둠 값, 없으면 칸 가운데 값
+  crumble?: number // 무너지는 조각이 떨어지기 시작하는 어둠 값, 큐브가 떠나기 전 빛
+  fall: number // 옆면 빛 중 위에서 오는 몫 0~1
+  rise: number // 칸 윗면에서 아래 빛까지 층 수
 }
 
 // 그 순간 판 전체에서 칸마다 쓰는 값
@@ -222,6 +225,8 @@ const shadeOf = (veil: NightCell, look: Look['look'], inner: string, shut: strin
   inner,
   shut,
   depth: veil.depth,
+  fall: veil.fall,
+  rise: veil.rise,
   deco: decorated(look),
 })
 
@@ -277,6 +282,12 @@ const pathStripe = (game: GameState, p: Point, veil: string) => {
 const striped = (shade: ShadeLook, veil: string): ShadeLook =>
   veil === shade.veil ? shade : { ...shade, veil, sides: '' }
 
+// 두 빛 지도 중 자리마다 밝은 값, 한 값짜리 지도는 칸 전체 값
+const brighter = (a: number[], b: number[]) =>
+  Array.from({ length: Math.max(a.length, b.length) }, (_, i) =>
+    Math.min(a[a.length === 1 ? 0 : i], b[b.length === 1 ? 0 : i]),
+  ).join(',')
+
 // 칸 하나를 그리는 값
 export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
   const { game, bridges, night, covers } = frame
@@ -303,10 +314,17 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
           shutFaces(game, cell.p, drawn.look.h),
         )
       : null
-  // 엘리베이터는 요소라 상자, 문처럼 칸 바닥 높이 빛으로 한 색, 빛보다 높은 칸 규칙(윗면 까맘)은 벽 같은 바닥만
+  // 엘리베이터는 요소라 상자, 문처럼 한 색, 바닥 높이 빛과 지금 윗면 높이 빛 중 밝은 쪽
+  // 빛보다 높은 칸 규칙(윗면 까맘)은 벽 같은 바닥만
   const shade =
     floorShade && night && drawn.look.device.lift
-      ? { ...floorShade, veil: night.veilOf(cell.p, 0).top.join(',') }
+      ? {
+          ...floorShade,
+          veil: brighter(
+            night.veilOf(cell.p, 0).top,
+            night.veilOf(cell.p, Math.round(drawn.look.h)).top,
+          ),
+        }
       : floorShade && lonelyFloor(game, cell.p, drawn.look.h)
         ? striped(floorShade, pathStripe(game, cell.p, floorShade.veil))
         : floorShade
@@ -330,6 +348,10 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     shade && night && frame.climbFrom && same(frame.climbFrom, cell.p)
       ? { ...shade, ladder: ladderOf(shade) }
       : shade
+  const crumbled =
+    climbed && night && drawn.look.crack.broken > 0
+      ? { ...climbed, crumble: veilMiddle(night.settledVeilOf(0)(cell.p, drawn.look.h).top) }
+      : climbed
   return {
     ...drawn,
     cell,
@@ -343,7 +365,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     veil,
     behindGoal: frame.sunkGoal && frontOfGoal(game.stage.goal, cell.p) ? frame.sunkGoal : null,
     content: drawn.over.overlay || taps.length > 0 || sinkingBox,
-    shade: climbed,
+    shade: crumbled,
   }
 }
 

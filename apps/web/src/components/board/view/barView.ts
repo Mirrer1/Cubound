@@ -60,6 +60,7 @@ export interface BarPiece {
   pool: Point | null // 달군 쇠 발밑 빛의 화면 자리, 막대 칸 가운데가 든 조각
   faces: BarFace[]
   clip?: string // 면이 보이는 화면 영역
+  covers?: string[] // 막대에서 비우는 앞 칸 화면 모양
 }
 
 const ZU = TILE.height

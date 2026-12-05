@@ -9,6 +9,7 @@ import {
   crackProgress,
   crackSink,
   crackThickness,
+  crumbleDark,
   crumbleShown,
   sinkAt,
   standSink,
@@ -19,6 +20,14 @@ import { crackLeave, durationOf, playerSegments } from './timeFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { createState, move } from '@/game/rules'
 import type { Stage } from '@/game/types'
+
+describe('crumbleDark', () => {
+  it('무너지는 조각은 떨어지는 내내 조금씩 까매지고 다 떨어지면 까맣다', () => {
+    const end = crackFrame(0, -1, 1).fall * TILE.layer
+    expect(crumbleDark(crackFrame(0, -1, 0.9).fall * TILE.layer)).toBeLessThan(0.9)
+    expect(crumbleDark(end)).toBe(1)
+  })
+})
 
 describe('crackFrame', () => {
   it('남은 횟수가 줄수록 닳은 단계가 오른다', () => {

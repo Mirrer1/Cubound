@@ -1,7 +1,7 @@
 import { clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
 import { same } from './pathFrame'
 import { type SwampTime, crackLeave, durationOf } from './timeFrame'
-import { toScreen } from '@/game/iso'
+import { TILE, toScreen } from '@/game/iso'
 import { barCells } from '@/game/rules'
 import type { Bar, GameEvent, GameState, Point } from '@/game/types'
 
@@ -33,6 +33,9 @@ export const atStage = (steps: number[], stage: number) => {
 export const crackSink = (stage: number) => atStage(CRACK_SINK, stage)
 
 export const crackThickness = (stage: number) => atStage(CRACK_THICKNESS, stage)
+
+// 어둠에서 무너져 떨어지는 조각이 까매지는 몫, fall은 내려간 화면 거리
+export const crumbleDark = (fall: number) => clamp01(fall / (CRUMBLE.drop * TILE.layer))
 
 // before와 after는 이동 앞뒤의 left
 export const crackFrame = (before: number, after: number, t: number): CrackFrame => {
