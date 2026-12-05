@@ -353,7 +353,7 @@ export const zhHant: Partial<Texts> = {
   'stage.21-2': '炭火引路',
   'stage.21-3': '帶著的光',
   'stage.21-4': '削出的坎',
-  'stage.21-5': '錯開的節拍',
+  'stage.21-5': '撐住的升降台',
   'stage.21-6': '搶在火前',
   'stage.21-7': '將塌之處',
   'stage.21-8': '輪流擺放',

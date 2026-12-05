@@ -358,7 +358,7 @@ export const en = {
   'stage.21-2': 'Ember Guide',
   'stage.21-3': 'Carried Light',
   'stage.21-4': 'Carved Ledge',
-  'stage.21-5': 'Off the Beat',
+  'stage.21-5': 'Propped Lift',
   'stage.21-6': 'Ahead of the Flame',
   'stage.21-7': 'Where It Falls',
   'stage.21-8': 'Laid in Turns',

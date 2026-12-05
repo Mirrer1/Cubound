@@ -363,7 +363,7 @@ export const es: Partial<Texts> = {
   'stage.21-2': 'Guía de brasas',
   'stage.21-3': 'Luz que se lleva',
   'stage.21-4': 'Saliente tallado',
-  'stage.21-5': 'Pulso cruzado',
+  'stage.21-5': 'Plataforma apuntalada',
   'stage.21-6': 'Por delante del fuego',
   'stage.21-7': 'Donde se hunde',
   'stage.21-8': 'Puestos por turnos',

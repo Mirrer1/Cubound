@@ -354,7 +354,7 @@ export const ko: Partial<Texts> = {
   'stage.21-2': '숯불 길잡이',
   'stage.21-3': '들고 가는 빛',
   'stage.21-4': '깎아 낸 턱',
-  'stage.21-5': '엇갈린 박자',
+  'stage.21-5': '받쳐 둔 발판',
   'stage.21-6': '앞질러 간 불',
   'stage.21-7': '무너질 자리',
   'stage.21-8': '번갈아 놓기',
