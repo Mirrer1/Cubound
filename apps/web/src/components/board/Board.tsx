@@ -36,11 +36,10 @@ import {
   pullLanes,
 } from './view'
 import { TILE, blockFaces } from '@/game/iso'
-import { isDark } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
 import { useAmbient } from '@/hooks/useAmbient'
 import { useBoardAnimation } from '@/hooks/useBoardAnimation'
-import { useBoardCamera } from '@/hooks/useBoardCamera'
+import { MIDDLE_TILE, useBoardCamera } from '@/hooks/useBoardCamera'
 import { useLoop } from '@/hooks/useLoop'
 import { useNightFade, useNightTurning, useSteadyBeat } from '@/hooks/useNightFade'
 import { cycleOf, parseStageId } from '@/stages'
@@ -68,7 +67,9 @@ interface BoardProps {
   guideCell?: Point // 가이드가 비추는 칸
   guideId?: string // 지금 가이드 단계
   overview: boolean // 판 전체를 한 화면에 담는 보기
+  middle: boolean // 폰 세로에서 확대와 전체 사이 중간 보기
   onShowsAll: (showsAll: boolean) => void // 평소 화면에 판 전체가 들어오는지 알림
+  onHasMiddle: (hasMiddle: boolean) => void // 중간 보기가 따로 있는지 알림
 }
 
 const Board = ({
@@ -84,7 +85,9 @@ const Board = ({
   guideCell,
   guideId,
   overview,
+  middle,
   onShowsAll,
+  onHasMiddle,
 }: BoardProps) => {
   const restartSeconds = restarting ? restartDuration(game.boxes.length, game.stones.length) : 0
   // 늪에 드나드는 이동은 뽑혀 나오고 가라앉는 만큼 긴 연출
@@ -130,11 +133,12 @@ const Board = ({
   })
   const lookCell = guideCell && !guideNearCube(game, guideCell, scene.cube) ? guideCell : undefined
   // 카메라가 따라가는 지금 그려지는 자리, 순간이동은 나온 뒤
-  const { ref, viewBox, showsAll } = useBoardCamera(
+  const { ref, viewBox, showsAll, hasMiddle } = useBoardCamera(
     game,
     lookCell ?? scene.cubeCell,
     overview,
     lookCell ? undefined : scene.cube,
+    middle ? MIDDLE_TILE : undefined,
   )
   const leanLoop = useLoop(LEAN_LOOP, 1600)
 
@@ -229,26 +233,7 @@ const Board = ({
     ),
     scene.tramFrames,
   )
-  // 어둠에서 무너지는 칸은 맨 먼저 그려 옆 칸 옆면 뒤로 떨어짐, 까만 조각이 옆면을 가려 벽이 혼자 자라 보이는 탓
-  // 밝을 때는 조각이 벽 앞에서 떨어지는 게 보여 그대로, 큐브가 아직 그 칸에서 그려지는 동안도 그대로(큐브가 바닥에 가려짐)
-  const cubeKey = `${scene.cube.cell.x}-${scene.cube.cell.y}`
-  const falling = isDark(game)
-    ? new Set(
-        events.flatMap((e) =>
-          e.type === 'cracked' && e.gone && `${e.at.x}-${e.at.y}` !== cubeKey
-            ? [`${e.at.x}-${e.at.y}`]
-            : [],
-        ),
-      )
-    : null
-  const ordered =
-    falling && falling.size > 0
-      ? [
-          ...drawOrder.filter((cell) => falling.has(cell.key)),
-          ...drawOrder.filter((cell) => !falling.has(cell.key)),
-        ]
-      : drawOrder
-  const slots = ordered.map((cell) => slotOf(frame, cell))
+  const slots = drawOrder.map((cell) => slotOf(frame, cell))
   // 예고와 어둠 동안 그림자 다리를 땅과 상자 위에 그림
   const bridgesOnTop = frame.night !== null && (frame.night.bridge > 0 || frame.guideShift)
   // 다리 위로 다시 그릴 칸: 다리 칸(다리 위 상자, 큐브)과 큐브가 다리 곁 같은 깊이 이상에 있는 칸
@@ -278,6 +263,7 @@ const Board = ({
   )
 
   useEffect(() => onShowsAll(showsAll), [showsAll, onShowsAll])
+  useEffect(() => onHasMiddle(hasMiddle), [hasMiddle, onHasMiddle])
   // 판 전체의 어둠 세기, 칸을 넘어 다니며 새로 그려지는 막대와 화약통 조각은 이 값을 물려받음
   // 조각마다 전환을 따로 틀면 새로 그려진 조각이 한 프레임 늦어 잠깐 밝게 보임
   const boardFade = useNightFade(beat)
@@ -285,7 +271,7 @@ const Board = ({
   return (
     <svg ref={ref} viewBox={viewBox} className="h-full w-full" style={SCREEN_VARS}>
       <g ref={boardFade}>
-        {ordered.map((cell, i) => (
+        {drawOrder.map((cell, i) => (
           <BoardSlot
             key={cell.key}
             slot={slots[i]}
@@ -296,7 +282,7 @@ const Board = ({
           />
         ))}
         {bridgesOnTop &&
-          ordered.map((cell, i) => (
+          drawOrder.map((cell, i) => (
             <BoardSlot
               key={`bridge-${cell.key}`}
               slot={slots[i]}
@@ -307,7 +293,7 @@ const Board = ({
             />
           ))}
         {layered &&
-          ordered.map((cell, i) =>
+          drawOrder.map((cell, i) =>
             lifted[i] ? (
               <BoardSlot key={`top-${cell.key}`} slot={slots[i]} frame={view} layer="top" />
             ) : null,

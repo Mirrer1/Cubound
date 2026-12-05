@@ -157,30 +157,39 @@ describe('localSessionStorage', () => {
 })
 
 describe('localOverviewStorage', () => {
-  it('전체 보기를 고른 상태를 스테이지마다 다시 읽는다', () => {
-    expect(localOverviewStorage.load('1-1')).toBe(false)
+  it('고른 보기 단계를 스테이지마다 다시 읽는다', () => {
+    expect(localOverviewStorage.load('1-1')).toBe('zoom')
 
-    localOverviewStorage.save('1-1', true)
-    expect(localOverviewStorage.load('1-1')).toBe(true)
-    expect(localOverviewStorage.load('1-2')).toBe(false)
+    localOverviewStorage.save('1-1', 'whole')
+    expect(localOverviewStorage.load('1-1')).toBe('whole')
+    expect(localOverviewStorage.load('1-2')).toBe('zoom')
 
-    localOverviewStorage.save('1-1', false)
-    expect(localOverviewStorage.load('1-1')).toBe(false)
+    localOverviewStorage.save('1-1', 'middle')
+    expect(localOverviewStorage.load('1-1')).toBe('middle')
+
+    localOverviewStorage.save('1-1', 'zoom')
+    expect(localOverviewStorage.load('1-1')).toBe('zoom')
+  })
+
+  it('두 단계 때 저장한 전체 보기는 전체 보기로 읽는다', () => {
+    localStorage.setItem('cubound:overview', JSON.stringify({ '1-1': true }))
+
+    expect(localOverviewStorage.load('1-1')).toBe('whole')
   })
 
   it('예전 한 값 저장은 버리고 기본 화면으로 시작한다', () => {
     localStorage.setItem('cubound:overview', 'true')
 
-    expect(localOverviewStorage.load('1-1')).toBe(false)
-    localOverviewStorage.save('1-2', true)
-    expect(localOverviewStorage.load('1-2')).toBe(true)
+    expect(localOverviewStorage.load('1-1')).toBe('zoom')
+    localOverviewStorage.save('1-2', 'whole')
+    expect(localOverviewStorage.load('1-2')).toBe('whole')
   })
 
   it('저장소가 막혀도 기본 화면으로 시작한다', () => {
     vi.stubGlobal('localStorage', brokenStorage)
 
-    expect(() => localOverviewStorage.save('1-1', true)).not.toThrow()
-    expect(localOverviewStorage.load('1-1')).toBe(false)
+    expect(() => localOverviewStorage.save('1-1', 'whole')).not.toThrow()
+    expect(localOverviewStorage.load('1-1')).toBe('zoom')
   })
 })
 

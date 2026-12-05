@@ -76,9 +76,12 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
   }))
   if (overviewOf.id !== currentId)
     setOverviewOf({ id: currentId, on: localOverviewStorage.load(currentId) })
-  const overview =
-    overviewOf.id === currentId ? overviewOf.on : localOverviewStorage.load(currentId)
+  const saved = overviewOf.id === currentId ? overviewOf.on : localOverviewStorage.load(currentId)
   const [showsAll, setShowsAll] = useState(true)
+  const [hasMiddle, setHasMiddle] = useState(true)
+  // 중간 보기가 따로 없는 화면(폰 세로 밖)에서는 고른 중간 보기를 확대로 읽음
+  const level = saved === 'middle' && !hasMiddle ? 'zoom' : saved
+  const overview = level === 'whole'
   const sectionRef = useRef<HTMLElement>(null)
   const swipeStart = useRef<{ x: number; y: number } | null>(null)
   const swiped = useRef(false)
@@ -127,10 +130,13 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
     if (!quick && guideStep === null && (game?.moves ?? 0) >= ASK_FROM_MOVES) setAsking(true)
     else restart()
   }, [game, guideStep, restart])
+  // 확대, 중간, 전체 차례로 도는 보기
   const toggleOverview = useCallback(() => {
-    setOverviewOf({ id: currentId, on: !overview })
-    localOverviewStorage.save(currentId, !overview)
-  }, [overview, currentId])
+    const next =
+      level === 'zoom' ? (hasMiddle ? 'middle' : 'whole') : level === 'middle' ? 'whole' : 'zoom'
+    setOverviewOf({ id: currentId, on: next })
+    localOverviewStorage.save(currentId, next)
+  }, [level, hasMiddle, currentId])
   const handleOverview = (e: MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur()
     toggleOverview()
@@ -253,8 +259,8 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
                     onClick={handleOverview}
                     title={t('play.overview')}
                     aria-label={t('play.overview')}
-                    aria-pressed={overview}
-                    strong={overview}
+                    aria-pressed={level === 'middle' ? 'mixed' : overview}
+                    strong={level === 'middle' ? 'mid' : overview}
                   >
                     {overview ? <ShrinkIcon /> : <ExpandIcon />}
                   </Button>
@@ -295,7 +301,9 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
               guideCell={guideCell}
               guideId={guideId}
               overview={overview && !showsAll}
+              middle={level === 'middle' && !showsAll}
               onShowsAll={setShowsAll}
+              onHasMiddle={setHasMiddle}
             />
           </div>
           {night && (

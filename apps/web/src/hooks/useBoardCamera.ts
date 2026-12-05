@@ -30,19 +30,25 @@ const CAUGHT = 2 // 옮겨 가다 다시 붙는 남은 거리
 const REDUCED_OVERVIEW_SECONDS = 0.2
 const RESIZE_SECONDS = 0.3
 const ZOOM_TILE = 61 // 폰 세로에서 확대해 보이는 칸 폭 px
+export const MIDDLE_TILE = 42 // 폰 세로 중간 보기 칸 폭 px
+const ZOOM_GAIN = 1.3 // 확대 버튼을 띄우는 확대 보기와 전체 보기의 칸 폭 비 하한
 
 interface ZoneMove {
   from: ViewBox // 구역이 바뀔 때 보이던 화면
   to: Box
   p: number
+  overview: boolean // to에 맞춘 보기, 보간 도중 단계를 또 바꿔도 다음 보간 전까지 이 값
+  zoom: number // to에 맞춘 칸 폭 하한
 }
 
-// focus가 있으면 큐브 대신 비추는 그 칸의 구역, overview면 판 전체, cube는 구르는 중인 큐브 자리
+// focus가 있으면 큐브 대신 비추는 그 칸의 구역, picked면 판 전체, cube는 구르는 중인 큐브 자리
+// zoomTile은 폰 세로에서 큐브를 따라가는 보기의 칸 폭 하한
 export const useBoardCamera = (
   game: GameState,
   focus?: Point,
-  overview = false,
+  picked = false,
   cube?: Point & { level: number },
+  zoomTile = ZOOM_TILE,
 ) => {
   const zones = game.stage.zones ?? []
   const [zoneIndex, setZoneIndex] = useState(0)
@@ -60,16 +66,23 @@ export const useBoardCamera = (
     [game.stage, game.heights],
   )
   const [view, setView] = useState<ViewSize>({ width: 0, height: 0 })
-  const minTile = minTileFor(view, ZOOM_TILE)
+  const minTile = minTileFor(view, zoomTile)
   const { box: home, tile } = useMemo(
     () => homeBox(game.stage.heights, heights, game.stage.zones ?? [], nextIndex, view, minTile),
     [game.stage, heights, nextIndex, view, minTile],
   )
   const whole = useMemo(() => zoneBox(heights), [heights])
+  // 확대해도 칸이 1.3배 안 되게 커지는 화면은 늘 전체 보기
+  const flat =
+    view.width > 0 &&
+    viewBoxFor(whole, view, undefined, 0)[2] / viewBoxFor(home, view, undefined, minTile, tile)[2] <
+      ZOOM_GAIN
+  const overview = picked || flat
   const target = overview ? whole : home
-  const targetKey = `${target.minX} ${target.minY} ${target.maxX} ${target.maxY} ${overview}`
+  const targetKey = `${target.minX} ${target.minY} ${target.maxX} ${target.maxY} ${overview} ${zoomTile}`
   const [box, setBox] = useState<Box>(target)
   const [boxOverview, setBoxOverview] = useState(overview) // box에 맞춘 보기, 전환 보간 시작 전 화면 기준
+  const [boxZoom, setBoxZoom] = useState(zoomTile) // box에 맞춘 칸 폭 하한, 보간 전 한 프레임 튐 방지
   const [zoneMove, setZoneMove] = useState<ZoneMove | null>(null)
   const shown = useRef<ViewBox | null>(null)
   const shownMeasured = useRef(false) // shown이 화면 크기를 잰 뒤의 화면인 경우
@@ -84,7 +97,13 @@ export const useBoardCamera = (
   const cell = focus ?? game.player
   const rawLook = cube ? toScreen(cube, cube.level) : toScreen(cell, heights[cell.y][cell.x])
   // 판 가장자리에 묶인 뒤의 비출 자리, 묶기 전 자리로 옮겨 가면 경계에서 툭 멈추는 탓
-  const [vx, vy, vw, vh] = viewBoxFor(home, view, rawLook, minTile, tile)
+  // 보기 단계를 바꾼 직후에는 보간이 시작될 때까지 앞 단계 기준, 먼저 옮기면 한 프레임 튐
+  const lookFloor = minTileFor(view, zoneMove ? zoneMove.zoom : boxZoom)
+  const lookHome =
+    lookFloor === minTile
+      ? { box: home, tile }
+      : homeBox(game.stage.heights, heights, zones, nextIndex, view, lookFloor)
+  const [vx, vy, vw, vh] = viewBoxFor(lookHome.box, view, rawLook, lookFloor, lookHome.tile)
   const lookAt = view.width > 0 ? { x: vx + vw / 2, y: vy + vh / 2 } : rawLook
   const lookKey = `${lookAt.x} ${lookAt.y}`
   const [look, setLook] = useState<Point>(lookAt)
@@ -103,7 +122,7 @@ export const useBoardCamera = (
       boxKey.current = targetKey
       return
     }
-    const [minX, minY, maxX, maxY, toggled] = targetKey.split(' ')
+    const [minX, minY, maxX, maxY, toggled, zoom] = targetKey.split(' ')
     const to = { minX: +minX, minY: +minY, maxX: +maxX, maxY: +maxY }
     const toggle = String(shownOverview.current) !== toggled
     shownOverview.current = toggled === 'true'
@@ -111,11 +130,12 @@ export const useBoardCamera = (
     const controls = animate(0, 1, {
       duration: toggle && reduced ? REDUCED_OVERVIEW_SECONDS : ZONE_SECONDS,
       ease: 'easeInOut',
-      onUpdate: (p) => setZoneMove({ from, to, p }),
+      onUpdate: (p) => setZoneMove({ from, to, p, overview: toggled === 'true', zoom: +zoom }),
       onComplete: () => {
         boxKey.current = targetKey
         setBox(to)
         setBoxOverview(toggled === 'true')
+        setBoxZoom(+zoom)
         setZoneMove(null)
       },
     })
@@ -154,6 +174,7 @@ export const useBoardCamera = (
     setFitted(view)
     setBox(target)
     setBoxOverview(overview)
+    setBoxZoom(zoomTile)
   }
   const resizing = fitted.width > 0 && view !== fitted
   const [resize, setResize] = useState<{ from: Cam; view: ViewSize; p: number } | null>(null)
@@ -175,10 +196,12 @@ export const useBoardCamera = (
   }, [])
 
   const at = (size: ViewSize) => {
-    if (zoneMove ? overview : boxOverview) return viewBoxFor(zoneMove?.to ?? box, size, look, 0)
-    const floor = minTileFor(size, ZOOM_TILE)
+    if (zoneMove ? zoneMove.overview : boxOverview)
+      return viewBoxFor(zoneMove?.to ?? box, size, look, 0)
+    const zoom = zoneMove ? zoneMove.zoom : boxZoom
+    const floor = minTileFor(size, zoom)
     const fixed =
-      size === view
+      size === view && zoom === zoomTile
         ? tile
         : homeBox(game.stage.heights, heights, zones, nextIndex, size, floor).tile
     return viewBoxFor(zoneMove?.to ?? box, size, look, floor, fixed)
@@ -219,8 +242,19 @@ export const useBoardCamera = (
     shownMeasured.current = view.width > 0
   })
 
-  // 큐브 구역을 보는 평소 화면에 판 전체가 이미 들어오는 경우
-  const showsAll = view.width > 0 && coversBox(viewBoxFor(home, view, look, minTile, tile), whole)
+  // 보기마다 판 전체가 이미 들어오는지, showsAll은 확대 보기 기준
+  const coversAt = (zoom: number) => {
+    const floor = minTileFor(view, zoom)
+    const shown =
+      floor === minTile
+        ? { box: home, tile }
+        : homeBox(game.stage.heights, heights, zones, nextIndex, view, floor)
+    return view.width > 0 && coversBox(viewBoxFor(shown.box, view, look, floor, shown.tile), whole)
+  }
+  const showsAll = coversAt(ZOOM_TILE) || flat
+  // 중간 보기가 확대와 전체 사이에 따로 있는 경우, 폰 세로에서 판이 중간 보기에도 다 안 들어올 때
+  const hasMiddle =
+    minTileFor(view, MIDDLE_TILE) !== minTileFor(view, ZOOM_TILE) && !coversAt(MIDDLE_TILE)
 
-  return { ref, viewBox: viewBox.join(' '), showsAll }
+  return { ref, viewBox: viewBox.join(' '), showsAll, hasMiddle }
 }

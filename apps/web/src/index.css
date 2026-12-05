@@ -714,6 +714,11 @@ section[data-night-stage] header * {
   transition: none;
 }
 
+/* 밤과 섞이지 않는 누름 크기만 부드럽게 */
+section[data-night-stage] header button {
+  transition: transform 120ms var(--ease-soft);
+}
+
 section[data-night='dark'] {
   border-color: var(--color-night);
   --guide-scrim: color-mix(in srgb, var(--color-night) 60%, transparent);

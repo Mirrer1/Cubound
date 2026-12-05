@@ -12,11 +12,12 @@ const VARIANTS = {
 const TONES = {
   light: 'border-line-strong hover:bg-hover',
   dark: 'border-ink bg-ink text-base-bg hover:bg-ink/90',
+  mid: 'border-mute bg-mute text-base-bg hover:bg-mute/90',
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: keyof typeof VARIANTS
-  strong?: boolean // 시선을 끌어야 할 때 쓰는 진한 면
+  strong?: boolean | 'mid' // 시선을 끌어야 할 때 쓰는 진한 면, mid는 한 단계 옅은 면
   ref?: Ref<HTMLButtonElement>
 }
 
@@ -26,7 +27,8 @@ const Button = ({
   className = '',
   ...props
 }: ButtonProps) => {
-  const tone = variant === 'primary' ? '' : TONES[strong ? 'dark' : 'light']
+  const tone =
+    variant === 'primary' ? '' : TONES[strong === 'mid' ? 'mid' : strong ? 'dark' : 'light']
 
   return (
     <button
