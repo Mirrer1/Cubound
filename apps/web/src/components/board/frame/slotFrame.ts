@@ -18,6 +18,7 @@ import {
 import { same } from './pathFrame'
 import { type sceneFrame } from './sceneFrame'
 import { type BridgeLook, sinkingNow } from './shadowFrame'
+import { TILE } from '@/game/iso'
 import type { GameEvent, GameState, Point } from '@/game/types'
 
 type Cell = ReturnType<typeof boardCells>[number]
@@ -187,7 +188,6 @@ const plainFloor = (cell: Cell, look: Look['look']) =>
   (!look.goal || look.sluice.sunk === 0) &&
   look.seed.land === 0 &&
   look.seed.leaves === 0 &&
-  (!look.ground.filled || look.h <= 0) &&
   look.water.depth === 0 &&
   !look.swamp.on &&
   !look.ice.on &&
@@ -301,10 +301,13 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     night && bridge && !sinking && !drawn.over.overlay && game.boxes.some((p) => same(p, cell.p))
       ? stillBoxCover(night, cell, bridge.level)
       : null
-  const nightVeil =
+  const cellVeil =
     night && !cell.bare && !sinkingBox
       ? nightCellOf(night, game, cell.p, drawn.look.h, covers, frame.scene.dropping)
       : null
+  // 높은 데서 메운 칸과 숯 다리는 판 하나 두께, 밑은 빈 칸
+  const slab = (drawn.look.ground.filled && drawn.look.h > 0) || drawn.look.fire.kind === 'bridge'
+  const nightVeil = cellVeil && slab ? { ...cellVeil, depth: TILE.lip } : cellVeil
   const floorShade =
     nightVeil && plainFloor(cell, drawn.look)
       ? shadeOf(

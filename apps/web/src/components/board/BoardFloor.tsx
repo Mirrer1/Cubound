@@ -216,15 +216,17 @@ const BoardFloor = ({
           </>
         ) : ground.filled && h > 0 ? (
           // 높은 데서 메운 칸은 끊긴 땅 사이에 걸친 판자처럼 0층 메움과 같은 두께의 판
-          <BoardBlock
-            x={x}
-            y={y}
-            width={TILE.width}
-            depth={TILE.lip}
-            top={faces.top}
-            left={faces.left}
-            right={faces.right}
-          />
+          <Shaded on={shade !== null} pieces={pieces} faces={faces}>
+            <BoardBlock
+              x={x}
+              y={y}
+              width={TILE.width}
+              depth={TILE.lip}
+              top={shadeOf(faces.top)}
+              left={shadeOf(faces.left)}
+              right={shadeOf(faces.right)}
+            />
+          </Shaded>
         ) : shade && (crack.on || device.lift) ? (
           // 어둠의 무너지는 칸과 엘리베이터는 상자처럼 칸째로 칸 가운데 값 한 색, 줄무늬(빛 층)는 평범한 바닥만
           <g>

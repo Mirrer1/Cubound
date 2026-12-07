@@ -338,6 +338,29 @@ describe('nightScene', () => {
         .top.some((v) => v < 1),
     ).toBe(true)
   })
+
+  it('재가 되는 숯 다리 불빛은 타기 전 다리 높이에서 이어 꺼진다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[2, 2, 2, 2, 2, 2, 2]],
+      fire: ['.....=.'],
+      goal: { x: 6, y: 0 },
+    }
+    const ember = { x: 5, y: 0 }
+    const night = (t: number) =>
+      nightScene({
+        prev: { ...at(4, stage), burning: [ember] },
+        game: { ...at(5, stage), ashes: [ember], heights: [[2, 2, 2, 2, 2, -1, 2]] },
+        events: [],
+        t,
+        cube: { x: 0, y: 0 },
+      })!
+    const lit = (t: number) => night(t).veilOf(ember, 2).top[0]
+
+    expect(lit(0)).toBeLessThan(0.5)
+    expect(lit(0.5)).toBeGreaterThan(lit(0))
+    expect(lit(1)).toBe(1)
+  })
 })
 
 describe('bridgeLight', () => {

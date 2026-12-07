@@ -8,6 +8,7 @@ import { sceneFrame } from './sceneFrame'
 import { bridgeLooks } from './shadowFrame'
 import { type Slot, sameSlot, slotFrame, slotOf } from './slotFrame'
 import { swampTime } from './swampFrame'
+import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState, Stage } from '@/game/types'
 
@@ -119,6 +120,39 @@ describe('slotFrame', () => {
     expect(slot('4-0').shownBridge).toBe(0)
     expect(slot('4-0').veil).not.toBeNull()
     expect(frame.playerCover).not.toBeNull()
+  })
+
+  it('높은 데서 메운 칸 막은 그려지는 판 두께만큼만 내려간다', () => {
+    const row = [1, 1, 1, 1, 1, 1, 1, 1]
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [row, row],
+      shadow: undefined,
+      cracks: ['...0....', '........'],
+      start: { x: 3, y: 0 },
+      goal: { x: 7, y: 1 },
+      entities: [{ type: 'box', x: 5, y: 0 }],
+    }
+    const dirs: Direction[] = ['down', 'right', 'right', 'right', 'up', 'left', 'left', 'right']
+    const { prev, game, events } = after(stage, dirs)
+    const { slot } = slotsOf(game, prev, events, 0.5)
+
+    expect(slot('3-0').veil?.depth).toBe(TILE.lip)
+    expect(slot('2-0').veil?.depth).toBe(TILE.layer + TILE.lip)
+  })
+
+  it('숯 다리 칸 막과 칠 조각은 장작 판 두께만큼만 내려간다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[2, 2, 2, 2, 2, 2, 2, 2]],
+      shadow: undefined,
+      fire: ['..=.....'],
+    }
+    const { prev, game, events } = after(stage, ['right', 'left', 'right', 'left'])
+    const { slot } = slotsOf(game, prev, events, 1)
+
+    expect(slot('2-0').veil?.depth).toBe(TILE.lip)
+    expect(slot('2-0').shade?.depth).toBe(TILE.lip)
   })
 })
 

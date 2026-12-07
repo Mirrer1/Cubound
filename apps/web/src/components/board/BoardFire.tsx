@@ -1,4 +1,12 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 import BoardBlock from './BoardBlock'
 import type { FireLook } from './frame'
@@ -10,6 +18,7 @@ import {
   EMBER_SPOTS,
   FLICKER,
   FLICKER_MS,
+  type ShadePiece,
   blend,
   bridgePieces,
   charTone,
@@ -29,6 +38,16 @@ import { useLoop } from '@/hooks/useLoop'
 
 const HOT = { fill: 'var(--color-heat-hot)' }
 const CORE = { fill: 'var(--color-heat-core)' }
+
+// 빛 조각 마스크 밝기, 어둠 값만큼 검정
+const maskTone = (value: number) =>
+  `color-mix(in srgb, black calc(var(--veil) * ${value * 100}%), white)`
+
+// 윗면 조각을 나중에, 가려진 옆면 까만 조각 테두리가 윗면 끝을 덮는 경우 방지
+const topLast = (pieces: ShadePiece[]) => [
+  ...pieces.filter((p) => p.face !== 'top'),
+  ...pieces.filter((p) => p.face === 'top'),
+]
 
 // 바닥에 고이는 빛 세 겹의 크기와 진하기 비
 const POOL = [
@@ -142,6 +161,7 @@ interface BoardFireProps extends Omit<FireLook, 'kind'> {
   parity: boolean
   tier: number
   markShaded?: boolean // 어둠 칸은 재 자국을 칸 쪽에서 빛 조각대로 칠함
+  shade?: ShadePiece[] | null // 어둠 칸 숯 다리 판의 빛 조각
 }
 
 // 큐브가 오갈 때 불씨가 켜지고 꺼지는 빠르기
@@ -199,6 +219,7 @@ const BoardFire = ({
   mark,
   boss,
   markShaded = false,
+  shade = null,
 }: BoardFireProps) => {
   const sparkShown = useLitTail(kind === 'spark' ? lit : 0)
   const glideRef = useGlide(kind === 'spark' ? lit : 0, glide)
@@ -216,6 +237,8 @@ const BoardFire = ({
     ASH_LUMPS.map((l) => ({ ...l, height: l.height * (1 - 0.6 * wall.sink) })),
   )
   const pieces = lumpTops(x, y + bridge.drop, bridge.pieces)
+  // 옆 칸과 닿는 테두리 픽셀을 까맣게 덮지 않게 안으로 줄인 판
+  const slab = blockFaces(x, y, TILE.width - 3, TILE.lip - 1)
   const logs = logQuads(x, y, parity)
   const floorTop = floorFaces(tier, parity).top
   const pileTop = y - CHAR_WALL.height
@@ -358,24 +381,53 @@ const BoardFire = ({
       )}
       {stand > 0 && bridge.slab > 0 && (
         <g opacity={stand * bridge.slab}>
-          <BoardBlock
-            x={x}
-            y={y}
-            width={TILE.width}
-            depth={TILE.lip}
-            top={tone.lo}
-            left={tone.left}
-            right={tone.right}
-          />
-          {logs.map((log, i) => (
-            <g key={i}>
-              <polygon points={log.body} style={{ fill: tone.top }} />
-              <polygon
-                points={log.grain}
-                style={{ fill: log.bright ? tone.hi : blend(tone.top, tone.hi, 0.5) }}
-              />
+          {shade && (
+            // 어둠 칸 판은 까만 판 위에 빛 조각 마스크로 비친 밝은 판, 테두리 밝은 선 방지
+            <g style={{ fill: 'var(--color-night)' }}>
+              <polygon points={slab.top} />
+              <polygon points={slab.left} />
+              <polygon points={slab.right} />
             </g>
-          ))}
+          )}
+          <g
+            className={shade ? 'deco-night' : undefined}
+            style={shade ? ({ '--deco-veil': 0 } as CSSProperties) : undefined}
+            mask={shade ? `url(#bridge-shade-${x}-${y})` : undefined}
+          >
+            {shade && (
+              <mask id={`bridge-shade-${x}-${y}`}>
+                {topLast(shade).map((piece, i) => (
+                  <polygon
+                    key={i}
+                    points={piece.points}
+                    strokeWidth={2}
+                    style={{
+                      fill: maskTone(piece.value),
+                      stroke: maskTone(piece.value),
+                    }}
+                  />
+                ))}
+              </mask>
+            )}
+            <BoardBlock
+              x={x}
+              y={y}
+              width={TILE.width}
+              depth={TILE.lip}
+              top={tone.lo}
+              left={tone.left}
+              right={tone.right}
+            />
+            {logs.map((log, i) => (
+              <g key={i}>
+                <polygon points={log.body} style={{ fill: tone.top }} />
+                <polygon
+                  points={log.grain}
+                  style={{ fill: log.bright ? tone.hi : blend(tone.top, tone.hi, 0.5) }}
+                />
+              </g>
+            ))}
+          </g>
           {glow > 0 && (
             <Flicker opacity={glow}>
               {logs.map((log, i) => (

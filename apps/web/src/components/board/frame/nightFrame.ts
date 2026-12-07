@@ -182,7 +182,10 @@ const nightLights = (
     ...game.burning.map((p) =>
       spot(p, has(before, p) || (catching && same(p, from)) ? 1 : snap(t)),
     ),
-    ...before.filter((p) => !has(game.burning, p)).map((p) => spot(p, 1 - snap(t))),
+    // 꺼지는 불빛은 재가 되기 전 높이 기준
+    ...before
+      .filter((p) => !has(game.burning, p))
+      .map((p) => ({ ...spot(p, 1 - snap(t)), h: standHeight(prev ?? game, p) })),
     ...braziers(game).map((p) => spot(p, 1)),
   ]
 }

@@ -331,6 +331,7 @@ const BoardCell = ({
                 {...fire}
                 kind={fire.kind}
                 markShaded={shade !== null && shade !== undefined}
+                shade={fire.kind === 'bridge' && pieces.length > 0 ? pieces : null}
               />
             )}
             {trail.flame > 0 && (
