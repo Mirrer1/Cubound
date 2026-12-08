@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  type NightHold,
   barVeils,
   bridgeLight,
   cubeCover,
@@ -8,14 +9,16 @@ import {
   movingBoxCover,
   nightCellOf,
   nightDisplay,
+  nightHold,
   nightScene,
   nightVeils,
   sinkingBoxCovers,
   stillBoxCover,
 } from './nightFrame'
+import { durationOf } from './timeFrame'
 import { TILE } from '@/game/iso'
 import { createState } from '@/game/rules'
-import type { Stage } from '@/game/types'
+import type { GameEvent, Stage } from '@/game/types'
 
 const NIGHT: Stage = {
   version: 1,
@@ -52,6 +55,26 @@ describe('nightDisplay', () => {
   })
 })
 
+describe('nightHold', () => {
+  it('어둠 2수 전은 붙여 두고 1수 전은 빛 지도까지 그리고 밝은 수는 떼고 어둠 동안은 그대로다', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map((m) => nightHold(at(m)))).toEqual([
+      'drop',
+      'drop',
+      'keep',
+      'lit',
+      null,
+      null,
+      null,
+      null,
+      'drop',
+    ])
+  })
+
+  it('20월드까지는 없다', () => {
+    expect(nightHold(at(2, { ...NIGHT, id: '20-1' }))).toBeNull()
+  })
+})
+
 describe('nightScene', () => {
   const ROW = [0, 0, 0, 0, 0, 0, 0]
   const WIDE: Stage = {
@@ -60,11 +83,39 @@ describe('nightScene', () => {
     start: { x: 1, y: 1 },
     goal: { x: 6, y: 0 },
   }
-  const scene = (from: number, to: number, t: number) =>
-    nightScene({ prev: at(from, WIDE), game: at(to, WIDE), events: [], t, cube: { x: 1, y: 1 } })
+  const scene = (from: number, to: number, t: number, hold?: NightHold) =>
+    nightScene({
+      prev: at(from, WIDE),
+      game: at(to, WIDE),
+      events: [],
+      t,
+      cube: { x: 1, y: 1 },
+      hold,
+    })
 
   it('밝은 수끼리는 막이 없다', () => {
     expect(scene(1, 2, 0.5)).toBeNull()
+  })
+
+  it('멈춘 판에서 붙여 둔 어둠 그림은 밝은 수에도 막과 다리 없이 남는다', () => {
+    const held = scene(1, 2, 1, 'keep')
+
+    expect(held?.field).toBe(0)
+    expect(held?.bridge).toBe(0)
+    expect(held?.veilOf({ x: 1, y: 1 }, 0)).toEqual({ top: [1], sides: [1] })
+  })
+
+  it('멈춘 판에서 뗀 어둠 그림은 어둠이 걷힌 장면에만 없다', () => {
+    expect(scene(7, 8, 1, 'drop')).toBeNull()
+    expect(scene(3, 4, 1, 'drop')).not.toBeNull()
+  })
+
+  it('어둠 1수 전에 멈춘 판은 막 세기 0인 채 빛 지도까지 그린다', () => {
+    const rested = scene(2, 3, 1, 'lit')
+
+    expect(rested?.field).toBe(0)
+    expect(rested?.veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
+    expect(scene(2, 3, 1, 'keep')?.veilOf({ x: 1, y: 1 }, 0).top).toEqual([1])
   })
 
   it('어둠 1수 전은 칸 막 없이 다리만 반 진하기다', () => {
@@ -84,8 +135,8 @@ describe('nightScene', () => {
   })
 
   it('도착 칸은 큐브가 가는 내내 켜져 도착할 때 다 켜지고 떠나는 칸은 뒤 절반에 꺼진다', () => {
-    const prev = at(3, WIDE)
-    const game = { ...at(4, WIDE), player: { x: 2, y: 1 } }
+    const prev = at(4, WIDE)
+    const game = { ...at(5, WIDE), player: { x: 2, y: 1 } }
     const scene = (x: number) => nightScene({ prev, game, events: [], t: 0.5, cube: { x, y: 1 } })!
 
     expect(scene(1.5).veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
@@ -94,10 +145,22 @@ describe('nightScene', () => {
     expect(scene(2).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
   })
 
+  it('어둠이 내리는 수는 첫 장면 뒤로 큐브가 가는 동안에도 도착 칸만 켠 수 끝 빛 지도다', () => {
+    const prev = at(3, WIDE)
+    const game = { ...at(4, WIDE), player: { x: 2, y: 1 } }
+    const scene = (x: number, t: number) =>
+      nightScene({ prev, game, events: [], t, cube: { x, y: 1 } })!
+    const end = scene(2, 1)
+
+    expect(scene(1, 0).veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
+    expect(scene(1.5, 0.5).veilOf({ x: 1, y: 1 }, 0)).toEqual(end.veilOf({ x: 1, y: 1 }, 0))
+    expect(scene(1.5, 0.5).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
+  })
+
   it('낮은 칸으로 떨어지는 수는 큐브가 바닥에 닿을 때 도착 칸이 다 켜진다', () => {
     const STEP: Stage = { ...WIDE, heights: [ROW, [1, 1, 0, 0, 0, 0, 0], ROW] }
-    const prev = at(3, STEP)
-    const game = { ...at(4, STEP), player: { x: 2, y: 1 } }
+    const prev = at(4, STEP)
+    const game = { ...at(5, STEP), player: { x: 2, y: 1 } }
     const scene = (level: number) =>
       nightScene({ prev, game, events: [], t: 0.5, cube: { x: 2, y: 1, level } })!
 
@@ -106,8 +169,8 @@ describe('nightScene', () => {
   })
 
   it('폭발에 옆 칸으로 밀리는 수는 터지는 칸에 선 동안 밀려갈 칸을 미리 켜지 않는다', () => {
-    const prev = at(3, WIDE)
-    const game = { ...at(4, WIDE), player: { x: 2, y: 0 } }
+    const prev = at(4, WIDE)
+    const game = { ...at(5, WIDE), player: { x: 2, y: 0 } }
     const events = [
       {
         type: 'blasted' as const,
@@ -128,6 +191,24 @@ describe('nightScene', () => {
 
     expect(wall?.top).toEqual([1])
     expect(Math.min(...(wall?.sides ?? []))).toBeLessThan(1)
+  })
+
+  it('불이 더 번지는 수의 칸 막 세기와 다리 진하기는 큐브가 닿을 때 다 바뀐다', () => {
+    const events: GameEvent[] = [
+      { type: 'moved', from: { x: 1, y: 1 }, to: { x: 2, y: 1 } },
+      { type: 'ashed', cells: [{ x: 4, y: 0 }] },
+    ]
+    const half = nightScene({
+      prev: at(3, WIDE),
+      game: { ...at(4, WIDE), player: { x: 2, y: 1 } },
+      events,
+      t: 0.5,
+      cube: { x: 2, y: 1 },
+    })
+
+    expect(durationOf(events) / 2).toBeGreaterThan(durationOf([events[0]]))
+    expect(half?.field).toBe(1)
+    expect(half?.bridge).toBe(1)
   })
 
   it('밝아지는 수에 막과 다리가 걷힌다', () => {
@@ -208,6 +289,33 @@ describe('movingBoxCover', () => {
     expect(cell.hole).toBe(moving.d)
     expect(nightCellOf(night, game, to, 0, []).cover).not.toBe('')
     expect(nightCellOf(night, game, { x: 2, y: 0 }, 0, [moving]).hole).toBe('')
+  })
+
+  it('불이 옆 칸으로 옮겨 붙는 수에 밀리는 상자는 가는 동안 처음 빛과 끝 빛 사이 세기다', () => {
+    const row = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    const stage: Stage = { ...NIGHT, heights: [row, row, row], goal: { x: 8, y: 0 } }
+    const from = { x: 4, y: 1 }
+    const to = { x: 5, y: 1 }
+    const prev = {
+      ...at(5, stage),
+      player: { x: 3, y: 1 },
+      boxes: [from],
+      burning: [{ x: 4, y: 2 }],
+    }
+    const game = { ...at(6, stage), player: from, boxes: [to], burning: [{ x: 5, y: 2 }] }
+    const events: GameEvent[] = [{ type: 'pushed', from, to, result: 'slid' }]
+    // 수 절반에 도착하는 상자
+    const shade = (t: number) => {
+      const x = 4 + Math.min(1, t * 2)
+      const night = nightScene({ prev, game, events, t, cube: { x: x - 1, y: 1 } })!
+      const frame = { x: 0, y: 0, to, cell: { x: Math.round(x), y: 1 } }
+      return movingBoxCover(night, frame, { x, y: 1, level: 0 }, events).opacity
+    }
+    const [start, end] = [shade(0), shade(1)]
+    const between = [0.125, 0.25, 0.375, 0.5, 0.75].map(shade)
+
+    expect(Math.max(...between)).toBeLessThanOrEqual(Math.max(start, end) + 0.001)
+    expect(Math.min(...between)).toBeGreaterThanOrEqual(Math.min(start, end) - 0.001)
   })
 })
 
@@ -339,27 +447,45 @@ describe('nightScene', () => {
     ).toBe(true)
   })
 
+  const BURNT: Stage = {
+    ...NIGHT,
+    heights: [[2, 2, 2, 2, 2, 2, 2]],
+    fire: ['.....=.'],
+    goal: { x: 6, y: 0 },
+  }
+  const ember = { x: 5, y: 0 }
+  // from 수에서 다음 수로 가며 숯 다리 불이 재가 되는 장면의 불 칸 윗면 어둠 값
+  const emberVeil = (from: number, t: number) =>
+    nightScene({
+      prev: { ...at(from, BURNT), burning: [ember] },
+      game: { ...at(from + 1, BURNT), ashes: [ember], heights: [[2, 2, 2, 2, 2, -1, 2]] },
+      events: [],
+      t,
+      cube: { x: 0, y: 0 },
+    })!.veilOf(ember, 2).top[0]
+
   it('재가 되는 숯 다리 불빛은 타기 전 다리 높이에서 이어 꺼진다', () => {
-    const stage: Stage = {
-      ...NIGHT,
-      heights: [[2, 2, 2, 2, 2, 2, 2]],
-      fire: ['.....=.'],
-      goal: { x: 6, y: 0 },
-    }
-    const ember = { x: 5, y: 0 }
-    const night = (t: number) =>
+    expect(emberVeil(4, 0)).toBeLessThan(0.5)
+    expect(emberVeil(4, 0.5)).toBeGreaterThan(emberVeil(4, 0))
+    expect(emberVeil(4, 1)).toBe(1)
+  })
+
+  it('어둠이 내리는 수에 재가 되는 숯 다리 불빛은 첫 장면 뒤로 꺼져 있다', () => {
+    expect(emberVeil(3, 0.1)).toBe(1)
+  })
+
+  it('어둠이 걷히는 수는 켜지는 불빛과 꺼지는 불빛 모두 수 처음 세기 그대로다', () => {
+    const caught = (t: number) =>
       nightScene({
-        prev: { ...at(4, stage), burning: [ember] },
-        game: { ...at(5, stage), ashes: [ember], heights: [[2, 2, 2, 2, 2, -1, 2]] },
+        prev: at(7, BURNT),
+        game: { ...at(8, BURNT), burning: [ember] },
         events: [],
         t,
         cube: { x: 0, y: 0 },
-      })!
-    const lit = (t: number) => night(t).veilOf(ember, 2).top[0]
+      })!.veilOf(ember, 2).top[0]
 
-    expect(lit(0)).toBeLessThan(0.5)
-    expect(lit(0.5)).toBeGreaterThan(lit(0))
-    expect(lit(1)).toBe(1)
+    expect(emberVeil(7, 0.5)).toBe(emberVeil(7, 0))
+    expect(caught(0.5)).toBe(caught(0))
   })
 })
 
@@ -435,6 +561,16 @@ describe('nightVeils 어둠 세기', () => {
   it('걷히는 수는 ease-out으로 1에서 0, 앞 상태가 없으면 그대로', () => {
     expect(nightVeils(at(7), at(8), [])?.field).toMatchObject({ from: 1, to: 0, ease: 'ease-out' })
     expect(nightVeils(null, at(4), [])?.field).toMatchObject({ from: 1, to: 1 })
+  })
+
+  it('큐브가 움직이는 수는 불이 더 번져도 큐브가 닿을 때, 제자리인 수는 그 수 연출이 끝날 때 다 바뀐다', () => {
+    const walk: GameEvent = { type: 'moved', from: { x: 0, y: 0 }, to: { x: 1, y: 0 } }
+    const ashed: GameEvent = { type: 'ashed', cells: [{ x: 2, y: 0 }] }
+    const torched: GameEvent[] = [{ type: 'torched', from: { x: 0, y: 0 }, to: { x: 1, y: 0 } }]
+
+    expect(durationOf([walk, ashed])).toBeGreaterThan(durationOf([walk]))
+    expect(nightVeils(at(3), at(4), [walk, ashed])?.seconds).toBe(durationOf([walk]))
+    expect(nightVeils(at(3), at(4), torched)?.seconds).toBe(durationOf(torched))
   })
 })
 

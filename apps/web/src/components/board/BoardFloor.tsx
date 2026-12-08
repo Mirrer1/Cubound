@@ -24,7 +24,7 @@ import {
 } from './frame'
 import {
   SHARD,
-  type ShadePiece,
+  type ShadePath,
   blend,
   cellFaces,
   crackQuarters,
@@ -54,6 +54,7 @@ const FROST_OPACITY = 0.7
 type Faces = { top: string; left: string; right: string }
 
 // 어둠 칸의 바닥 타일과 빛 조각 칠, 어둠 세기 --veil은 이 묶음에만
+// 조각은 어둠 세기 0에서 투명, 타일 테두리 겹침 방지
 const Shaded = ({
   on,
   pieces,
@@ -61,7 +62,7 @@ const Shaded = ({
   children,
 }: {
   on: boolean
-  pieces: ShadePiece[]
+  pieces: ShadePath[]
   faces: Faces
   children: ReactNode
 }) =>
@@ -69,11 +70,12 @@ const Shaded = ({
     <g>
       {children}
       {pieces.map((piece, i) => (
-        <polygon
+        <path
           key={i}
-          points={piece.points}
+          d={piece.d}
           style={{
             fill: `color-mix(in srgb, var(--color-night) calc(var(--veil) * ${piece.value * 100}%), ${faces[piece.face]})`,
+            fillOpacity: 'min(1, var(--veil) * 10)',
           }}
         />
       ))}
@@ -99,7 +101,7 @@ interface BoardFloorProps extends Omit<
   behindGoal?: BehindGoal | null
   faces: Faces
   shade?: ShadeLook | null // 타일 색을 직접 어둡게 칠하는 칸
-  pieces?: ShadePiece[] // 그 칸의 빛 지도 칠 조각
+  pieces?: ShadePath[] // 그 칸의 빛 지도 칠 조각
   baseFaces: Faces
   vineProps: Omit<ComponentProps<typeof BoardVine>, 'layer' | 'kind'>
   grownVine: boolean

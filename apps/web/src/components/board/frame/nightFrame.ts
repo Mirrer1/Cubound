@@ -15,9 +15,10 @@ import {
   veilPoint,
 } from '../view'
 import { clamp01, easeIn, easeOut } from './curveFrame'
+import { totalSeconds } from './pathFrame'
 import { SHADOW_SECONDS, fallProgress, shadowProgress, shadowSeconds } from './shadowFrame'
 import { swampTime } from './swampFrame'
-import { durationOf, moveSeconds } from './timeFrame'
+import { type SwampTime, durationOf, moveSeconds, playerSegments } from './timeFrame'
 import { TILE, toScreen } from '@/game/iso'
 import {
   DARK_FROM,
@@ -48,6 +49,17 @@ export const nightDisplay = (game: GameState | null) => {
   }
 }
 
+// 멈춘 판의 어둠 그림 상태, keep은 막 세기 0인 그림, lit은 빛 지도까지 그린 그림, drop은 뗀 상태
+export type NightHold = 'keep' | 'lit' | 'drop'
+
+// 멈춘 판에서 바꿀 어둠 그림 상태, 어둠 2수 전 keep, 1수 전 lit, 밝은 수 drop, 어둠 동안 null
+export const nightHold = (state: GameState): NightHold | null => {
+  if (!isNightStage(state.stage)) return null
+  const beat = nightBeat(state)
+  if (beat >= DARK_FROM) return null
+  return beat === DARK_FROM - 1 ? 'lit' : beat === DARK_FROM - 2 ? 'keep' : 'drop'
+}
+
 const GUIDE_FADE = 0.3
 // 빛보다 높은 벽 옆면이 받는 빛의 몫
 const WALL_LIGHT = 0.5
@@ -73,6 +85,14 @@ export const guideNightOf = (game: GameState, guideId: string | undefined): Game
     ? { ...game, moves: game.moves + ((DARK_FROM - nightBeat(game) + NIGHT_CYCLE) % NIGHT_CYCLE) }
     : null
 
+// 어둠이 바뀌는 초, 큐브가 닿는 때가 끝이고 큐브가 제자리인 수는 그 수 연출 전체
+// 닿은 뒤 이어지는 불 번짐과 무너짐은 안 기다림, 판 전체를 다시 칠하는 무거운 장면이 길어지는 문제 방지(21-9 36수)
+const shiftSeconds = (events: GameEvent[], swamp: SwampTime) => {
+  const all = durationOf(events, swamp)
+  const arrive = swamp.lead + totalSeconds(playerSegments(events)) + swamp.tail
+  return arrive > 0 ? Math.min(all, arrive) : all
+}
+
 // 게임 화면 바탕색과 1수 전 막, 그 수의 움직임 동안 바뀌어 큐브 도착에 맞춰 끝남
 export const nightVeils = (prev: GameState | null, game: GameState, events: GameEvent[]) => {
   if (!isNightStage(game.stage)) return null
@@ -84,7 +104,7 @@ export const nightVeils = (prev: GameState | null, game: GameState, events: Game
   const seconds = settle
     ? SHADOW_SECONDS
     : events.length > 0
-      ? durationOf(events, swamp)
+      ? shiftSeconds(events, swamp)
       : GUIDE_FADE
   const delay = settle ? moveSeconds(events, swamp) : 0
   // 어두워질 때도 처음에 확 바뀌고 끝에 잦아듦, 처음에 천천히 가다 끝에 확 바뀌면 끊겨 보임
@@ -177,15 +197,17 @@ const nightLights = (
             ]
           : []),
       ]
+  // 어둠이 걷히는 수의 불빛은 수 처음 세기, 걷히는 내내 불빛 둘레 칸 빛 지도를 다시 그리는 무거운 장면 방지
+  const kindled = lifting ? 0 : snap(t)
   return [
     ...cubeLights,
     ...game.burning.map((p) =>
-      spot(p, has(before, p) || (catching && same(p, from)) ? 1 : snap(t)),
+      spot(p, has(before, p) || (catching && same(p, from)) ? 1 : kindled),
     ),
     // 꺼지는 불빛은 재가 되기 전 높이 기준
     ...before
       .filter((p) => !has(game.burning, p))
-      .map((p) => ({ ...spot(p, 1 - snap(t)), h: standHeight(prev ?? game, p) })),
+      .map((p) => ({ ...spot(p, 1 - kindled), h: standHeight(prev ?? game, p) })),
     ...braziers(game).map((p) => spot(p, 1)),
   ]
 }
@@ -197,6 +219,7 @@ interface NightInput {
   t: number
   cube: { x: number; y: number; level?: number } // 지금 그려지는 큐브 자리, level은 서 있는 높이
   dropping?: boolean // 다시 시작해 내려앉는 중
+  hold?: NightHold // 멈춘 판에서 정한 어둠 그림 상태
 }
 
 // 칸 윗면과 옆면 빛 지도, fall은 옆면 빛 중 위에서 오는 몫 0~1, 그만큼 아래로 어두워짐
@@ -213,6 +236,7 @@ export interface NightScene {
   bridge: number // 그림자 다리 진하기
   veilOf: (p: Point, h: number) => Veil // 칸 윗면과 옆면 빛 지도, 8x8 또는 고른 값 하나
   settledVeilOf: (settled: number) => (p: Point, h: number) => Veil // 큐브 빛을 출발 칸 0에서 도착 칸 1 사이 어디에 둔 빛 지도
+  edgeVeilOf: (edge: number) => (p: Point, h: number) => Veil // 수 처음 0이나 수 끝 1의 빛 지도, 큐브 빛과 불빛 모두 그때 세기
   arrived: number // 큐브가 간 몫 0~1, 1/8로 끊지 않은 값
   sinking: Point[] // 밝아질 때 다리에서 빠져 메우는 상자 칸
   sink: number // 그 상자가 내려간 층 0~1
@@ -466,7 +490,7 @@ export const cubeCover = (
   }
 }
 
-// 밀리는 상자 어둠은 출발 칸의 처음 빛에서 도착 칸의 끝 빛으로 이어 바꿈, 큐브 빛이 칸 사이에서 나뉘는 출렁임 없음
+// 밀리는 상자 어둠은 출발 칸의 수 처음 빛에서 도착 칸의 수 끝 빛으로 이어 바꿈, 큐브 빛과 옮겨 붙는 불빛이 칸 사이에서 나뉘는 출렁임 방지
 const pushedBoxVeil = (
   night: NightScene,
   box: { x: number; y: number; level: number },
@@ -477,8 +501,8 @@ const pushedBoxVeil = (
   if (push?.type !== 'pushed') return veilMiddle(night.veilOf({ x: box.x, y: box.y }, h).top)
   const span = Math.hypot(push.to.x - push.from.x, push.to.y - push.from.y)
   const gone = span === 0 ? 1 : clamp01(Math.hypot(box.x - push.from.x, box.y - push.from.y) / span)
-  const start = veilMiddle(night.settledVeilOf(0)(push.from, h).top)
-  const end = veilMiddle(night.settledVeilOf(1)(push.to, h).top)
+  const start = veilMiddle(night.edgeVeilOf(0)(push.from, h).top)
+  const end = veilMiddle(night.edgeVeilOf(1)(push.to, h).top)
   return start + (end - start) * gone
 }
 
@@ -716,22 +740,32 @@ export const nightScene = ({
   t,
   cube,
   dropping = false,
+  hold,
 }: NightInput): NightScene | null => {
   if (!isNightStage(game.stage)) return null
   const from = nightPhase(prev ?? game)
   const to = nightPhase(game)
-  if (from === 'light' && to === 'light') return null
+  if (to === 'light' && (hold === 'drop' || (from === 'light' && hold !== 'keep'))) return null
 
   // 되돌림과 메움이 있는 수는 이동 뒤에 걷힘
   const swamp = swampTime(prev, game)
   const move = moveSeconds(events, swamp)
   const elapsed = t * durationOf(events, swamp)
-  const p = shadowSeconds(events) > 0 ? shadowProgress(elapsed, move) : t
+  const shift = events.length > 0 ? shiftSeconds(events, swamp) : 0
+  const p =
+    shadowSeconds(events) > 0
+      ? shadowProgress(elapsed, move)
+      : shift > 0
+        ? clamp01(elapsed / shift)
+        : t
   const e = to === 'pre' ? p : easeOut(p)
   const mix = (a: number, b: number) => a + (b - a) * e
   const fieldOf = (phase: NightPhase) => (phase === 'dark' ? 1 : 0)
 
-  const lit = from === 'dark' || to === 'dark'
+  const lit = from === 'dark' || to === 'dark' || hold === 'lit'
+  // 어둠이 내리는 수는 수 끝 빛 배치, 어두워진 뒤 떠난 칸 빛이 늦게 꺼지는 넓은 빛 방지
+  // 수 첫 장면은 앞 빛 배치, 빛 지도 바꾸기와 어둠 전환 시작이 한 장면에 겹치는 무거운 장면 방지
+  const endLights = from !== 'dark' && to === 'dark' && t > 0
   // 짝 칸으로 건너거나 폭발에 옆 칸으로 밀리는 수, 큐브 빛이 도착 칸에 다가갈 때 켜짐
   // (밀리는 수를 간 거리로 재면 터지기를 기다리는 동안 밀려갈 칸이 미리 켜짐)
   const warped = events.some(
@@ -757,11 +791,26 @@ export const nightScene = ({
     field,
     bridge: mix(BRIDGE[from], BRIDGE[to]),
     veilOf: veilFor(
-      lit ? nightLights(prev, game, t, cube, undefined, dropping, to === 'light', warped) : [],
+      lit
+        ? nightLights(
+            prev,
+            game,
+            endLights ? 1 : t,
+            cube,
+            endLights ? 1 : undefined,
+            dropping,
+            to === 'light',
+            warped,
+          )
+        : [],
     ),
     settledVeilOf: (settled) =>
       veilFor(
         lit ? nightLights(prev, game, t, cube, settled, dropping, to === 'light', warped) : [],
+      ),
+    edgeVeilOf: (edge) =>
+      veilFor(
+        lit ? nightLights(prev, game, edge, cube, edge, dropping, to === 'light', warped) : [],
       ),
     arrived: cubeArrived(prev, game, cube, warped),
     sinking: events.flatMap((ev) => (ev.type === 'shadowFilled' ? [ev.at] : [])),

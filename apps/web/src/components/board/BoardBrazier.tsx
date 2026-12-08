@@ -78,7 +78,7 @@ interface DipProps {
 
 // 남은 수 1에서 약해졌다 돌아오는 큐브 빛
 const Dip = ({ amp, children }: DipProps) => {
-  const loop = useLoop(DIP_LOOP, DIP_MS)
+  const loop = useLoop(DIP_LOOP, DIP_MS, 0, amp > 0)
 
   return (
     <g ref={loop} className="flame-dip" style={{ '--dip-amp': amp } as CSSProperties}>

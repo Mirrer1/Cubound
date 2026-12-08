@@ -4,6 +4,7 @@ import { pullLanes, veilMiddle } from '../view'
 import { boardCells } from './cellFrame'
 import { cellLook } from './cellLookFrame'
 import { NO_CHAIN } from './curveFrame'
+import { type NightHold } from './nightFrame'
 import { sceneFrame } from './sceneFrame'
 import { bridgeLooks } from './shadowFrame'
 import { type Slot, sameSlot, slotFrame, slotOf } from './slotFrame'
@@ -13,7 +14,13 @@ import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState, Stage } from '@/game/types'
 
 // 판 그리기와 같은 순서로 모은 그 순간 칸 값
-const slotsOf = (game: GameState, prevGame: GameState | null, events: GameEvent[], t: number) => {
+const slotsOf = (
+  game: GameState,
+  prevGame: GameState | null,
+  events: GameEvent[],
+  t: number,
+  hold?: NightHold,
+) => {
   const { stage } = game
   const swampSeconds = swampTime(prevGame, game)
   const base = { game, prevGame, events, prevEvents: [], restarting: false, swampSeconds }
@@ -46,6 +53,7 @@ const slotsOf = (game: GameState, prevGame: GameState | null, events: GameEvent[
     events,
     guideNight: null,
     guideFrom: null,
+    hold,
     beat: null,
     bridges,
     lookOf,
@@ -122,6 +130,14 @@ describe('slotFrame', () => {
     expect(frame.playerCover).not.toBeNull()
   })
 
+  it('멈춘 판에서 붙여 둔 어둠 그림은 밝은 수에도 칸마다 세기 0 막', () => {
+    const { prev, game, events } = after(NIGHT, ['right', 'left'])
+    const { frame, slot } = slotsOf(game, prev, events, 1, 'keep')
+
+    expect(frame.night?.field).toBe(0)
+    expect(slot('4-0').veil).not.toBeNull()
+  })
+
   it('높은 데서 메운 칸 막은 그려지는 판 두께만큼만 내려간다', () => {
     const row = [1, 1, 1, 1, 1, 1, 1, 1]
     const stage: Stage = {
@@ -139,6 +155,21 @@ describe('slotFrame', () => {
 
     expect(slot('3-0').veil?.depth).toBe(TILE.lip)
     expect(slot('2-0').veil?.depth).toBe(TILE.layer + TILE.lip)
+  })
+
+  it('어둠에서 숯 벽은 타는 동안만 장식 칸', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 0, 0, 0, 0]],
+      shadow: undefined,
+      fire: ['...*#..#'],
+    }
+    const { prev, game, events } = after(stage, ['right', 'left', 'right', 'right', 'right'])
+    const { slot } = slotsOf(game, prev, events, 1)
+
+    expect(game.burning).toEqual([{ x: 4, y: 0 }])
+    expect(slot('4-0').shade?.deco).toBe(true)
+    expect(slot('7-0').shade?.deco).toBe(false)
   })
 
   it('숯 다리 칸 막과 칠 조각은 장작 판 두께만큼만 내려간다', () => {
@@ -236,5 +267,28 @@ describe('slotOf 무너지는 칸', () => {
     expect(slot('1-0').look.crack.broken).toBeGreaterThan(0)
     expect(veilMiddle(shade.veil.split(',').map(Number))).toBe(1)
     expect(shade.crumble).toBeLessThan(0.5)
+  })
+})
+
+describe('slotOf 밀려 온 상자', () => {
+  it('불이 옆 칸으로 옮겨 붙는 수에 밀려 와 멈춘 상자는 수가 끝날 때까지 수 끝 빛이다', () => {
+    const row = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [row, row],
+      shadow: undefined,
+      fire: ['..*......', '..#######'],
+      start: { x: 0, y: 0 },
+      goal: { x: 8, y: 0 },
+      entities: [{ type: 'box', x: 3, y: 0 }],
+    }
+    const { prev, game, events } = after(stage, ['right', 'right', 'right', 'right'])
+    const shift = (s: GameState) => ({ ...s, moves: s.moves + 2 })
+    const slot = (t: number) => slotsOf(shift(game), shift(prev), events, t).slot('5-0')
+    const end = slot(1).shade!
+
+    expect(events.some((e) => e.type === 'caught')).toBe(true)
+    expect(slot(0.9).look.box).toBe(true)
+    expect(slot(0.9).shade?.box).toBe(veilMiddle(end.veil.split(',').map(Number)))
   })
 })

@@ -201,6 +201,7 @@ export {
   type VeilBlock,
   type VeilOpen,
   type ShadePiece,
+  type ShadePath,
   type VeilShape,
   coverOutline,
   coverPath,
@@ -213,5 +214,6 @@ export {
   nightTone,
   veilShapes,
   shadeShapes,
+  shadePaths,
 } from './nightView'
 export { BRIDGE, SHIMMER_LOOP, bridgeAxis, bridgeFaces } from './shadowView'

@@ -24,7 +24,7 @@ import {
   MUD_DIP,
   PIT_FLOOR,
   STONE,
-  type ShadePiece,
+  type ShadePath,
   blend,
   boatLook,
   cellFaces,
@@ -33,6 +33,7 @@ import {
   isPit,
   leanShift,
   leaningOf,
+  shadePaths,
   shadeShapes,
   stoneFloat,
   veilMiddle,
@@ -50,6 +51,10 @@ const mudClipPoints = (x: number, y: number) => {
   const hw = (TILE.width * CUBE) / 2
   return `${x - 4000},${y} ${x - hw},${y} ${x},${y + MUD_DIP} ${x + hw},${y} ${x + 4000},${y} ${x + 4000},${y - 4000} ${x - 4000},${y - 4000}`
 }
+
+// 숯 더미 안 고정 어둠 세기, 더미 어둠은 덮개 몫
+// 판 어둠 세기가 바뀌는 프레임마다 덩이 수백 개 스타일을 다시 계산하는 탓
+const PILE_VEIL = { '--veil': 0 } as CSSProperties
 
 // 어둠 칸의 바닥 장식, 장식 색 변수를 칸 어둠 값만큼 어둠 색으로 섞어 칠함(가리개는 느려서 안 씀)
 const Deco = ({ veil, children }: { veil: number | null; children: ReactNode }) => (
@@ -74,7 +79,7 @@ const Shade = ({
 }: {
   id: string
   dim: number // 조각이 없는 고르게 어두운 칸의 어둠 값
-  pieces: ShadePiece[]
+  pieces: ShadePath[]
   color: string
   children: ReactElement<{ points: string; opacity: number }>
 }) => {
@@ -95,9 +100,9 @@ const Shade = ({
         <polygon points={children.props.points} />
       </clipPath>
       {pieces.map((piece, i) => (
-        <polygon
+        <path
           key={i}
-          points={piece.points}
+          d={piece.d}
           style={{
             fill: `color-mix(in srgb, var(--color-night) calc(var(--veil) * ${piece.value * 100}%), ${color})`,
           }}
@@ -209,21 +214,23 @@ const BoardCell = ({
   const pieces = useMemo(
     () =>
       shade
-        ? shadeShapes(
-            x,
-            y,
-            shade.depth,
-            shade.veil.split(',').map(Number),
-            (shade.sides || shade.veil).split(',').map(Number),
-            { left: shade.inner.includes('L'), right: shade.inner.includes('R') },
-            shade.fall,
-            shade.rise,
-          ).map((piece) =>
-            // 옆 칸에 가려지는 옆면은 까맣게, 큐브 앞 칸이 반투명해지면 그 뒤로 빛 받은 면이 세로선으로 비쳤음(21-3 4수)
-            (piece.face === 'left' && shade.shut.includes('L')) ||
-            (piece.face === 'right' && shade.shut.includes('R'))
-              ? { ...piece, value: 1 }
-              : piece,
+        ? shadePaths(
+            shadeShapes(
+              x,
+              y,
+              shade.depth,
+              shade.veil.split(',').map(Number),
+              (shade.sides || shade.veil).split(',').map(Number),
+              { left: shade.inner.includes('L'), right: shade.inner.includes('R') },
+              shade.fall,
+              shade.rise,
+            ).map((piece) =>
+              // 옆 칸에 가려지는 옆면은 까맣게, 큐브 앞 칸이 반투명해지면 그 뒤로 빛 받은 면이 세로선으로 비쳤음(21-3 4수)
+              (piece.face === 'left' && shade.shut.includes('L')) ||
+              (piece.face === 'right' && shade.shut.includes('R'))
+                ? { ...piece, value: 1 }
+                : piece,
+            ),
           )
         : [],
     [shade, x, y],
@@ -395,7 +402,7 @@ const BoardCell = ({
         </g>
       )}
       {fire.kind === 'wall' && (
-        <g ref={fadeRef} style={fade}>
+        <g ref={fadeRef} style={{ ...fade, ...PILE_VEIL }}>
           <BoardFire
             part="pile"
             x={x}
@@ -423,7 +430,7 @@ const BoardCell = ({
             </g>
           ) : (
             <g>
-              <BoardBox x={x} y={boxTop} dim={cellVeil} />
+              <BoardBox x={x} y={boxTop} dim={shade?.box ?? cellVeil} />
             </g>
           )}
         </g>

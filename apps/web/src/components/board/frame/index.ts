@@ -119,6 +119,8 @@ export {
   movingKegCover,
   nightCellOf,
   nightDisplay,
+  type NightHold,
+  nightHold,
   nightScene,
   type NightBeat,
   nightVeils,

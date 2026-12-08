@@ -485,3 +485,16 @@ export const shadeShapes = (
   strip(false)
   return pieces
 }
+
+export type ShadePath = Omit<ShadePiece, 'points'> & { d: string }
+
+// 같은 면 같은 어둠 조각을 하나로 묶은 경로, 어둠 세기가 바뀔 때 다시 계산하는 요소 수 절감
+export const shadePaths = (pieces: ShadePiece[]): ShadePath[] => {
+  const paths = new Map<string, ShadePath>()
+  for (const { points, value, face } of pieces) {
+    const path = paths.get(`${face} ${value}`)
+    if (path) path.d += `M${points}Z`
+    else paths.set(`${face} ${value}`, { d: `M${points}Z`, value, face })
+  }
+  return [...paths.values()]
+}

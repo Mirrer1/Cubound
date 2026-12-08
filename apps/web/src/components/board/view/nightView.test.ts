@@ -6,6 +6,7 @@ import {
   coverPath,
   lightReach,
   lightVeil,
+  shadePaths,
   shadeShapes,
   veilFootprint,
   veilMiddle,
@@ -234,6 +235,32 @@ describe('shadeShapes', () => {
     expect(left[0]).toBeGreaterThan(0.6)
     expect(left.every((v, i) => i === 0 || v <= left[i - 1])).toBe(true)
     expect(left.at(-1)).toBeLessThan(0.3)
+  })
+})
+
+describe('shadePaths', () => {
+  it('같은 면 같은 어둠 조각은 경로 하나, 처음 나온 차례', () => {
+    const pieces = [
+      { points: '0,0 1,0 1,1', value: 0.5, face: 'top' as const },
+      { points: '2,0 3,0 3,1', value: 0.6, face: 'top' as const },
+      { points: '4,0 5,0 5,1', value: 0.5, face: 'top' as const },
+      { points: '0,2 1,2 1,3', value: 0.5, face: 'left' as const },
+    ]
+
+    expect(shadePaths(pieces)).toEqual([
+      { d: 'M0,0 1,0 1,1ZM4,0 5,0 5,1Z', value: 0.5, face: 'top' },
+      { d: 'M2,0 3,0 3,1Z', value: 0.6, face: 'top' },
+      { d: 'M0,2 1,2 1,3Z', value: 0.5, face: 'left' },
+    ])
+  })
+
+  it('빛 지도 칸의 조각은 모두 한 번씩 경로에 들어감', () => {
+    const grid = Array.from({ length: 64 }, (_, k) => 0.2 + 0.1 * Math.floor((k % 8) / 2))
+    const pieces = shadeShapes(0, 0, 76, grid)
+    const paths = shadePaths(pieces)
+
+    expect(paths.length).toBeLessThan(pieces.length)
+    expect(paths.reduce((n, p) => n + p.d.split('M').length - 1, 0)).toBe(pieces.length)
   })
 })
 

@@ -1,10 +1,11 @@
-import { VEIL_STEPS, veilMiddle } from '../view'
+import { VEIL_STEPS, glowOf, veilMiddle } from '../view'
 import { type boardCells } from './cellFrame'
 import { type cellLook, sameBundle, sameCellLook } from './cellLookFrame'
 import {
   type MovingCover,
   type NightBeat,
   type NightCell,
+  type NightHold,
   bridgeLight,
   cubeCover,
   movingBoxCover,
@@ -32,6 +33,7 @@ interface SlotView {
   events: GameEvent[]
   guideNight: GameState | null // 가이드가 보여 주는 어둠 장면
   guideFrom: GameState | null // 가이드가 열리거나 닫혀 어둠이 바뀌기 전 장면, 수 없이 이어 바꿈
+  hold?: NightHold // 멈춘 판에서 정한 어둠 그림 상태
   beat: NightBeat | null
   bridges: Map<string, BridgeLook>
   lookOf: LookOf
@@ -72,6 +74,7 @@ export interface SlotFrame {
   tramCovers: MovingCover[] // 움직이는 발판, to는 발판을 그리는 칸
   covers: MovingCover[] // 바닥 막에서 모양을 잘라 내는 지나가는 것 모두
   climbFrom: Point | null // 이 수에 큐브가 사다리를 타고 떠나는 칸
+  pushedTo: Point | null // 이 수에 상자가 밀려 오는 칸
 }
 
 export interface Slot extends Look {
@@ -98,6 +101,7 @@ export interface ShadeLook {
   depth: number
   deco: boolean // 바닥 위 장식이 있는 칸, 장식 모양대로 어둠 막을 씌움
   ladder?: number // 기댄 사다리 어둠 값, 없으면 칸 가운데 값
+  box?: number // 이 수에 밀려 와 멈춘 상자 어둠 값, 없으면 칸 가운데 값
   crumble?: number // 무너지는 조각이 떨어지기 시작하는 어둠 값, 큐브가 떠나기 전 빛
   fall: number // 옆면 빛 중 위에서 오는 몫 0~1
   rise: number // 칸 윗면에서 아래 빛까지 층 수
@@ -110,6 +114,7 @@ export const slotFrame = ({
   events,
   guideNight,
   guideFrom,
+  hold,
   beat,
   bridges,
   lookOf,
@@ -124,6 +129,7 @@ export const slotFrame = ({
     t,
     cube: scene.cube,
     dropping: scene.dropping,
+    hold,
   })
   // 물에 잠긴 골, 앞줄 칸이 자기 수면 위에 다시 비추는 자리
   const goalCell = cells.find((cell) => same(cell.p, game.stage.goal))
@@ -151,8 +157,10 @@ export const slotFrame = ({
   const sinkCovers = night && night.sink < 1 ? sinkingBoxCovers(night, game) : []
   const tramCovers = night ? scene.tramFrames.map((frame) => tramCover(night, frame)) : []
   const climb = events.find((e) => e.type === 'climbed' && e.via === 'ladder')
+  const push = events.find((e) => e.type === 'pushed')
   return {
     climbFrom: climb?.type === 'climbed' ? climb.from : null,
+    pushedTo: push?.type === 'pushed' ? push.to : null,
     guideShift: guideFrom !== null,
     game,
     beat,
@@ -203,9 +211,11 @@ const plainFloor = (cell: Cell, look: Look['look']) =>
   look.tide.wet === 0 &&
   look.tide.band === 0
 
-// 불씨와 꼬리 불, 화로 그릇, 재 자국은 칠 조각으로 따로
-const decorated = (look: Look['look']) =>
-  look.fire.kind !== null || look.trail.flame > 0 || look.brazier.on
+// 불씨와 꼬리 불, 화로 그릇, 타는 동안의 숯 벽 불빛, 재 자국은 칠 조각으로 따로
+const decorated = ({ fire, trail, brazier }: Look['look']) =>
+  (fire.kind === 'wall' ? glowOf(fire.heat) * (1 - fire.crumble) > 0 : fire.kind !== null) ||
+  trail.flame > 0 ||
+  brazier.on
 
 // 앞 옆면이 보는 칸이 판 안의 땅이면 안쪽, 구덩이나 판 밖이면 바깥
 const innerFaces = (game: GameState, p: Point) =>
@@ -355,6 +365,11 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     climbed && night && drawn.look.crack.broken > 0
       ? { ...climbed, crumble: veilMiddle(night.settledVeilOf(0)(cell.p, drawn.look.h).top) }
       : climbed
+  // 이 수에 밀려 와 멈춘 상자는 밀릴 때 다다른 수 끝 빛, 아직 옮겨 오는 칸 빛을 따라 한 번 더 바뀌는 깜빡임 방지
+  const boxed =
+    crumbled && night && drawn.look.box && frame.pushedTo && same(frame.pushedTo, cell.p)
+      ? { ...crumbled, box: veilMiddle(night.edgeVeilOf(1)(cell.p, drawn.look.h).top) }
+      : crumbled
   return {
     ...drawn,
     cell,
@@ -368,7 +383,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     veil,
     behindGoal: frame.sunkGoal && frontOfGoal(game.stage.goal, cell.p) ? frame.sunkGoal : null,
     content: drawn.over.overlay || taps.length > 0 || sinkingBox,
-    shade: crumbled,
+    shade: boxed,
   }
 }
 

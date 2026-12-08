@@ -1,8 +1,10 @@
 import { type CSSProperties, useEffect, useMemo, useState } from 'react'
 
+import { DarkBoard } from './BoardFire'
 import BoardSlot, { type SlotScene } from './BoardSlot'
 import BoardTether from './BoardTether'
 import {
+  type NightHold,
   type Tram,
   barKeys,
   boardCells,
@@ -14,6 +16,7 @@ import {
   fillingCellKey,
   guideNearCube,
   guideNightOf,
+  nightHold,
   nightVeils,
   quietAmbient,
   railDirsOf,
@@ -166,6 +169,11 @@ const Board = ({
     guideFrom = guideShift.game === game ? (guideShift.shown ?? game) : null
     setGuideShift({ game, shown: guideNight, from: guideFrom })
   }
+  // 멈춘 판에서 정한 어둠 그림 상태, 붙인 그림은 다음 멈춤까지 유지
+  const [rest, setRest] = useState<{ game: GameState; hold: NightHold } | null>(null)
+  const guided = guideNight !== null || guideFrom !== null
+  const kept = rest && rest.hold !== 'drop' ? 'keep' : undefined
+  const hold = guided ? undefined : rest?.game === game ? rest.hold : kept
   // 판 칸 어둠 세기의 수 처음과 끝, 바탕 전환과 같은 시간
   const moveBeat = useMemo(
     () =>
@@ -208,6 +216,7 @@ const Board = ({
     events,
     guideNight,
     guideFrom,
+    hold,
     beat,
     bridges,
     lookOf,
@@ -217,6 +226,13 @@ const Board = ({
   })
   // 어둠 세기가 바뀌는 중인지 판 하나로 재서 칸 막에 넘김
   const turning = useNightTurning(beat)
+  const want = nightHold(game)
+  const settle =
+    t >= 1 &&
+    !turning &&
+    !guided &&
+    rest?.game !== game &&
+    (want === 'lit' || (want !== null && (want === 'keep') === (frame.night === null)))
   const view: SlotScene = { ...frame, leanLoop, turning }
   const drawOrder = railsUnder(
     cubeFirst(
@@ -264,41 +280,49 @@ const Board = ({
 
   useEffect(() => onShowsAll(showsAll), [showsAll, onShowsAll])
   useEffect(() => onHasMiddle(hasMiddle), [hasMiddle, onHasMiddle])
+  // 어둠 그림을 붙이거나 떼고 빛 지도를 미리 그리는 때, 수 처음 대신 이동과 어둠 전환이 끝나고 0.15초 멈춘 판
+  useEffect(() => {
+    if (!settle || want === null) return
+    const timer = window.setTimeout(() => setRest({ game, hold: want }), 150)
+    return () => window.clearTimeout(timer)
+  }, [settle, game, want])
   // 판 전체의 어둠 세기, 칸을 넘어 다니며 새로 그려지는 막대와 화약통 조각은 이 값을 물려받음
   // 조각마다 전환을 따로 틀면 새로 그려진 조각이 한 프레임 늦어 잠깐 밝게 보임
   const boardFade = useNightFade(beat)
 
   return (
     <svg ref={ref} viewBox={viewBox} className="h-full w-full" style={SCREEN_VARS}>
-      <g ref={boardFade}>
-        {drawOrder.map((cell, i) => (
-          <BoardSlot
-            key={cell.key}
-            slot={slots[i]}
-            frame={view}
-            layer={layered ? 'base' : 'all'}
-            lifted={lifted[i]}
-            bridgesAbove={bridgesOnTop}
-          />
-        ))}
-        {bridgesOnTop &&
-          drawOrder.map((cell, i) => (
+      <DarkBoard dark={beat?.to === 1}>
+        <g ref={boardFade}>
+          {drawOrder.map((cell, i) => (
             <BoardSlot
-              key={`bridge-${cell.key}`}
+              key={cell.key}
               slot={slots[i]}
               frame={view}
-              layer="bridge"
-              under={bridgesOnTop ? underOf(slots[i]) : ''}
-              cut={bridgesOnTop && behindCube(cell.p) ? cubeCut : ''}
+              layer={layered ? 'base' : 'all'}
+              lifted={lifted[i]}
+              bridgesAbove={bridgesOnTop}
             />
           ))}
-        {layered &&
-          drawOrder.map((cell, i) =>
-            lifted[i] ? (
-              <BoardSlot key={`top-${cell.key}`} slot={slots[i]} frame={view} layer="top" />
-            ) : null,
-          )}
-      </g>
+          {bridgesOnTop &&
+            drawOrder.map((cell, i) => (
+              <BoardSlot
+                key={`bridge-${cell.key}`}
+                slot={slots[i]}
+                frame={view}
+                layer="bridge"
+                under={bridgesOnTop ? underOf(slots[i]) : ''}
+                cut={bridgesOnTop && behindCube(cell.p) ? cubeCut : ''}
+              />
+            ))}
+          {layered &&
+            drawOrder.map((cell, i) =>
+              lifted[i] ? (
+                <BoardSlot key={`top-${cell.key}`} slot={slots[i]} frame={view} layer="top" />
+              ) : null,
+            )}
+        </g>
+      </DarkBoard>
       <defs>
         <mask id="rope-behind-scene.cube" maskUnits="userSpaceOnUse" {...scene.ropeMask}>
           <rect {...scene.ropeMask} fill="white" />

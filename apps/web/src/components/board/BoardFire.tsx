@@ -1,6 +1,8 @@
 import {
   type CSSProperties,
   type ReactNode,
+  createContext,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -18,7 +20,7 @@ import {
   EMBER_SPOTS,
   FLICKER,
   FLICKER_MS,
-  type ShadePiece,
+  type ShadePath,
   blend,
   bridgePieces,
   charTone,
@@ -39,12 +41,15 @@ import { useLoop } from '@/hooks/useLoop'
 const HOT = { fill: 'var(--color-heat-hot)' }
 const CORE = { fill: 'var(--color-heat-core)' }
 
+// 어두워지는 수부터 어둠이 걷히는 수 전까지 참인 판 값
+const Dark = createContext(false)
+
 // 빛 조각 마스크 밝기, 어둠 값만큼 검정
 const maskTone = (value: number) =>
   `color-mix(in srgb, black calc(var(--veil) * ${value * 100}%), white)`
 
 // 윗면 조각을 나중에, 가려진 옆면 까만 조각 테두리가 윗면 끝을 덮는 경우 방지
-const topLast = (pieces: ShadePiece[]) => [
+const topLast = (pieces: ShadePath[]) => [
   ...pieces.filter((p) => p.face !== 'top'),
   ...pieces.filter((p) => p.face === 'top'),
 ]
@@ -74,6 +79,15 @@ const ashFaces = (ember: boolean) =>
         right: 'var(--color-ash-right)',
       }
 
+interface DarkBoardProps {
+  dark: boolean
+  children: ReactNode
+}
+
+export const DarkBoard = ({ dark, children }: DarkBoardProps) => (
+  <Dark value={dark}>{children}</Dark>
+)
+
 interface EmberProps {
   x: number
   y: number
@@ -84,8 +98,9 @@ interface EmberProps {
 }
 
 const Ember = ({ x, y, i, top, cycle, every }: EmberProps) => {
+  const dark = useContext(Dark)
   const keyframes = useMemo(() => emberKeyframes(top, cycle), [top, cycle])
-  const loop = useLoop(keyframes, cycle, i * every)
+  const loop = useLoop(keyframes, cycle, i * every, !dark)
   const size = i % 2 ? 1.2 : 1.5
 
   return (
@@ -107,7 +122,7 @@ interface EmbersProps {
   opacity: number
 }
 
-// 드문드문 오르는 작은 불티, 움직임 줄이기 설정은 제외
+// 드문드문 오르는 작은 불티, 움직임 줄이기 설정과 어두운 판은 제외
 export const Embers = ({ x, y, count, top, every, opacity }: EmbersProps) => {
   const cycle = Math.max(count * every, EMBER_LIFE + 100)
   const spots = EMBER_SPOTS.slice(0, count).map(([u, v]) => isoPoint(x, y, u, v, 3))
@@ -126,9 +141,10 @@ interface FlickerProps {
   children: ReactNode
 }
 
-// 2.4초 주기로 일렁이는 빛, 진하기는 바깥 묶음 몫
+// 2.4초 주기로 일렁이는 빛, 진하기는 바깥 묶음 몫, 어두운 판에서는 정지
 export const Flicker = ({ opacity, children }: FlickerProps) => {
-  const loop = useLoop(FLICKER, FLICKER_MS)
+  const dark = useContext(Dark)
+  const loop = useLoop(FLICKER, FLICKER_MS, 0, !dark)
 
   return (
     <g opacity={opacity}>
@@ -161,7 +177,7 @@ interface BoardFireProps extends Omit<FireLook, 'kind'> {
   parity: boolean
   tier: number
   markShaded?: boolean // 어둠 칸은 재 자국을 칸 쪽에서 빛 조각대로 칠함
-  shade?: ShadePiece[] | null // 어둠 칸 숯 다리 판의 빛 조각
+  shade?: ShadePath[] | null // 어둠 칸 숯 다리 판의 빛 조각
 }
 
 // 큐브가 오갈 때 불씨가 켜지고 꺼지는 빠르기
@@ -397,9 +413,9 @@ const BoardFire = ({
             {shade && (
               <mask id={`bridge-shade-${x}-${y}`}>
                 {topLast(shade).map((piece, i) => (
-                  <polygon
+                  <path
                     key={i}
-                    points={piece.points}
+                    d={piece.d}
                     strokeWidth={2}
                     style={{
                       fill: maskTone(piece.value),
