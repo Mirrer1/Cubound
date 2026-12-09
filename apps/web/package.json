@@ -13,7 +13,8 @@
     "e2e": "playwright test --grep-invert @shot",
     "shot": "playwright test --grep @shot --grep-invert @shot-stage",
     "shot:stages": "playwright test --grep @shot-stage",
-    "stage:check": "node tools/run.mjs"
+    "stage:check": "node tools/run.mjs",
+    "perf": "node e2e/perf.mjs"
   },
   "dependencies": {
     "motion": "^13.4.0",
