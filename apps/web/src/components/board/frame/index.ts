@@ -127,7 +127,7 @@ export {
   sinkingBoxCovers,
   stillBoxCover,
 } from './nightFrame'
-export { bridgeLooks, quietAmbient, sinkingNow } from './shadowFrame'
+export { bridgeLooks, frontBoxCut, quietAmbient, sinkingNow } from './shadowFrame'
 export {
   type BehindGoal,
   type ShadeLook,

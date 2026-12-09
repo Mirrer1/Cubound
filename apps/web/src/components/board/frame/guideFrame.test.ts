@@ -40,6 +40,27 @@ const spanOf = (game: GameState, p: Point, surface = 0) => {
 }
 
 describe('guideRect', () => {
+  it('그림자 다리 칸은 이어진 다리 전부를 다리 윗면 높이에서 감싼다', () => {
+    const stage: Stage = {
+      ...FLAT,
+      heights: [
+        [2, -1, -1, -1, 2],
+        [2, -1, -1, -1, 2],
+      ],
+      shadow: ['.222.', '.....'],
+      start: { x: 0, y: 0 },
+      goal: { x: 4, y: 1 },
+    }
+    const game = createState(stage)
+    const rect = guideRect(game, { x: 2, y: 0 })
+    expect(guideRect(game, { x: 1, y: 0 })).toEqual(rect)
+    const ends = [toScreen({ x: 1, y: 0 }, 2), toScreen({ x: 3, y: 0 }, 2)]
+    expect(rect.x).toBeCloseTo(ends[0].x - TILE.width / 2 - 12)
+    expect(rect.x + rect.width).toBeCloseTo(ends[1].x + TILE.width / 2 + 12)
+    expect(rect.y).toBeCloseTo(ends[0].y - TILE.height / 2 - 12)
+    expect(rect.y + rect.height).toBeGreaterThan(ends[1].y + TILE.height / 2 + 12)
+  })
+
   it('막대는 차지한 두 칸을 다 감싸고 좌우는 받침 끝까지, 위는 막대 높이까지 올린다', () => {
     const game = createState({ ...FLAT, entities: [{ type: 'bar', x: 0, y: 1, axis: 'x' }] })
     const rect = guideRect(game, MID)

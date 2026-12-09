@@ -1,7 +1,8 @@
-import { type AmbientKind, bridgeAxis } from '../view'
+import { type AmbientKind, CUBE, bridgeAxis, coverPath } from '../view'
 import { clamp01 } from './curveFrame'
-import { DARK_FROM, isNightStage, nightBeat } from '@/game/rules'
-import type { GameEvent, GameState, Stage } from '@/game/types'
+import { TILE, toScreen } from '@/game/iso'
+import { DARK_FROM, isNightStage, nightBeat, standHeight } from '@/game/rules'
+import type { GameEvent, GameState, Point, Stage } from '@/game/types'
 
 // 밝아질 때 큐브 되돌림과 다리 사라짐 시간, 막이 걷히는 박자
 export const SHADOW_SECONDS = 0.42
@@ -61,3 +62,25 @@ export const quietAmbient = (game: GameState, kind: AmbientKind) =>
   isNightStage(game.stage) &&
   ((kind === 'crow' && nightBeat(game) >= DARK_FROM) ||
     (kind === 'warp' && nightBeat(game) >= DARK_FROM - 1))
+
+const BOX_BLOCK = { x: 0, y: 0, width: TILE.width * CUBE, height: TILE.layer }
+
+// 다리 위로 다시 그리는 칸에서 비울 곁 칸의 화면 앞쪽 상자 둘레, 밀리는 상자는 그 덮개 모양
+export const frontBoxCut = (
+  game: GameState,
+  p: Point,
+  moving: { to: Point; cells: Point[]; d: string } | null,
+) => {
+  const ahead = (b: Point) =>
+    b.x + b.y > p.x + p.y && Math.abs(b.x - p.x) <= 1 && Math.abs(b.y - p.y) <= 1
+  const still = game.boxes.filter(
+    (b) => ahead(b) && !(moving && b.x === moving.to.x && b.y === moving.to.y),
+  )
+  return [
+    ...still.map((b) => {
+      const { x, y } = toScreen(b, standHeight(game, b) - 1)
+      return coverPath(x, y, [BOX_BLOCK])
+    }),
+    ...(moving?.cells.some(ahead) ? [moving.d] : []),
+  ].join(' ')
+}

@@ -2,6 +2,7 @@ import {
   BAR,
   BAR_HEIGHT,
   BRAZIER,
+  BRIDGE,
   CUBE,
   KEG_SHAPE,
   LADDER_TIP,
@@ -11,6 +12,7 @@ import {
   STONE,
   TAP,
   WATER,
+  bridgeAxis,
   channelCells,
   pileLumps,
   pileReach,
@@ -255,8 +257,37 @@ export const followGuide = (game: GameState, guide: Guide): Point | undefined =>
   )
 }
 
+const shadowLevel = (game: GameState, p: Point) => {
+  const c = game.stage.shadow?.[p.y]?.[p.x]
+  return c === undefined || c === '.' || (game.heights[p.y]?.[p.x] ?? 0) >= 0 ? null : Number(c)
+}
+
+// 그림자 다리 칸은 이어진 다리 칸 전부, 다리 윗면 높이에서 두께까지
+const shadowRect = (game: GameState, p: Point, level: number) => {
+  const axis = bridgeAxis(game.stage.shadow!, game.heights, p)
+  const d = axis === 'x' ? { x: 1, y: 0 } : { x: 0, y: 1 }
+  const run = (sign: number) => {
+    const cells: Point[] = []
+    for (let q = { x: p.x + d.x * sign, y: p.y + d.y * sign }; shadowLevel(game, q) !== null;) {
+      cells.push(q)
+      q = { x: q.x + d.x * sign, y: q.y + d.y * sign }
+    }
+    return cells
+  }
+  const centers = [...run(-1), p, ...run(1)].map((c) => toScreen(c, level))
+  const xs = centers.map((c) => c.x)
+  const ys = centers.map((c) => c.y)
+  const x = Math.min(...xs) - TILE.width / 2 - GUIDE_MARGIN
+  const y = Math.min(...ys) - TILE.height / 2 - GUIDE_MARGIN
+  const right = Math.max(...xs) + TILE.width / 2 + GUIDE_MARGIN
+  const bottom = Math.max(...ys) + TILE.height / 2 + BRIDGE.thick + GUIDE_MARGIN
+  return { x, y, width: right - x, height: bottom - y }
+}
+
 // 막대 칸은 막대가 차지한 칸 전부를 감싸고 좌우는 받침 네 모서리까지인 사각형
 export const guideRect = (game: GameState, p: Point) => {
+  const level = shadowLevel(game, p)
+  if (level !== null) return shadowRect(game, p, level)
   const bar = game.bars.find((b) => has(barCells(b), p))
   if (!bar) return liftRect(game, p) ?? cellRect(game, p)
   const cells = barCells(bar)

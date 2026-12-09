@@ -14,6 +14,7 @@ import {
   cubeFirst,
   filledCells,
   fillingCellKey,
+  frontBoxCut,
   guideNearCube,
   guideNightOf,
   nightHold,
@@ -278,6 +279,12 @@ const Board = ({
     (slot) => slot.sinkingBox || (bridgesOnTop && slot.cell.bare && slot.bridge !== undefined),
   )
 
+  // 다리와 다리 위로 다시 그리는 칸이 덮지 않을 곁 칸의 화면 앞쪽 상자 모양, 큐브 모양과 따로 자름
+  const boxCuts = slots.map((slot) =>
+    bridgesOnTop ? frontBoxCut(game, slot.cell.p, frame.boxCover) : '',
+  )
+  const boxClip = (i: number) => (boxCuts[i] ? `url(#box-cut-${drawOrder[i].key})` : undefined)
+
   useEffect(() => onShowsAll(showsAll), [showsAll, onShowsAll])
   useEffect(() => onHasMiddle(hasMiddle), [hasMiddle, onHasMiddle])
   // 어둠 그림을 붙이거나 떼고 빛 지도를 미리 그리는 때, 수 처음 대신 이동과 어둠 전환이 끝나고 0.15초 멈춘 판
@@ -304,21 +311,31 @@ const Board = ({
               bridgesAbove={bridgesOnTop}
             />
           ))}
+          {drawOrder.map((cell, i) =>
+            boxCuts[i] ? (
+              <clipPath key={`box-cut-${cell.key}`} id={`box-cut-${cell.key}`}>
+                <path d={`M-9999,-9999h19998v19998h-19998Z ${boxCuts[i]}`} clipRule="evenodd" />
+              </clipPath>
+            ) : null,
+          )}
           {bridgesOnTop &&
             drawOrder.map((cell, i) => (
-              <BoardSlot
-                key={`bridge-${cell.key}`}
-                slot={slots[i]}
-                frame={view}
-                layer="bridge"
-                under={bridgesOnTop ? underOf(slots[i]) : ''}
-                cut={bridgesOnTop && behindCube(cell.p) ? cubeCut : ''}
-              />
+              <g key={`bridge-${cell.key}`} clipPath={boxClip(i)}>
+                <BoardSlot
+                  slot={slots[i]}
+                  frame={view}
+                  layer="bridge"
+                  under={bridgesOnTop ? underOf(slots[i]) : ''}
+                  cut={bridgesOnTop && behindCube(cell.p) ? cubeCut : ''}
+                />
+              </g>
             ))}
           {layered &&
             drawOrder.map((cell, i) =>
               lifted[i] ? (
-                <BoardSlot key={`top-${cell.key}`} slot={slots[i]} frame={view} layer="top" />
+                <g key={`top-${cell.key}`} clipPath={boxClip(i)}>
+                  <BoardSlot slot={slots[i]} frame={view} layer="top" />
+                </g>
               ) : null,
             )}
         </g>

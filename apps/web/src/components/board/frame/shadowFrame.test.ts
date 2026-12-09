@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
 
+import { CUBE, coverPath } from '../view'
 import { playerFrame } from './cubeFrame'
 import {
   FALL_SECONDS,
   SHADOW_SECONDS,
   bridgeLooks,
   fallProgress,
+  frontBoxCut,
   quietAmbient,
   shadowSeconds,
   sinkingNow,
 } from './shadowFrame'
 import { NO_SWAMP, durationOf, moveSeconds } from './timeFrame'
+import { TILE, toScreen } from '@/game/iso'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameState, Stage } from '@/game/types'
 
@@ -113,5 +116,37 @@ describe('fallProgress', () => {
     expect(shadowSeconds([{ type: 'shadowFilled', at: { x: 0, y: 0 } }])).toBe(
       SHADOW_SECONDS + FALL_SECONDS,
     )
+  })
+})
+
+describe('frontBoxCut', () => {
+  const game = createState({ ...SHADOW, entities: [{ type: 'box', x: 5, y: 1 }] })
+  const outline = (p: { x: number; y: number }, h: number) => {
+    const { x, y } = toScreen(p, h)
+    return coverPath(x, y, [{ x: 0, y: 0, width: TILE.width * CUBE, height: TILE.layer }])
+  }
+
+  it('곁 칸에서 화면 앞쪽에 놓인 상자 둘레, 밀리는 상자는 그 모양', () => {
+    expect(frontBoxCut(game, { x: 4, y: 1 }, null)).toBe(outline({ x: 5, y: 1 }, 0))
+    const moving = { to: { x: 5, y: 1 }, cells: [{ x: 5, y: 1 }], d: 'M0,0Z' }
+    expect(frontBoxCut(game, { x: 4, y: 0 }, moving)).toBe('M0,0Z')
+  })
+
+  it('곁 칸에서 멀어지며 밀리는 상자도 그 모양', () => {
+    const moving = {
+      to: { x: 6, y: 1 },
+      cells: [
+        { x: 5, y: 1 },
+        { x: 6, y: 1 },
+      ],
+      d: 'M0,0Z',
+    }
+    const pushed = createState({ ...SHADOW, entities: [{ type: 'box', x: 6, y: 1 }] })
+    expect(frontBoxCut(pushed, { x: 4, y: 1 }, moving)).toBe('M0,0Z')
+  })
+
+  it('뒤쪽이나 멀리 놓인 상자는 제외', () => {
+    expect(frontBoxCut(game, { x: 6, y: 1 }, null)).toBe('')
+    expect(frontBoxCut(game, { x: 2, y: 0 }, null)).toBe('')
   })
 })
