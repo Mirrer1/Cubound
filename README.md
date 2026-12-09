@@ -118,14 +118,15 @@ pnpm install
 pnpm dev
 ```
 
-| 명령                      | 설명                                            |
-| ------------------------- | ----------------------------------------------- |
-| `pnpm build`              | 프로덕션 빌드, 타입 검사 포함                   |
-| `pnpm test`               | Vitest 단위 테스트                              |
-| `pnpm e2e`                | Playwright 스모크 테스트                        |
-| `pnpm shot`               | 핵심 화면 캡처, 아이콘과 공유 카드도 다시 찍음  |
-| `pnpm shot:stages`        | 스테이지별 장면 캡처                            |
-| `pnpm stage:check <경로>` | 스테이지 형식 검사와 난이도 지표, 생략하면 전체 |
+| 명령                      | 설명                                               |
+| ------------------------- | -------------------------------------------------- |
+| `pnpm build`              | 프로덕션 빌드, 타입 검사 포함                      |
+| `pnpm test`               | Vitest 단위 테스트                                 |
+| `pnpm e2e`                | Playwright 스모크 테스트                           |
+| `pnpm shot`               | 핵심 화면 캡처, 아이콘과 공유 카드도 다시 찍음     |
+| `pnpm shot:stages`        | 스테이지별 장면 캡처                               |
+| `pnpm stage:check <경로>` | 스테이지 형식 검사와 난이도 지표, 생략하면 전체    |
+| `pnpm perf <판 id>`       | 판 속도 검사, 4173 미리보기에서 수마다 멈칫한 시간 |
 
 <br />
 
@@ -146,7 +147,7 @@ apps/web/
     i18n/         # 언어별 사전
   public/         # 아이콘 / manifest / 공유 카드 / robots.txt
   tools/          # pnpm stage:check
-  e2e/            # Playwright 스모크와 화면 캡처
+  e2e/            # Playwright 스모크와 화면 캡처, 판 속도 검사
 apps/server/      # 추후 NestJS 서버 도입 예정
 packages/         # 추후 web과 server 공용 코드 도입 예정
 docs/             # 기획, 설계, 디자인 브리프

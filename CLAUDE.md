@@ -163,6 +163,7 @@ pnpm e2e                          # Playwright 스모크 테스트
 pnpm shot                         # 핵심 화면 캡처 (apps/web/e2e/.screenshots)
 pnpm shot:stages                  # 스테이지별 상세 캡처
 pnpm stage:check world-1          # 스테이지 검사 (폴더나 JSON 경로, 없으면 전체)
+pnpm perf 21-10                   # 판 속도 검사 (4173 미리보기, testing.md "속도 검사")
 pnpm --filter @cubound/web add <pkg>   # web에 패키지 추가
 ```
 
