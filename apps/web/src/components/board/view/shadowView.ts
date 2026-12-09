@@ -51,4 +51,9 @@ export const bridgeFaces = (cx: number, cy: number, axis: 'x' | 'y') => {
 }
 
 // 윗면 밝기 일렁임 3초 한 바퀴, 0.26에서 0.3 사이
-export const SHIMMER_LOOP: Keyframe[] = [{ opacity: 0.85 }, { opacity: 1 }, { opacity: 0.85 }]
+// opacity 대신 fill-opacity, 크롬에서 opacity 반복이 어두운 판 전체를 무겁게 하는 문제 방지
+export const SHIMMER_LOOP: Keyframe[] = [
+  { fillOpacity: 0.85 },
+  { fillOpacity: 1 },
+  { fillOpacity: 0.85 },
+]
