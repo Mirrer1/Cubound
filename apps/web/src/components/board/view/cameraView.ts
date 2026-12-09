@@ -35,6 +35,12 @@ const isShortView = (view: ViewSize) => view.height > 0 && view.height < SHORT_V
 export const isSmallView = (view: ViewSize) =>
   (view.width > 0 && view.width < SMALL_VIEW_WIDTH) || isShortView(view)
 
+const MIDDLE_MIN_TILE = 28 // 폰 세로 중간 보기 칸 폭 하한 px
+
+// 폰 세로 중간 보기 칸 폭, 확대와 판 전체 칸 폭의 곱의 제곱근
+export const middleTileFor = (zoomTile: number, wholeTile: number) =>
+  Math.min(zoomTile, Math.max(MIDDLE_MIN_TILE, Math.sqrt(zoomTile * wholeTile)))
+
 // 작은 화면에서 확대해 보이는 칸 폭 하한
 export const minTileFor = (view: ViewSize, zoomTile: number) =>
   view.width > 0 && view.width < SMALL_VIEW_WIDTH

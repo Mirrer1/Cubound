@@ -8,6 +8,7 @@ export {
   lerpCam,
   isSmallView,
   maxTile,
+  middleTileFor,
   minTileFor,
   viewBoxFor,
   viewBoxOfCam,

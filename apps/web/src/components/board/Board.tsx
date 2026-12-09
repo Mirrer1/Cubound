@@ -42,7 +42,7 @@ import { TILE, blockFaces } from '@/game/iso'
 import type { GameEvent, GameState, Point } from '@/game/types'
 import { useAmbient } from '@/hooks/useAmbient'
 import { useBoardAnimation } from '@/hooks/useBoardAnimation'
-import { MIDDLE_TILE, useBoardCamera } from '@/hooks/useBoardCamera'
+import { useBoardCamera } from '@/hooks/useBoardCamera'
 import { useLoop } from '@/hooks/useLoop'
 import { useNightFade, useNightTurning, useSteadyBeat } from '@/hooks/useNightFade'
 import { cycleOf, parseStageId } from '@/stages'
@@ -141,7 +141,7 @@ const Board = ({
     lookCell ?? scene.cubeCell,
     overview,
     lookCell ? undefined : scene.cube,
-    middle ? MIDDLE_TILE : undefined,
+    middle,
   )
   const leanLoop = useLoop(LEAN_LOOP, 1600)
 

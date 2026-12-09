@@ -11,6 +11,7 @@ import {
   isSmallView,
   lerpCam,
   maxTile,
+  middleTileFor,
   minTileFor,
   viewBoxFor,
   viewBoxOfCam,
@@ -363,6 +364,14 @@ describe('minTileFor', () => {
     expect(minTileFor({ width: 340, height: 704 }, 72)).toBe(72)
     expect(minTileFor({ width: 1166, height: 512 }, 72)).toBe(48)
     expect(minTileFor({ width: 794, height: 284 }, 72)).toBe(48)
+  })
+})
+
+describe('middleTileFor', () => {
+  it('확대와 판 전체 칸 폭의 비율 가운데, 하한 28', () => {
+    expect(middleTileFor(61, 16)).toBeCloseTo(Math.sqrt(61 * 16))
+    expect(middleTileFor(61, 9)).toBe(28)
+    expect(middleTileFor(61, 80)).toBe(61)
   })
 })
 
