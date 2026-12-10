@@ -96,7 +96,8 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
   const guides = game?.stage.guides ?? []
   const hasGuide = guides.length > 0
   // 화면 요소 단계도 앞 칸 자리를 지키는 가이드 카메라
-  const cameraGuide = guideStep !== null ? guides[cameraGuideStep(guides, guideStep)] : undefined
+  const cameraGuide =
+    game && guideStep !== null ? guides[cameraGuideStep(guides, guideStep)] : undefined
   const guideTarget = cameraGuide?.target
   // 갑문 가이드는 두 웅덩이 사이 장치 칸으로 맞추는 카메라
   const guideCell =
