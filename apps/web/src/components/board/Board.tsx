@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useState } from 'react'
+import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 
 import { DarkBoard } from './BoardFire'
 import BoardSlot, { type SlotScene } from './BoardSlot'
@@ -285,8 +285,9 @@ const Board = ({
   )
   const boxClip = (i: number) => (boxCuts[i] ? `url(#box-cut-${drawOrder[i].key})` : undefined)
 
-  useEffect(() => onShowsAll(showsAll), [showsAll, onShowsAll])
-  useEffect(() => onHasMiddle(hasMiddle), [hasMiddle, onHasMiddle])
+  // 그리기 전 알림, 판에 들어온 첫 화면에 보기 버튼이 한 프레임 비치는 문제 방지
+  useLayoutEffect(() => onShowsAll(showsAll), [showsAll, onShowsAll])
+  useLayoutEffect(() => onHasMiddle(hasMiddle), [hasMiddle, onHasMiddle])
   // 어둠 그림을 붙이거나 떼고 빛 지도를 미리 그리는 때, 수 처음 대신 이동과 어둠 전환이 끝나고 0.15초 멈춘 판
   useEffect(() => {
     if (!settle || want === null) return

@@ -8,9 +8,11 @@ import {
   type Cam,
   type ViewBox,
   type ViewSize,
+  ZOOM_GAIN,
   camOf,
   cameraHeights,
   coversBox,
+  hasMiddleStep,
   homeBox,
   lerpCam,
   middleTileFor,
@@ -31,7 +33,6 @@ const CAUGHT = 2 // 옮겨 가다 다시 붙는 남은 거리
 const REDUCED_OVERVIEW_SECONDS = 0.2
 const RESIZE_SECONDS = 0.3
 const ZOOM_TILE = 61 // 폰 세로에서 확대해 보이는 칸 폭 px
-const ZOOM_GAIN = 1.3 // 확대 버튼을 띄우는 확대 보기와 전체 보기의 칸 폭 비 하한
 
 interface ZoneMove {
   from: ViewBox // 구역이 바뀔 때 보이던 화면
@@ -68,20 +69,31 @@ export const useBoardCamera = (
   const [view, setView] = useState<ViewSize>({ width: 0, height: 0 })
   const whole = useMemo(() => zoneBox(heights), [heights])
   const wholeWidth = view.width > 0 ? viewBoxFor(whole, view, undefined, 0)[2] : 0
-  const middleTile = middleTileFor(
-    ZOOM_TILE,
-    wholeWidth > 0 ? (TILE.width * view.width) / wholeWidth : ZOOM_TILE,
-  )
-  const zoomTile = middle ? middleTile : ZOOM_TILE
+  const wholeTile = wholeWidth > 0 ? (TILE.width * view.width) / wholeWidth : ZOOM_TILE
+  const middleTile = middleTileFor(ZOOM_TILE, wholeTile)
+  // 중간 보기가 확대와 전체 사이에 따로 있는 경우, 폰 세로에서 한 단계마다 칸이 1.3배 넘게 커지는 판
+  // 재기 전은 있음 취급, 없음으로 알리면 저장된 중간 보기 판이 확대로 시작해 물러나는 문제
+  const hasMiddle =
+    view.width === 0 ||
+    (minTileFor(view, middleTile) !== minTileFor(view, ZOOM_TILE) &&
+      hasMiddleStep(ZOOM_TILE, wholeTile))
+  const zoomTile = middle && hasMiddle ? middleTile : ZOOM_TILE
   const minTile = minTileFor(view, zoomTile)
   const { box: home, tile } = useMemo(
     () => homeBox(game.stage.heights, heights, game.stage.zones ?? [], nextIndex, view, minTile),
     [game.stage, heights, nextIndex, view, minTile],
   )
-  // 확대해도 칸이 1.3배 안 되게 커지는 화면은 늘 전체 보기
+  // 확대해도 칸이 1.3배 안 되게 커지는 화면은 늘 전체 보기, 중간 보기에서도 확대 보기 칸 폭 기준
+  // 중간 칸 폭으로 재면 중간 보기와 확대 보기를 프레임마다 오가며 버튼이 깜빡이는 문제
+  const zoomFloor = minTileFor(view, ZOOM_TILE)
+  const zoomHome =
+    zoomFloor === minTile
+      ? { box: home, tile }
+      : homeBox(game.stage.heights, heights, zones, nextIndex, view, zoomFloor)
   const flat =
     view.width > 0 &&
-    viewBoxFor(whole, view, undefined, 0)[2] / viewBoxFor(home, view, undefined, minTile, tile)[2] <
+    viewBoxFor(whole, view, undefined, 0)[2] /
+      viewBoxFor(zoomHome.box, view, undefined, zoomFloor, zoomHome.tile)[2] <
       ZOOM_GAIN
   const overview = picked || flat
   const target = overview ? whole : home
@@ -258,9 +270,6 @@ export const useBoardCamera = (
     return view.width > 0 && coversBox(viewBoxFor(shown.box, view, look, floor, shown.tile), whole)
   }
   const showsAll = coversAt(ZOOM_TILE) || flat
-  // 중간 보기가 확대와 전체 사이에 따로 있는 경우, 폰 세로에서 판이 중간 보기에도 다 안 들어올 때
-  const hasMiddle =
-    minTileFor(view, middleTile) !== minTileFor(view, ZOOM_TILE) && !coversAt(middleTile)
 
   return { ref, viewBox: viewBox.join(' '), showsAll, hasMiddle }
 }

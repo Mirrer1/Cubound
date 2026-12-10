@@ -4,6 +4,7 @@ export {
   camOf,
   cameraHeights,
   coversBox,
+  hasMiddleStep,
   homeBox,
   lerpCam,
   isSmallView,
@@ -15,6 +16,7 @@ export {
   type ViewBox,
   type ViewSize,
   zoneBox,
+  ZOOM_GAIN,
 } from './cameraView'
 export {
   BOX_SINK,

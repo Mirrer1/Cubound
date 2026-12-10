@@ -41,6 +41,12 @@ const MIDDLE_MIN_TILE = 28 // 폰 세로 중간 보기 칸 폭 하한 px
 export const middleTileFor = (zoomTile: number, wholeTile: number) =>
   Math.min(zoomTile, Math.max(MIDDLE_MIN_TILE, Math.sqrt(zoomTile * wholeTile)))
 
+export const ZOOM_GAIN = 1.3 // 보기 한 단계가 칸 폭을 키우는 배율 하한, 확대 버튼과 중간 보기의 기준
+
+// 폰 세로 중간 보기를 두는 판, 확대와 판 전체 칸 폭이 한 단계 1.3배씩 두 단계 넘게 차이 나는 경우
+export const hasMiddleStep = (zoomTile: number, wholeTile: number) =>
+  zoomTile >= wholeTile * ZOOM_GAIN ** 2
+
 // 작은 화면에서 확대해 보이는 칸 폭 하한
 export const minTileFor = (view: ViewSize, zoomTile: number) =>
   view.width > 0 && view.width < SMALL_VIEW_WIDTH

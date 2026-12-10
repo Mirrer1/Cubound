@@ -4,9 +4,11 @@ import {
   type Box,
   type ViewBox,
   type ViewSize,
+  ZOOM_GAIN,
   camOf,
   cameraHeights,
   coversBox,
+  hasMiddleStep,
   homeBox,
   isSmallView,
   lerpCam,
@@ -372,6 +374,22 @@ describe('middleTileFor', () => {
     expect(middleTileFor(61, 16)).toBeCloseTo(Math.sqrt(61 * 16))
     expect(middleTileFor(61, 9)).toBe(28)
     expect(middleTileFor(61, 80)).toBe(61)
+  })
+})
+
+describe('hasMiddleStep', () => {
+  it('확대와 판 전체 칸 폭이 1.3배씩 두 단계 넘게 차이 나는 판만 중간 보기를 둔다', () => {
+    expect(hasMiddleStep(61, 30)).toBe(true)
+    expect(hasMiddleStep(61, 40)).toBe(false)
+  })
+
+  it('폰 세로 21-1은 확대 버튼은 있고 중간 보기 없이 확대와 전체 두 단계', () => {
+    const phone = VIEWS[2]
+    const box = zoneBox(STAGES['21-1'].heights)
+    const whole = (TILE.width * phone.width) / viewBoxFor(box, phone, undefined, 0)[2]
+
+    expect(whole * ZOOM_GAIN).toBeLessThan(61)
+    expect(hasMiddleStep(61, whole)).toBe(false)
   })
 })
 
