@@ -733,6 +733,34 @@ const veilKey = (lights: NightLight[], q: Point, h: number) => {
   return key
 }
 
+// 수 처음과 끝 빛 지도 사이 값, 겹친 두 빛이 다른 빠르기로 바뀌어 수 도중 칸이 어두워졌다 밝아지는 일렁임 방지
+const betweens = new Map<string, Veil>()
+const between = (now: [string, Veil], start: [string, Veil], end: [string, Veil]) => {
+  const [key, veil] = now
+  if (key === start[0] || key === end[0]) return veil
+  const id = `${key}~${start[0]}~${end[0]}`
+  const hit = betweens.get(id)
+  if (hit) return hit
+  const at = (list: number[], k: number) => (list.length === 1 ? list[0] : list[k])
+  const fit = (list: number[], a: number[], b: number[]) => {
+    const size = Math.max(list.length, a.length, b.length)
+    const out = Array.from({ length: size }, (_, k) =>
+      Math.min(Math.max(at(list, k), Math.min(at(a, k), at(b, k))), Math.max(at(a, k), at(b, k))),
+    )
+    if (out.every((v, k) => v === at(list, k))) return list
+    return out.every((v) => v === out[0]) ? [out[0]] : out
+  }
+  const top = fit(veil.top, start[1].top, end[1].top)
+  const sides = fit(veil.sides, start[1].sides, end[1].sides)
+  const out =
+    top === veil.top && sides === veil.sides
+      ? veil
+      : { top, sides, fall: veil.fall, rise: veil.rise }
+  if (betweens.size >= VEIL_CACHE_SIZE) betweens.clear()
+  betweens.set(id, out)
+  return out
+}
+
 export const nightScene = ({
   prev,
   game,
@@ -773,8 +801,7 @@ export const nightScene = ({
       e.type === 'warped' || (e.type === 'blasted' && !same(e.to, prev?.player ?? game.player)),
   )
   const field = mix(fieldOf(from), fieldOf(to))
-  const veilFor = (all: NightLight[]) => (q: Point, h: number) => {
-    if (!lit) return { top: [1], sides: [1] }
+  const rawVeil = (all: NightLight[], q: Point, h: number): [string, Veil] => {
     const lights = all.filter((l) => !shaded(game, l, q))
     // 같은 빛 배치는 저장한 값, 빛 밖 칸과 빛이 안 옮겨 간 프레임은 다시 안 셈
     const key = veilKey(lights, q, h)
@@ -784,8 +811,17 @@ export const nightScene = ({
       if (veilCache.size >= VEIL_CACHE_SIZE) veilCache.clear()
       veilCache.set(key, veil)
     }
-    return heldBy(game, q) && shortSides(game, q, h) ? heldVeil(veil) : veil
+    return [key, veil]
   }
+  const veilFor =
+    (all: NightLight[], edges?: [NightLight[], NightLight[]]) => (q: Point, h: number) => {
+      if (!lit) return { top: [1], sides: [1] }
+      const now = rawVeil(all, q, h)
+      const veil = edges ? between(now, rawVeil(edges[0], q, h), rawVeil(edges[1], q, h)) : now[1]
+      return heldBy(game, q) && shortSides(game, q, h) ? heldVeil(veil) : veil
+    }
+  const edgeLights = (edge: number) =>
+    lit ? nightLights(prev, game, edge, cube, edge, dropping, to === 'light', warped) : []
 
   return {
     field,
@@ -803,15 +839,13 @@ export const nightScene = ({
             warped,
           )
         : [],
+      lit && !endLights && t > 0 && t < 1 ? [edgeLights(0), edgeLights(1)] : undefined,
     ),
     settledVeilOf: (settled) =>
       veilFor(
         lit ? nightLights(prev, game, t, cube, settled, dropping, to === 'light', warped) : [],
       ),
-    edgeVeilOf: (edge) =>
-      veilFor(
-        lit ? nightLights(prev, game, edge, cube, edge, dropping, to === 'light', warped) : [],
-      ),
+    edgeVeilOf: (edge) => veilFor(edgeLights(edge)),
     arrived: cubeArrived(prev, game, cube, warped),
     sinking: events.flatMap((ev) => (ev.type === 'shadowFilled' ? [ev.at] : [])),
     sink: easeIn(fallProgress(elapsed, move)),

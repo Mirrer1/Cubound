@@ -52,6 +52,14 @@ describe('cellVeil', () => {
     expect(cellVeil([cube, { ...cube, x: 4 }], 3, 2)).toEqual(a.map((v, i) => Math.min(v, b[i])))
   })
 
+  it('큐브 빛과 불빛이 겹치면 밝은 쪽만', () => {
+    const cube = { ...CUBE, cube: true }
+    const fire = { ...CUBE, x: 3, y: 4 }
+    const a = cellVeil([cube], 2, 3)
+    const b = cellVeil([fire], 2, 3)
+    expect(cellVeil([cube, fire], 2, 3)).toEqual(a.map((v, i) => Math.min(v, b[i])))
+  })
+
   it('켜지는 빛은 무게만큼 옅게 한다', () => {
     expect(cellVeil([{ ...CUBE, weight: 0.5 }], 2, 2)).toEqual([0.6])
   })

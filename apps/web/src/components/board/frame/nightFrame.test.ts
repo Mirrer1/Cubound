@@ -487,6 +487,33 @@ describe('nightScene', () => {
     expect(emberVeil(7, 0.5)).toBe(emberVeil(7, 0))
     expect(caught(0.5)).toBe(caught(0))
   })
+
+  it('불이 옮겨 붙는 수에 큐브 빛과 불빛이 겹친 칸은 수 처음과 끝 빛 사이에서만 바뀐다', () => {
+    const row = [0, 0, 0, 0, 0, 0, 0]
+    const stage: Stage = { ...NIGHT, heights: [row, row, row, row], goal: { x: 6, y: 0 } }
+    const prev = { ...at(4, stage), player: { x: 3, y: 0 }, burning: [{ x: 3, y: 1 }] }
+    const game = {
+      ...at(5, stage),
+      player: { x: 2, y: 0 },
+      burning: [{ x: 3, y: 2 }],
+      ashes: [{ x: 3, y: 1 }],
+    }
+    const top = (t: number) => {
+      const values = nightScene({ prev, game, events: [], t, cube: { x: 3 - t, y: 0 } })!.veilOf(
+        { x: 2, y: 0 },
+        0,
+      ).top
+      return values.length === 1 ? Array<number>(64).fill(values[0]) : values
+    }
+    const [start, end] = [top(0), top(1)]
+    const outside = [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875].flatMap((t) =>
+      top(t).filter(
+        (v, k) => v > Math.max(start[k], end[k]) + 0.001 || v < Math.min(start[k], end[k]) - 0.001,
+      ),
+    )
+
+    expect(outside).toEqual([])
+  })
 })
 
 describe('bridgeLight', () => {

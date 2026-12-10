@@ -40,7 +40,8 @@ export const lightVeil = (d: number, wide: boolean) => {
   return v0 + (v1 - v0) * smooth((d - d0) / (d1 - d0))
 }
 
-// 서로 다른 빛은 더해 밝게(밝은 쪽만 고르면 두 빛의 층 테두리가 엇갈려 들쭉날쭉)
+// 불빛끼리는 더한 밝기, 큐브 빛과 불빛 사이는 밝은 쪽 밝기
+// 큐브 빛까지 더하면 두 빛이 겹친 칸의 층 테두리가 사선 계단 무늬
 const veilAt = (lights: NightLight[], px: number, py: number) => {
   // 큐브 빛 한 벌(출발 칸과 도착 칸)은 밝은 쪽을 쓰되, 두 빛이 함께 닿는 칸은 넘어가는 동안 약한 쪽 밝기 밑으로 안 떨어짐
   // (밝은 쪽만 고르면 빛이 넘어가는 동안 두 칸 사이 칸이 잠깐 어두워져 깜빡임)
@@ -57,7 +58,7 @@ const veilAt = (lights: NightLight[], px: number, py: number) => {
     cube.length === 2
       ? Math.min(cube[0].light, cube[1].light) * Math.min(1, cube[0].weight + cube[1].weight)
       : 0
-  return (1 - Math.max(each, both)) * rest
+  return Math.min(1 - Math.max(each, both), rest)
 }
 
 // 빛 가운데에서 이 거리(체비셰프) 밖 칸은 빛이 하나도 안 닿음, 칸 안 가장 가까운 점도 마지막 매듭 밖
