@@ -1,6 +1,7 @@
 import { VEIL_STEPS, glowOf, veilMiddle } from '../view'
 import { type boardCells } from './cellFrame'
 import { type cellLook, sameBundle, sameCellLook } from './cellLookFrame'
+import { crackLeft } from './crackFrame'
 import {
   type MovingCover,
   type NightBeat,
@@ -217,10 +218,12 @@ const decorated = ({ fire, trail, brazier }: Look['look']) =>
   trail.flame > 0 ||
   brazier.on
 
-// 앞 옆면이 보는 칸이 판 안의 땅이면 안쪽, 구덩이나 판 밖이면 바깥
-const innerFaces = (game: GameState, p: Point) =>
-  ((game.heights[p.y + 1]?.[p.x] ?? -1) >= 0 ? 'L' : '') +
-  ((game.heights[p.y]?.[p.x + 1] ?? -1) >= 0 ? 'R' : '')
+// 앞 옆면이 보는 칸이 판 안의 땅이면 안쪽, 구덩이나 판 밖이면 바깥, 이 수에 무너지는 칸은 땅
+const innerFaces = (game: GameState, before: Pick<GameState, 'cracks'>, p: Point) => {
+  const ground = (x: number, y: number) =>
+    (game.heights[y]?.[x] ?? -1) >= 0 || crackLeft(before, { x, y }) >= 0
+  return (ground(p.x, p.y + 1) ? 'L' : '') + (ground(p.x + 1, p.y) ? 'R' : '')
+}
 
 // 같거나 높은 옆 칸에 가려지는 앞 옆면, 무너지는 칸은 작게 그려 틈으로 보여 뺌
 const shutFaces = (game: GameState, p: Point, h: number) => {
@@ -323,7 +326,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
       ? shadeOf(
           nightVeil,
           drawn.look,
-          innerFaces(game, cell.p),
+          innerFaces(game, frame.scene.before, cell.p),
           shutFaces(game, cell.p, drawn.look.h),
         )
       : null

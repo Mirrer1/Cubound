@@ -268,6 +268,24 @@ describe('slotOf 무너지는 칸', () => {
     expect(veilMiddle(shade.veil.split(',').map(Number))).toBe(1)
     expect(shade.crumble).toBeLessThan(0.5)
   })
+
+  it('무너지는 동안 옆 칸 옆면은 수가 끝날 때까지 판 안쪽 면이다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 0]],
+      shadow: undefined,
+      cracks: ['..1..'],
+      start: { x: 0, y: 0 },
+      goal: { x: 4, y: 0 },
+    }
+    const { prev, game, events } = after(stage, ['right', 'right', 'right'])
+    const shift = (s: GameState) => ({ ...s, moves: s.moves + 2 })
+    const slot = (t: number) => slotsOf(shift(game), shift(prev), events, t).slot('1-0')
+
+    expect(game.heights[0][2]).toBeLessThan(0)
+    expect(slot(0.05).shade?.inner).toBe('R')
+    expect(slot(0.9).shade?.inner).toBe('R')
+  })
 })
 
 describe('slotOf 밀려 온 상자', () => {
