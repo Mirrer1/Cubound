@@ -153,6 +153,7 @@ const nightLights = (
   dropping = false, // 다시 시작해 내려앉는 중, 큐브가 아직 안 온 자리에 큐브 빛을 안 켬
   lifting = false, // 이 수 끝에 어둠이 걷힘, 떠나는 칸 빛을 끄지 않음(꺼졌다 밝아지면 그 칸 물건이 까맣게 깜빡임)
   warped = false, // 짝 칸으로 건너는 수
+  lighting = t, // 새로 붙는 불빛의 진행도
 ): NightLight[] => {
   const before = prev?.burning ?? game.burning
   const has = (list: Point[], p: Point) => list.some((q) => same(q, p))
@@ -202,7 +203,7 @@ const nightLights = (
   return [
     ...cubeLights,
     ...game.burning.map((p) =>
-      spot(p, has(before, p) || (catching && same(p, from)) ? 1 : kindled),
+      spot(p, has(before, p) || (catching && same(p, from)) ? 1 : lifting ? 0 : snap(lighting)),
     ),
     // 꺼지는 불빛은 재가 되기 전 높이 기준
     ...before
@@ -791,7 +792,7 @@ export const nightScene = ({
   const fieldOf = (phase: NightPhase) => (phase === 'dark' ? 1 : 0)
 
   const lit = from === 'dark' || to === 'dark' || hold === 'lit'
-  // 어둠이 내리는 수는 수 끝 빛 배치, 어두워진 뒤 떠난 칸 빛이 늦게 꺼지는 넓은 빛 방지
+  // 어둠이 내리는 수는 떠난 칸 빛 없는 수 끝 빛 배치, 어두워진 뒤 떠난 칸 빛이 늦게 꺼지는 넓은 빛 방지
   // 수 첫 장면은 앞 빛 배치, 빛 지도 바꾸기와 어둠 전환 시작이 한 장면에 겹치는 무거운 장면 방지
   const endLights = from !== 'dark' && to === 'dark' && t > 0
   // 짝 칸으로 건너거나 폭발에 옆 칸으로 밀리는 수, 큐브 빛이 도착 칸에 다가갈 때 켜짐
@@ -822,22 +823,22 @@ export const nightScene = ({
     }
   const edgeLights = (edge: number) =>
     lit ? nightLights(prev, game, edge, cube, edge, dropping, to === 'light', warped) : []
+  // 도착 칸 큐브 빛과 새로 붙는 불빛의 세기는 큐브가 닿은 몫, 떠나는 칸 빛은 제외
+  const arrivingLights = () => {
+    const arrived = snap(cubeArrived(prev, game, cube, warped))
+    return nightLights(prev, game, 1, cube, arrived, dropping, false, warped, arrived).filter(
+      (light) => !light.cube || same(light, game.player),
+    )
+  }
 
   return {
     field,
     bridge: mix(BRIDGE[from], BRIDGE[to]),
     veilOf: veilFor(
       lit
-        ? nightLights(
-            prev,
-            game,
-            endLights ? 1 : t,
-            cube,
-            endLights ? 1 : undefined,
-            dropping,
-            to === 'light',
-            warped,
-          )
+        ? endLights
+          ? arrivingLights()
+          : nightLights(prev, game, t, cube, undefined, dropping, to === 'light', warped)
         : [],
       lit && !endLights && t > 0 && t < 1 ? [edgeLights(0), edgeLights(1)] : undefined,
     ),

@@ -145,7 +145,7 @@ describe('nightScene', () => {
     expect(scene(2).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
   })
 
-  it('어둠이 내리는 수는 첫 장면 뒤로 큐브가 가는 동안에도 도착 칸만 켠 수 끝 빛 지도다', () => {
+  it('어둠이 내리는 수는 첫 장면 뒤로 떠나는 칸 빛 없이 도착 칸이 큐브가 닿을 때 다 켜진다', () => {
     const prev = at(3, WIDE)
     const game = { ...at(4, WIDE), player: { x: 2, y: 1 } }
     const scene = (x: number, t: number) =>
@@ -153,8 +153,33 @@ describe('nightScene', () => {
     const end = scene(2, 1)
 
     expect(scene(1, 0).veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
-    expect(scene(1.5, 0.5).veilOf({ x: 1, y: 1 }, 0)).toEqual(end.veilOf({ x: 1, y: 1 }, 0))
-    expect(scene(1.5, 0.5).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
+    expect(scene(1.5, 0.5).veilOf({ x: 1, y: 1 }, 0).top[0]).toBeGreaterThanOrEqual(
+      end.veilOf({ x: 1, y: 1 }, 0).top[0],
+    )
+    expect(scene(1.5, 0.5).veilOf({ x: 2, y: 1 }, 0).top[0]).toBeGreaterThan(0.2)
+    expect(scene(2, 0.5).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
+  })
+
+  it('어둠이 내리는 수에 새로 붙는 불빛은 큐브가 닿을 때 다 켜진다', () => {
+    const prev = at(3, WIDE)
+    const game = { ...at(4, WIDE), player: { x: 2, y: 1 }, burning: [{ x: 5, y: 1 }] }
+    const scene = (x: number) =>
+      nightScene({ prev, game, events: [], t: 0.5, cube: { x, y: 1 } })!.veilOf({ x: 5, y: 1 }, 0)
+        .top[0]
+
+    expect(scene(1.25)).toBeGreaterThan(scene(2))
+    expect(scene(2)).toBe(0.2)
+  })
+
+  it('어둠이 내리는 수에 낮은 칸으로 떨어지면 큐브가 바닥에 닿을 때 도착 칸이 다 켜진다', () => {
+    const STEP: Stage = { ...WIDE, heights: [ROW, [1, 1, 0, 0, 0, 0, 0], ROW] }
+    const prev = at(3, STEP)
+    const game = { ...at(4, STEP), player: { x: 2, y: 1 } }
+    const scene = (level: number) =>
+      nightScene({ prev, game, events: [], t: 0.5, cube: { x: 2, y: 1, level } })!
+
+    expect(scene(1).veilOf({ x: 2, y: 1 }, 0).top[0]).toBeGreaterThan(0.2)
+    expect(scene(0).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
   })
 
   it('낮은 칸으로 떨어지는 수는 큐브가 바닥에 닿을 때 도착 칸이 다 켜진다', () => {
