@@ -15,6 +15,7 @@ import {
   veilPoint,
 } from '../view'
 import { clamp01, easeIn, easeOut } from './curveFrame'
+import { FIRE } from './fireFrame'
 import { totalSeconds } from './pathFrame'
 import { SHADOW_SECONDS, fallProgress, shadowProgress, shadowSeconds } from './shadowFrame'
 import { swampTime } from './swampFrame'
@@ -810,6 +811,11 @@ export const nightScene = ({
       e.type === 'warped' || (e.type === 'blasted' && !same(e.to, prev?.player ?? game.player)),
   )
   const field = mix(fieldOf(from), fieldOf(to))
+  // 불씨를 켜는 수의 새 불빛은 큐브가 닿은 뒤 불꽃이 붙는 몫, 길어진 수에서 불꽃보다 늦게 밝아지는 빛 방지
+  const arrive = swamp.lead + totalSeconds(playerSegments(events)) + swamp.tail
+  const lighting = events.some((e) => e.type === 'kindled')
+    ? clamp01((elapsed - arrive) / FIRE.kindle)
+    : t
   const rawVeil = (all: NightLight[], q: Point, h: number): [string, Veil] => {
     const lights = all.filter((l) => !shaded(game, l, q))
     // 같은 빛 배치는 저장한 값, 빛 밖 칸과 빛이 안 옮겨 간 프레임은 다시 안 셈
@@ -846,13 +852,15 @@ export const nightScene = ({
       lit
         ? endLights
           ? arrivingLights()
-          : nightLights(prev, game, t, cube, undefined, dropping, to === 'light', warped)
+          : nightLights(prev, game, t, cube, undefined, dropping, to === 'light', warped, lighting)
         : [],
       lit && !endLights && t > 0 && t < 1 ? [edgeLights(0), edgeLights(1)] : undefined,
     ),
     settledVeilOf: (settled) =>
       veilFor(
-        lit ? nightLights(prev, game, t, cube, settled, dropping, to === 'light', warped) : [],
+        lit
+          ? nightLights(prev, game, t, cube, settled, dropping, to === 'light', warped, lighting)
+          : [],
       ),
     edgeVeilOf: (edge) => veilFor(edgeLights(edge)),
     arrived: cubeArrived(prev, game, cube, warped),

@@ -171,6 +171,29 @@ describe('nightScene', () => {
     expect(scene(2)).toBe(0.2)
   })
 
+  it('불씨를 켜는 수의 새 불빛은 덮인 숯으로 수가 길어져도 불꽃이 다 붙을 때 다 켜진다', () => {
+    const events: GameEvent[] = [
+      { type: 'moved', from: { x: 1, y: 1 }, to: { x: 2, y: 1 } },
+      { type: 'kindled', at: { x: 2, y: 1 } },
+      { type: 'caught', from: { x: 2, y: 1 }, to: { x: 3, y: 1 } },
+      { type: 'ashed', cells: [], smothered: [{ x: 2, y: 2 }] },
+    ]
+    // 불빛만 닿는 칸 윗면
+    const veil = (t: number, x: number) =>
+      nightScene({
+        prev: at(4, WIDE),
+        game: { ...at(5, WIDE), player: { x: 2, y: 1 }, burning: [{ x: 3, y: 1 }] },
+        events,
+        t,
+        cube: { x, y: 1 },
+      })!.veilOf({ x: 4, y: 1 }, 0).top
+
+    expect(durationOf(events)).toBeGreaterThan(1.2)
+    expect(veil(0.15, 1.8)).toEqual([1])
+    expect(Math.min(...veil(0.3, 2))).toBeGreaterThan(Math.min(...veil(1, 2)))
+    expect(veil(0.6, 2)).toEqual(veil(1, 2))
+  })
+
   it('어둠이 내리는 수에 낮은 칸으로 떨어지면 큐브가 바닥에 닿을 때 도착 칸이 다 켜진다', () => {
     const STEP: Stage = { ...WIDE, heights: [ROW, [1, 1, 0, 0, 0, 0, 0], ROW] }
     const prev = at(3, STEP)
