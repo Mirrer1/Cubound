@@ -395,6 +395,60 @@ describe('nightScene', () => {
       mean(night.veilOf({ x: 1, y: 0 }, 0).top),
     )
   })
+
+  it('상자 위 큐브는 상자 칸과 둘레 칸을 바닥에 선 큐브만큼 밝힌다', () => {
+    const stage = {
+      ...NIGHT,
+      heights: [
+        [1, 1, 1],
+        [0, 0, 0],
+      ],
+      goal: { x: 2, y: 1 },
+    }
+    const veils = (boxed: boolean) => {
+      const boxes = boxed ? [{ x: 0, y: 0 }] : []
+      const night = nightScene({
+        prev: { ...at(5, stage), boxes },
+        game: { ...at(6, stage), boxes },
+        events: [],
+        t: 1,
+        cube: { x: 0, y: 0 },
+      })!
+      return [
+        night.veilOf({ x: 0, y: 0 }, 1),
+        night.veilOf({ x: 1, y: 0 }, 1),
+        night.veilOf({ x: 0, y: 1 }, 0),
+      ]
+    }
+
+    expect(veils(true)).toEqual(veils(false))
+  })
+
+  it('상자를 얹은 화로 불빛은 상자 없는 화로만큼 둘레 칸을 밝힌다', () => {
+    const stage = {
+      ...NIGHT,
+      heights: [
+        [1, 1, 1, 1, 1],
+        [0, 0, 0, 0, 0],
+      ],
+      start: { x: 4, y: 0 },
+      goal: { x: 4, y: 1 },
+      fire: ['@....', '.....'],
+    }
+    const veils = (boxed: boolean) => {
+      const boxes = boxed ? [{ x: 0, y: 0 }] : []
+      const night = nightScene({
+        prev: { ...at(5, stage), boxes },
+        game: { ...at(6, stage), boxes },
+        events: [],
+        t: 1,
+        cube: { x: 4, y: 0 },
+      })!
+      return [night.veilOf({ x: 1, y: 0 }, 1), night.veilOf({ x: 0, y: 1 }, 0)]
+    }
+
+    expect(veils(true)).toEqual(veils(false))
+  })
 })
 
 describe('stillBoxCover', () => {

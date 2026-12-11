@@ -143,6 +143,11 @@ const braziers = (game: GameState): Point[] =>
     [...row].flatMap((c, x) => (c === '@' ? [{ x, y }] : [])),
   )
 
+const lightHeight = (state: GameState, p: Point) => ({
+  h: standHeight(state, p),
+  boxed: state.boxes.some((q) => same(q, p)),
+})
+
 // 큐브, 타는 숯, 화로의 빛, 이번 수에 켜지거나 꺼지는 숯은 세기를 이어 바꿈
 const nightLights = (
   prev: GameState | null,
@@ -159,7 +164,7 @@ const nightLights = (
   const has = (list: Point[], p: Point) => list.some((q) => same(q, p))
   const spot = (p: Point, weight: number) => ({
     ...p,
-    h: standHeight(game, p),
+    ...lightHeight(game, p),
     wide: false,
     weight,
   })
@@ -170,7 +175,7 @@ const nightLights = (
   // 떠나는 칸 빛은 폭발에 깎이기 전 높이 기준
   const cubeLight = (p: Point, flame: number, weight: number) => ({
     ...p,
-    h: standHeight(same(p, to) ? game : (prev ?? game), p),
+    ...lightHeight(same(p, to) ? game : (prev ?? game), p),
     wide: flame > 0,
     weight,
     cube: true,
@@ -208,7 +213,7 @@ const nightLights = (
     // 꺼지는 불빛은 재가 되기 전 높이 기준
     ...before
       .filter((p) => !has(game.burning, p))
-      .map((p) => ({ ...spot(p, 1 - kindled), h: standHeight(prev ?? game, p) })),
+      .map((p) => ({ ...spot(p, 1 - kindled), ...lightHeight(prev ?? game, p) })),
     ...braziers(game).map((p) => spot(p, 1)),
   ]
 }
@@ -662,10 +667,13 @@ const fromAbove = (upper: number[], sides: number[]) => {
 }
 
 const litVeil = (lights: NightLight[], q: Point, h: number) => {
-  // 빛보다 낮은 칸은 층마다 LOW_LIGHT씩 덜 밝게
+  // 빛보다 낮은 칸은 층마다 LOW_LIGHT씩 덜 밝게, 상자 위 빛의 층 셈은 상자 밑 땅 기준
   const above = lights
     .filter((l) => l.h >= h)
-    .map((l) => (l.h > h ? { ...l, weight: l.weight * LOW_LIGHT ** (l.h - h) } : l))
+    .map((l) => {
+      const ground = l.boxed ? l.h - 1 : l.h
+      return ground > h ? { ...l, weight: l.weight * LOW_LIGHT ** (ground - h) } : l
+    })
   const high = above.length < lights.length
   const wall = (share: number) => (v: number) => 1 - (1 - v) * share
   // 빛보다 높은 벽의 옆면은 바닥보다 덜 밝게, 바닥만큼 밝으면 빛 기둥처럼 보임
@@ -729,7 +737,7 @@ const veilKey = (lights: NightLight[], q: Point, h: number) => {
   for (const l of lights) {
     const [dx, dy] = [l.x - q.x, l.y - q.y]
     if (Math.max(Math.abs(dx), Math.abs(dy)) >= lightReach(l.wide)) continue
-    key += `|${dx},${dy},${flag(l.wide)},${l.weight},${flag(l.cube)},${l.h - h}`
+    key += `|${dx},${dy},${flag(l.wide)},${l.weight},${flag(l.cube)},${l.h - h},${flag(l.boxed)}`
   }
   return key
 }

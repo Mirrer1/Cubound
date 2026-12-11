@@ -7,6 +7,7 @@ export interface NightLight {
   wide: boolean // 화로 불 붙은 큐브의 한 칸 더 넓은 빛
   weight: number // 켜지고 꺼지는 빛의 세기 0~1
   cube?: boolean // 큐브 빛, 움직이는 동안 출발 칸과 도착 칸에 나뉜 한 빛
+  boxed?: boolean // 상자 위 빛, 낮은 칸 층 셈 기준은 상자 밑 땅
 }
 
 export const NIGHT_PRE = 0.22
