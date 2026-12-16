@@ -215,6 +215,7 @@ export {
   veilPoint,
   veilMiddle,
   nightTone,
+  doorOpacity,
   veilShapes,
   shadeShapes,
   shadePaths,

@@ -4,6 +4,7 @@ import {
   cellVeil,
   coverOutline,
   coverPath,
+  doorOpacity,
   lightReach,
   lightVeil,
   shadePaths,
@@ -150,6 +151,17 @@ describe('veilMiddle', () => {
   it('빛 지도 가운데 값을 고른다', () => {
     expect(veilMiddle([0.5])).toBe(0.5)
     expect(veilMiddle(cellVeil([CUBE], 3, 2))).toBeCloseTo(0.75, 1)
+  })
+})
+
+describe('doorOpacity', () => {
+  it('밝을 때와 빛이 닿는 문은 그대로 보인다', () => {
+    expect([null, 0.2, 0.75, 0.9].map(doorOpacity)).toEqual([1, 1, 1, 1])
+  })
+
+  it('빛이 안 닿는 문은 어둠이 거의 다 찬 뒤에만 비친다', () => {
+    expect(doorOpacity(1)).toBe('calc(1 - max(0, var(--veil) * 10 - 9) * 1)')
+    expect(doorOpacity(0.95)).toBe('calc(1 - max(0, var(--veil) * 10 - 9) * 0.5)')
   })
 })
 

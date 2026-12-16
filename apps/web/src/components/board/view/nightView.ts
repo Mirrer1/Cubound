@@ -197,6 +197,12 @@ export const nightTone = (color: string, dim: number | null) =>
     ? color
     : `color-mix(in srgb, var(--color-night) calc(var(--veil) * ${dim * 100}%), ${color})`
 
+// 어둠에 빛이 안 닿는 문의 투명도, 안 보이는 문에 뒤쪽 해골이 잘렸다 나타나는 탓
+export const doorOpacity = (dim: number | null) => {
+  const unlit = Math.max(0, (dim ?? 0) * 10 - 9)
+  return unlit > 0 ? `calc(1 - max(0, var(--veil) * 10 - 9) * ${unlit})` : 1
+}
+
 // 판 테두리 받침 띠, 빛과 상관없이 까맣게
 // 앞이 트인 변은 윗면으로 살짝 올려 테두리 틈을 덮음
 const lipShape = (

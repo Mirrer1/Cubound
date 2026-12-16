@@ -1,5 +1,5 @@
 import BoardBlock from './BoardBlock'
-import { PLATE, nightTone, shade, veilMiddle } from './view'
+import { PLATE, doorOpacity, nightTone, shade, veilMiddle } from './view'
 import { TILE } from '@/game/iso'
 
 const SWITCH_SCALE = 0.66
@@ -30,7 +30,7 @@ const BoardSwitch = ({ x, y, entity, switchDepth, doorDepth, grid = null }: Boar
         />
       )}
       {entity === 'door' && (
-        <>
+        <g style={{ opacity: doorOpacity(dim) }}>
           <BoardBlock
             x={x}
             y={y - doorDepth}
@@ -49,7 +49,7 @@ const BoardSwitch = ({ x, y, entity, switchDepth, doorDepth, grid = null }: Boar
             left={nightTone('var(--color-machine-left)', dim)}
             right={nightTone('var(--color-machine-right)', dim)}
           />
-        </>
+        </g>
       )}
     </>
   )
