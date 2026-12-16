@@ -1,5 +1,5 @@
 import type { Direction, GameEvent, GameState, Keg, MoveResult, Point } from '../types'
-import { hasBar, hasBox, hasKeg, hasStone, same, step } from './cellRule'
+import { hasBar, hasBox, hasKeg, hasSkull, hasStone, same, step } from './cellRule'
 import { crumble } from './crackRule'
 import { fireAt, isFireBlocked, isFresh } from './fireRule'
 import { isIce } from './iceRule'
@@ -28,6 +28,7 @@ const kegLanding = (state: GameState, p: Point, level: number): number | null =>
     hasStone(state, p) ||
     hasKeg(state, p) ||
     hasBar(state, p) ||
+    hasSkull(state, p) ||
     state.ladders.some((l) => same(l, p)) ||
     state.leaningLadders.some((l) => same(l, p)) ||
     same(p, state.stage.goal) ||
@@ -159,7 +160,8 @@ export const blastKegs = (before: GameState, state: GameState, events: GameEvent
     !hasBox(base, to) &&
     !hasStone(base, to) &&
     !hasKeg(base, to) &&
-    !hasBar(base, to)
+    !hasBar(base, to) &&
+    !hasSkull(base, to)
 
   const heights = base.heights.map((row) => [...row])
   const caught: Point[] = []

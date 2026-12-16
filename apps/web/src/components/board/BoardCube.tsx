@@ -4,7 +4,7 @@ import BoardBrazier from './BoardBrazier'
 import BoardLadder from './BoardLadder'
 import BoardSeed from './BoardSeed'
 import type { sceneFrame } from './frame'
-import { shade } from './view'
+import { grabTint, shade } from './view'
 import { TILE } from '@/game/iso'
 
 interface BoardCubeProps {
@@ -42,7 +42,11 @@ const BoardCube = ({ scene, drawCube, lean, leanRef }: BoardCubeProps) => (
             />
           )}
           {scene.cubeFaces.map((f) => (
-            <polygon key={f.face} points={f.points} style={{ fill: shade('player', f.face) }} />
+            <polygon
+              key={f.face}
+              points={f.points}
+              style={{ fill: grabTint(shade('player', f.face), scene.cubeTint) }}
+            />
           ))}
           {(scene.cubeHeat.length > 0 || scene.brazier.glow.last > 0) && (
             <BoardBrazier

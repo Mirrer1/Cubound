@@ -1,6 +1,16 @@
 import type { Direction, GameEvent, GameState, MoveResult, Point } from '../types'
 import { burnsBox } from './brazierRule'
-import { hasBar, hasBox, hasKeg, hasStone, isFrozen, isOpenWater, same, step } from './cellRule'
+import {
+  hasBar,
+  hasBox,
+  hasKeg,
+  hasSkull,
+  hasStone,
+  isFrozen,
+  isOpenWater,
+  same,
+  step,
+} from './cellRule'
 import { isFireBlocked } from './fireRule'
 import { isIce } from './iceRule'
 import { isMushroom, wither } from './mushroomRule'
@@ -22,6 +32,7 @@ export const boxLanding = (state: GameState, p: Point, level: number): number | 
     hasStone(state, p) ||
     hasKeg(state, p) ||
     hasBar(state, p) ||
+    hasSkull(state, p) ||
     state.ladders.some((l) => same(l, p)) ||
     state.leaningLadders.some((l) => same(l, p)) ||
     state.seeds.some((s) => same(s, p)) ||

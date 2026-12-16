@@ -227,6 +227,15 @@ describe('fadedCells', () => {
     })
   })
 
+  it('큐브에서 먼 해골도 상자처럼 가리는 앞 칸을 모은다', () => {
+    const state = { ...createState(STAGE), skulls: [{ x: 2, y: 2 }] }
+
+    expect(fadedCells(raise([[3, 3, 3]]), { x: 0, y: 0 }, 0, state, [])).toContainEqual({
+      x: 3,
+      y: 3,
+    })
+  })
+
   it('큐브에서 먼 막대도 칸마다 상자처럼 가리는 앞 칸을 모은다', () => {
     const state = {
       ...createState(STAGE),

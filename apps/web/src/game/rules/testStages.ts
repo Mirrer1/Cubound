@@ -189,3 +189,22 @@ export const DEVOUR_STAGE: Stage = {
   entities: [{ type: 'box', x: 1, y: 1 }],
   rules: { devour: true },
 }
+
+// 해골 (1,1)을 한 칸 밀어 두고 앞서 가야 뒤따라온 해골이 밝아질 때 스위치 (4,1)에 서서 문 (6,1)이 열리는 판
+export const LURE_STAGE: Stage = {
+  version: 1,
+  id: '22-98',
+  name: '해골 테스트',
+  heights: [
+    [0, 0, 0, 0, 0, 3, 0],
+    [0, 0, 0, 3, 0, 3, 0],
+    [3, 3, 3, 3, 0, 0, 0],
+  ],
+  start: { x: 0, y: 1 },
+  goal: { x: 6, y: 0 },
+  entities: [
+    { type: 'skull', x: 1, y: 1 },
+    { type: 'switch', x: 4, y: 1, target: 'a' },
+    { type: 'door', x: 6, y: 1, id: 'a' },
+  ],
+}

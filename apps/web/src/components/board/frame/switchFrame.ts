@@ -170,6 +170,7 @@ export const switchLookOf = (
       has(state.boxes, cell.p) ||
       has(state.stones, cell.p) ||
       has(state.kegs, cell.p) ||
+      has(state.skulls, cell.p) ||
       barCellsOf(state).has(`${cell.p.x},${cell.p.y}`)
     const doorDepth = (state: GameState) =>
       entity?.type === 'door' && isDoorOpen(state, entity.id) ? 0 : TILE.layer

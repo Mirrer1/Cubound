@@ -56,11 +56,11 @@ export const bridgeLooks = (stage: Stage) =>
     ),
   )
 
-// 어둠에 새로 앉지 않는 까마귀, 어둠 1수 전부터 새로 반짝이지 않는 짝 칸
+// 어둠에 새로 앉지 않는 까마귀와 해골 턱, 어둠 1수 전부터 새로 반짝이지 않는 짝 칸
 // 짝 칸 반짝임이 어두워지는 도중에 나오면 판 둘레 빛 테두리가 잠깐 보였다 꺼짐
 export const quietAmbient = (game: GameState, kind: AmbientKind) =>
   isNightStage(game.stage) &&
-  ((kind === 'crow' && nightBeat(game) >= DARK_FROM) ||
+  (((kind === 'crow' || kind === 'jaw') && nightBeat(game) >= DARK_FROM) ||
     (kind === 'warp' && nightBeat(game) >= DARK_FROM - 1))
 
 const BOX_BLOCK = { x: 0, y: 0, width: TILE.width * CUBE, height: TILE.layer }

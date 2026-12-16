@@ -10,6 +10,7 @@ import BoardIceStone from './BoardIceStone'
 import BoardKeg from './BoardKeg'
 import BoardNight from './BoardNight'
 import BoardShadow from './BoardShadow'
+import BoardSkull from './BoardSkull'
 import BoardSluice from './BoardSluice'
 import BoardTram from './BoardTram'
 import BoardWater from './BoardWater'
@@ -264,6 +265,31 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
               night={dark && kegCover && same(keg.to, kegCover.to) ? kegCover.opacity : null}
             />
           </g>
+        </g>
+      ))}
+      {over.skulls.map((skull) => (
+        <g
+          key={`${skull.to.x}-${skull.to.y}`}
+          clipPath={skull.clip ? `url(#crack-skull-clip-${skull.to.x}-${skull.to.y})` : undefined}
+        >
+          {skull.clip && (
+            <clipPath id={`crack-skull-clip-${skull.to.x}-${skull.to.y}`}>
+              <polygon points={skull.clip} />
+            </clipPath>
+          )}
+          <BoardSkull
+            x={skull.x}
+            y={skull.y}
+            pose={skull.look}
+            glow={skull.look.glow}
+            hop={skull.look.hop}
+            ground={skull.ground}
+            night={
+              dark
+                ? (frame.skullCovers.find((cover) => same(cover.to, skull.to))?.opacity ?? null)
+                : null
+            }
+          />
         </g>
       ))}
       {over.whirlBoxes.map((boat) => (

@@ -10,6 +10,7 @@ import { checkKegs } from './kegCheck'
 import { checkMushroom } from './mushroomCheck'
 import { checkRules } from './rulesCheck'
 import { checkShadow } from './shadowCheck'
+import { checkSkulls } from './skullCheck'
 import { checkSluices } from './sluiceCheck'
 import { checkBest, checkStartGoal, isObject, stageContext } from './stageCheck'
 import { checkSwamp } from './swampCheck'
@@ -54,6 +55,7 @@ export const validateStage = (data: unknown): ValidateResult => {
   checkKegs(ctx)
   checkBars(ctx)
   checkShadow(ctx)
+  checkSkulls(ctx)
   checkBest(ctx)
   checkRules(ctx)
   checkGuides(ctx)

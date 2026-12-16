@@ -32,6 +32,7 @@ import { boxPath, cellsOf, has, hopCells, playerPath, same, totalSeconds } from 
 import { elapsedAt, shakeProgress, stepProgress } from './progressFrame'
 import { landedGlow, restartDrop } from './restartFrame'
 import { plantTiltOf, plantedSeedAt, plantingSeed, seedFrames } from './seedFrame'
+import { cubeTint, movingSkulls, skullScene } from './skullFrame'
 import { fadeLanes, sluiceScene, tapFronts } from './sluiceFrame'
 import { boxSink, swampFrame } from './swampFrame'
 import { ridePhase } from './switchFrame'
@@ -293,6 +294,37 @@ export const sceneFrame = ({
       cell: pushedKeg.sunk && same(kegFront, pushedKeg.event.from) ? pushedKeg.event.to : kegFront,
     }
 
+  const skull = skullScene({
+    before,
+    game,
+    events,
+    moving,
+    dropping,
+    t,
+    elapsed: fire.elapsed,
+    arrive: moving && game.skulls.length > 0 ? totalSeconds(playerSegments(events)) : 0,
+  })
+  const skullFrames = movingSkulls(skull).map((frame) => {
+    const front = frontOf(frame.from, frame.to)
+    const screen = toScreen({ x: frame.x, y: frame.y }, frame.level)
+    return {
+      x: screen.x,
+      y: screen.y + standSink(crackView, frame.x, frame.y),
+      clip: crackClip(crackView, before.heights, frame.x, frame.y),
+      to: frame.to,
+      from: frame.from,
+      grid: { x: frame.x, y: frame.y }, // 어둠 세기를 고르는 지금 자리(칸 좌표)
+      level: frame.level,
+      fromLevel: frame.fromLevel,
+      toLevel: frame.toLevel,
+      ground: frame.ground,
+      pushed: frame.pushed,
+      look: frame.look,
+      // 앞쪽 높은 칸에서 뒤 칸으로 떨어지는 동안은 뒤 칸 순서, 떠난 칸 턱에 가리는 해골
+      cell: frame.sunk && same(front, frame.from) ? frame.to : front,
+    }
+  })
+
   // 돌이 밀리고 끌리고 녹는 동안 얼고 녹는 칸, 그 위에 선 큐브가 얼음 판 높이로 내려앉는 거리
   const iceT = moving ? icePhase(events, t, swampSeconds) : 1
   const covers = moving
@@ -484,6 +516,9 @@ export const sceneFrame = ({
     brazier,
     keg,
     kegFrame,
+    skull,
+    skullFrames,
+    cubeTint: game.skulls.length > 0 ? cubeTint(skull) : 0,
     bar,
     seedFrame,
     // 어둠에서는 큐브 아랫부분만 가리는 앞 칸은 반투명하게 하지 않음, 빛이 안 닿아 까만 벽이 반투명해지면 짙은 유리 상자가 떠 보였음(21-3 36수)

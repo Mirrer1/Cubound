@@ -1,5 +1,5 @@
 import type { GameState, Point, Stage } from '../types'
-import { hasBar, hasBox, hasKeg, hasStone, same } from './cellRule'
+import { hasBar, hasBox, hasKeg, hasSkull, hasStone, same } from './cellRule'
 
 export const doors = (stage: Stage) => stage.entities.filter((e) => e.type === 'door')
 
@@ -10,7 +10,8 @@ const isPressed = (state: GameState, p: Point) =>
   hasBox(state, p) ||
   hasStone(state, p) ||
   hasKeg(state, p) ||
-  hasBar(state, p)
+  hasBar(state, p) ||
+  hasSkull(state, p)
 
 export const isSwitchOn = (state: GameState, target: string) =>
   state.stage.entities.some(

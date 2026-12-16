@@ -21,6 +21,7 @@ export type Entity = (
   | { type: 'sluice' }
   | { type: 'keg'; fuse?: true } // fuse는 불이 닿고 4수 뒤에 터지는 심지 화약통
   | { type: 'bar'; axis: 'x' | 'y' } // x, y는 두 칸 쇠막대의 왼쪽이나 위쪽 끝
+  | { type: 'skull' }
 ) &
   Point
 
@@ -145,6 +146,10 @@ export interface PlantedSeed extends Point {
   rises: number // 이미 솟은 층 수
 }
 
+export interface Gaze extends Point {
+  direction: Direction
+}
+
 export interface GameState {
   stage: Stage
   heights: number[][] // 상자와 덩굴로 메운 칸, 무너진 칸, 씨앗으로 솟은 칸이 반영된 높이
@@ -165,6 +170,8 @@ export interface GameState {
   scorched: Point[] // 터진 화약통 자리, 그림에만 쓰는 값
   bars: Bar[]
   held: HeldLift[] // 막대가 걸쳐 제자리에 멈춘 엘리베이터 발판
+  skulls: Point[]
+  gazes: Gaze[] // 어둠에 고개를 돌린 해골, 그림에만 쓰는 값
   trams: TramSpot[]
   swamps: Point[] // 남아 있는 늪 칸, 상자가 가라앉은 칸은 제외
   mushrooms: Point[] // 남아 있는 버섯 칸, 시드는 판에서 밟힌 칸은 제외
@@ -255,6 +262,11 @@ export type GameEvent =
       at: Point // 늘어난 칸
       shoved: { subject: 'player' | 'box'; from: Point; to: Point } | null
     }
+  | { type: 'skullPushed'; from: Point; to: Point; result: 'slid' | 'fell'; drop?: number } // drop은 떨어진 층 수
+  | { type: 'skullWalked'; from: Point; to: Point; rise: number; opened?: true } // rise는 오른 층 수, 내려가면 음수, opened는 이번 수에 열린 문으로 든 걸음
+  | { type: 'wriggled'; direction: Direction } // 해골에게 붙잡혀 제자리에 선 수, direction은 누른 쪽
+  | { type: 'grabbed'; at: Point[]; nightfall?: true } // 이번 수에 큐브를 붙잡은 해골 자리, nightfall은 어둠이 내린 수
+  | { type: 'released'; at: Point[] } // 이번 수에 큐브를 놓은 해골 자리
   | { type: 'tram'; id: string; from: Point; to: Point }
   | { type: 'grew'; id: string; at: Point } // 덩굴이 한 칸 뻗어 메운 칸
   | { type: 'stiffened'; id: string } // 큐브가 밟아 그 길이로 굳은 덩굴
@@ -264,7 +276,7 @@ export type GameEvent =
   | { type: 'blown'; from: Point; to: Point; direction: Direction } // 바람에 밀려 to 쪽으로 간 이동, 그 이동의 이벤트는 바로 뒤
   | { type: 'braced'; direction: Direction; sheltered?: true } // 바람을 버틴 수, sheltered는 바람 오는 쪽이 막혀 숨은 경우
   | { type: 'sluice'; up: boolean; pool?: 0 | 1; cells: Point[]; tide?: true } // 수위가 바뀐 웅덩이, pool은 갑문 판의 가 0과 나 1, cells는 새로 잠기거나 드러난 칸, tide는 밀물 판
-  | { type: 'blocked'; direction: Direction; flooded?: true; pit?: true } // flooded는 큐브가 선 칸에 물이 차오르는 수, pit는 화약통을 구덩이 쪽으로 민 수
+  | { type: 'blocked'; direction: Direction; flooded?: true; pit?: true; skull?: true } // flooded는 큐브가 선 칸에 물이 차오르는 수, pit는 화약통을 구덩이 쪽으로 민 수, skull은 해골을 못 미는 쪽으로 민 수
   | { type: 'limit'; limit: Limit } // 보스 제약에 막힌 이동
   | { type: 'cleared' }
 

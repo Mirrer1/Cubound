@@ -1,6 +1,6 @@
 import type { Bar, Direction, GameEvent, GameState, HeldLift, MoveResult, Point } from '../types'
 import { shoveBox } from './boxRule'
-import { barAt, barCells, hasBar, hasBox, hasKeg, hasStone, same, step } from './cellRule'
+import { barAt, barCells, hasBar, hasBox, hasKeg, hasSkull, hasStone, same, step } from './cellRule'
 import { crumble } from './crackRule'
 import { fireAt, isFireBlocked } from './fireRule'
 import { floorAt, groundHeight, isBridge, standHeight } from './stateRule'
@@ -27,6 +27,7 @@ const occupied = (state: GameState, p: Point) =>
   hasStone(state, p) ||
   hasKeg(state, p) ||
   hasBar(state, p) ||
+  hasSkull(state, p) ||
   state.ladders.some((l) => same(l, p)) ||
   state.leaningLadders.some((l) => same(l, p)) ||
   state.seeds.some((s) => same(s, p)) ||
@@ -147,6 +148,7 @@ const shovePlayer = (state: GameState, direction: Direction): MoveResult | null 
     hasBox(state, to) ||
     hasStone(state, to) ||
     hasKeg(state, to) ||
+    hasSkull(state, to) ||
     (bar >= 0 && !isBridge(state, state.bars[bar]))
   )
     return null

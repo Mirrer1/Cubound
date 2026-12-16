@@ -1,0 +1,347 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  NO_SKULL,
+  SKULL,
+  cubeTint,
+  isSkullMove,
+  movingSkulls,
+  skullEnd,
+  skullLookOf,
+  skullScene,
+  skullTouch,
+  wriggleAt,
+} from './skullFrame'
+import { SKULL_STAGE } from './testStages'
+import { createState, move } from '@/game/rules'
+import type { Direction, GameEvent, GameState } from '@/game/types'
+
+const ARRIVE = 0.24
+
+const at = (state: Partial<GameState> = {}): GameState => ({
+  ...createState(SKULL_STAGE),
+  ...state,
+})
+
+const play = (prev: GameState, direction: Direction) => {
+  const { state: game, events } = move(prev, direction)
+  return { prev, game, events }
+}
+
+const sceneAt = (
+  { prev, game, events }: { prev: GameState; game: GameState; events: GameEvent[] },
+  elapsed: number,
+  moving = true,
+) =>
+  skullScene({
+    before: prev,
+    game,
+    events,
+    moving,
+    dropping: false,
+    t: moving ? 0.5 : 1,
+    elapsed,
+    arrive: ARRIVE,
+  })
+
+const walk = () => play(at({ moves: 4 }), 'right')
+const grab = () => play(at({ moves: 4, skulls: [{ x: 3, y: 1 }] }), 'right')
+const ledge = [
+  [0, 0, 0, 0, 0, 0],
+  [1, 1, 0, 0, 0, 0],
+]
+
+describe('skullEnd', () => {
+  it('걸음과 밀림과 붙잡기와 버둥이 끝나는 때', () => {
+    expect(skullEnd(walk().events, ARRIVE)).toBeCloseTo(SKULL.walk, 5)
+    expect(skullEnd(grab().events, ARRIVE)).toBeCloseTo(ARRIVE + SKULL.grab, 5)
+    expect(skullEnd(play(at({ skulls: [{ x: 1, y: 1 }] }), 'right').events, ARRIVE)).toBe(
+      SKULL.slide + SKULL.mend,
+    )
+    const fell = play(at({ heights: ledge, skulls: [{ x: 1, y: 1 }] }), 'right').events
+    expect(skullEnd(fell, ARRIVE)).toBeCloseTo(SKULL.drop + SKULL.mend, 5)
+    expect(skullEnd([{ type: 'wriggled', direction: 'left' }], 0)).toBe(SKULL.wriggle)
+    expect(skullEnd([{ type: 'moved', from: { x: 0, y: 0 }, to: { x: 1, y: 0 } }], ARRIVE)).toBe(0)
+  })
+
+  it('이번 수에 열린 문으로 드는 걸음은 큐브가 닿고 문이 반쯤 열린 뒤 걷는다', () => {
+    const events: GameEvent[] = [
+      { type: 'skullWalked', from: { x: 4, y: 0 }, to: { x: 3, y: 0 }, rise: 0, opened: true },
+    ]
+
+    expect(skullEnd(events, ARRIVE)).toBeCloseTo(ARRIVE + SKULL.doorWait + SKULL.walk, 5)
+    expect(skullTouch(events, { x: 4, y: 0 }, ARRIVE).leave).toBeCloseTo(ARRIVE + SKULL.doorWait)
+  })
+
+  it('여러 층 내려가는 걸음은 층마다 길어진다', () => {
+    const events: GameEvent[] = [
+      { type: 'skullWalked', from: { x: 1, y: 0 }, to: { x: 2, y: 0 }, rise: -3 },
+    ]
+
+    expect(skullEnd(events, 0)).toBeCloseTo(SKULL.drop + 2 * SKULL.perLayer, 5)
+  })
+})
+
+describe('isSkullMove', () => {
+  it('해골을 못 미는 쪽으로 민 수도 해골 연출이 있는 수다', () => {
+    expect(isSkullMove([{ type: 'blocked', direction: 'right', skull: true }])).toBe(true)
+    expect(isSkullMove([{ type: 'blocked', direction: 'right' }])).toBe(false)
+  })
+})
+
+describe('skullTouch', () => {
+  it('밀린 해골은 큐브가 닿을 때 떠나고 다음 칸에 멈출 때 닿는다', () => {
+    const { events } = play(at({ skulls: [{ x: 1, y: 1 }] }), 'right')
+
+    expect(skullTouch(events, { x: 1, y: 1 }, ARRIVE).leave).toBe(SKULL.touch)
+    expect(skullTouch(events, { x: 2, y: 1 }, ARRIVE).arrive).toBe(SKULL.slide)
+  })
+})
+
+describe('movingSkulls', () => {
+  it('평지를 걷는 해골은 뜨지 않고 가는 쪽으로 기운 채 가고 도착 칸은 다 올 때까지 비운다', () => {
+    const scene = sceneAt(walk(), SKULL.walk / 2)
+    const [frame] = movingSkulls(scene)
+
+    expect(frame.x).toBeCloseTo(3.5, 5)
+    expect(frame.pushed).toBe(false)
+    expect(frame.look).toMatchObject({ face: 'left', hop: 0, lean: SKULL.glide })
+    expect(skullLookOf(scene, { x: 3, y: 1 }).on).toBe(false)
+    expect(skullLookOf(sceneAt(walk(), SKULL.walk), { x: 3, y: 1 }).on).toBe(true)
+  })
+
+  it('밀린 해골은 큐브가 닿으면 갈라지고 갈라진 채 가서 멈춘 뒤 다시 맞춰진다', () => {
+    const pushed = play(at({ skulls: [{ x: 1, y: 1 }] }), 'right')
+    const frame = (s: number) => movingSkulls(sceneAt(pushed, s))[0]
+
+    expect(frame(SKULL.touch)).toMatchObject({ x: 1, pushed: true, look: { split: 0 } })
+    expect(frame(0.25).x).toBeGreaterThan(1.5)
+    expect(frame(0.25).look).toMatchObject({ split: 0.05 })
+    expect(frame(SKULL.slide)).toMatchObject({ x: 2, look: { split: 0.05 } })
+    expect(frame(SKULL.slide + SKULL.mend / 2).look.split).toBeCloseTo(0.025, 5)
+  })
+
+  it('턱에서 밀린 해골은 떨어지는 동안 떠난 칸 아래로 내려간다', () => {
+    const fell = play(at({ heights: ledge, skulls: [{ x: 1, y: 1 }] }), 'right')
+    const [frame] = movingSkulls(sceneAt(fell, 0.25))
+
+    expect(frame.level).toBeCloseTo(0.75, 5)
+    expect(frame.sunk).toBe(true)
+    expect(frame.ground).toBe(0)
+  })
+
+  it('멈춘 뒤에는 움직이는 해골이 없다', () => {
+    expect(movingSkulls(sceneAt(walk(), 0, false))).toEqual([])
+  })
+})
+
+describe('skullLookOf', () => {
+  it('붙잡는 해골은 큐브 쪽을 보고 다가앉아 턱을 문다', () => {
+    const move = play(at({ moves: 4, player: { x: 3, y: 1 }, skulls: [{ x: 1, y: 1 }] }), 'left')
+    const mid = skullLookOf(sceneAt(move, ARRIVE + 0.08), { x: 1, y: 1 })
+    const rest = skullLookOf(sceneAt(move, 0, false), { x: 1, y: 1 })
+
+    expect(mid.face).toBe('right')
+    expect(mid.near).toBeCloseTo(SKULL.near / 2, 5)
+    expect(mid.jaw).toBeCloseTo(3.5, 5)
+    expect(skullLookOf(sceneAt(move, ARRIVE + 0.22), { x: 1, y: 1 }).hop).toBe(0)
+    expect(rest).toMatchObject({
+      face: 'right',
+      heading: -90,
+      near: SKULL.near,
+      lean: SKULL.lean,
+      jaw: 0,
+    })
+  })
+
+  it('등을 보이고 붙잡는 해골은 턱을 벌리지 않고 떨림 없이 한 번에 다가앉는다', () => {
+    const move = grab()
+    const looks = Array.from({ length: 20 }, (_, i) =>
+      skullLookOf(sceneAt(move, ARRIVE + i / 60), { x: 2, y: 1 }),
+    )
+
+    expect(looks[0].face).toBe('left')
+    expect(looks.every(({ jaw, hop }) => jaw === 0 && hop === 0)).toBe(true)
+    expect(looks.every(({ near }, i) => i === 0 || near >= looks[i - 1].near)).toBe(true)
+  })
+
+  it('멈춰 있던 해골은 큐브가 오는 동안 고개를 돌려 물기 전에 큐브 쪽을 본다', () => {
+    const move = play(at({ moves: 4, skulls: [{ x: 2, y: 1 }] }), 'right')
+    const turn = (s: number) => skullLookOf(sceneAt(move, s), { x: 2, y: 1 }).heading / 90
+
+    expect(move.events).toContainEqual({ type: 'grabbed', at: [{ x: 2, y: 1 }] })
+    expect(turn(0)).toBe(0)
+    expect(turn(ARRIVE - SKULL.turn / 2)).toBeCloseTo(0.5, 5)
+    expect(turn(ARRIVE)).toBe(1)
+  })
+
+  it('어둠이 내리는 수에는 다 어두워진 뒤 고개를 돌리고 이어서 문다', () => {
+    const move = play(at({ moves: 3, skulls: [{ x: 2, y: 1 }] }), 'right')
+    const look = (s: number) => skullLookOf(sceneAt(move, s), { x: 2, y: 1 })
+    const bite = ARRIVE + SKULL.turn
+
+    expect(look(ARRIVE)).toEqual({ ...NO_SKULL, on: true, face: 'left' })
+    expect(look(ARRIVE + SKULL.turn / 2)).toMatchObject({ near: 0, jaw: 0 })
+    expect(look(ARRIVE + SKULL.turn / 2).heading).toBeCloseTo(45, 5)
+    expect(look(bite).heading).toBe(90)
+    expect(look(bite + 0.08).near).toBeCloseTo(SKULL.near / 2, 5)
+    expect(cubeTint(sceneAt(move, bite))).toBe(0)
+    expect(skullEnd(move.events, ARRIVE)).toBeCloseTo(bite + SKULL.grab, 5)
+  })
+
+  it('걸어와 붙잡는 해골은 걷는 동안 고개를 돌리고 멈춘 칸에서 이어 돌린다', () => {
+    const move = grab()
+    const [first] = movingSkulls(sceneAt(move, 0))
+    const [last] = movingSkulls(sceneAt(move, SKULL.walk - 0.0001))
+    const landed = skullLookOf(sceneAt(move, SKULL.walk), { x: 2, y: 1 })
+
+    expect(first.look.heading).toBe(0)
+    expect(last.look).toMatchObject({ face: 'left' })
+    expect(last.look.heading).toBeGreaterThan(80)
+    expect(landed.heading).toBeCloseTo(last.look.heading, 1)
+  })
+
+  it('걸어와 붙잡는 해골은 걸음이 끝나며 서지 않고 이어서 다가앉는다', () => {
+    const move = grab()
+    const place = (s: number) => {
+      const scene = sceneAt(move, s)
+      const [frame] = movingSkulls(scene)
+      const look = frame?.look ?? skullLookOf(scene, { x: 2, y: 1 })
+      return (frame?.x ?? 2) - look.near
+    }
+    const steps = Array.from({ length: 25 }, (_, i) => place(0.02 + i / 60))
+    const moved = steps.slice(1).map((x, i) => steps[i] - x)
+
+    expect(Math.min(...moved)).toBeGreaterThanOrEqual(0)
+    // 빨라졌다 느려지기만 하고 도중에 다시 빨라지지 않음
+    const top = moved.indexOf(Math.max(...moved))
+    expect(moved.slice(top).every((v, i, all) => i === 0 || v <= all[i - 1] + 1e-9)).toBe(true)
+  })
+
+  it('걸은 해골은 가는 쪽을 본 채 바로 서고 다음 수에도 그대로 보다가 밝아지면 앞을 본다', () => {
+    const first = walk()
+    const stay = { ...first, prev: first.game, events: [] }
+    const dawn = play({ ...first.game, moves: 7 }, 'up')
+    const back = dawn.game.skulls[0]
+
+    expect(skullLookOf(sceneAt(first, 0, false), { x: 3, y: 1 })).toMatchObject({
+      heading: 90,
+      lean: 0,
+    })
+    expect(skullLookOf(sceneAt(stay, 0.1), { x: 3, y: 1 }).heading).toBe(90)
+    expect(skullLookOf(sceneAt(dawn, 0, false), back).heading).toBe(0)
+  })
+
+  it('밀려 와 붙잡는 해골은 다시 붙은 뒤부터 고개를 돌린다', () => {
+    const move = play(at({ moves: 3, skulls: [{ x: 1, y: 1 }] }), 'right')
+    const turn = (s: number) => movingSkulls(sceneAt(move, s))[0].look.heading / 90
+
+    expect(move.events).toContainEqual({ type: 'grabbed', at: [{ x: 2, y: 1 }], nightfall: true })
+    expect(turn(SKULL.slide)).toBeCloseTo(0, 5)
+    expect(turn(SKULL.slide + SKULL.mend - 0.01)).toBeGreaterThan(0.1)
+  })
+
+  it('밝아져 놓은 해골은 물러앉으며 다시 앞을 본다', () => {
+    const held = grab().game
+    const last = play({ ...held, moves: 7 }, 'left')
+    const look = skullLookOf(sceneAt(last, 0, false), { x: 2, y: 1 })
+
+    expect(last.events).toContainEqual({ type: 'released', at: [{ x: 2, y: 1 }] })
+    expect(look).toMatchObject({ heading: 0, near: 0, lean: 0 })
+  })
+
+  it('버둥대던 자세에서 그대로 이어 놓는다', () => {
+    const last = play({ ...grab().game, moves: 7 }, 'left')
+    const at = (s: number) => skullLookOf(sceneAt(last, s), { x: 2, y: 1 })
+    const [pulled, loosened] = [at(SKULL.letGo), at(SKULL.letGo + 0.0001)]
+
+    expect(pulled.lean).toBeGreaterThan(SKULL.lean)
+    expect(loosened.lean).toBeCloseTo(pulled.lean, 3)
+    expect(loosened.eye).toBeCloseTo(pulled.eye, 3)
+  })
+
+  it('붙잡은 채 다시 시작하면 자세를 이어서 푼다', () => {
+    const before = grab().game
+    const restart = (t: number) =>
+      skullScene({
+        before,
+        game: at({ skulls: [{ x: 2, y: 1 }] }),
+        events: [],
+        moving: true,
+        dropping: true,
+        t,
+        elapsed: 0,
+        arrive: 0,
+      })
+
+    expect(skullLookOf(restart(0), { x: 2, y: 1 })).toMatchObject({ heading: 90, near: SKULL.near })
+    expect(skullLookOf(restart(1), { x: 2, y: 1 })).toMatchObject({ heading: 0, near: 0 })
+  })
+
+  it('못 미는 쪽으로 밀린 해골은 제자리에서 갈라졌다 붙는다', () => {
+    const pit = [
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, -1, 0, 0, 0],
+    ]
+    const stuck = play(at({ heights: pit, skulls: [{ x: 1, y: 1 }] }), 'right')
+    const look = skullLookOf(sceneAt(stuck, SKULL.crumble), { x: 1, y: 1 })
+
+    expect(look.split).toBeCloseTo(0.05, 5)
+    expect(skullLookOf(sceneAt(stuck, 0, false), { x: 1, y: 1 })).toMatchObject({
+      split: 0,
+    })
+  })
+
+  it('다시 시작하면 옮겨진 해골은 처음 자리 위에서 내려앉고 옮겨 간 자리는 옅어진다', () => {
+    const before = at({ skulls: [{ x: 3, y: 1 }] })
+    const scene = skullScene({
+      before,
+      game: at(),
+      events: [],
+      moving: true,
+      dropping: true,
+      t: 0.2,
+      elapsed: 0,
+      arrive: 0,
+    })
+
+    expect(skullLookOf(scene, { x: 4, y: 1 }).lift).toBeGreaterThan(0)
+    expect(skullLookOf(scene, { x: 3, y: 1 }).opacity).toBeLessThan(1)
+    expect(skullLookOf(scene, { x: 2, y: 1 })).toEqual(NO_SKULL)
+  })
+})
+
+describe('cubeTint', () => {
+  it('붙잡히면 보라로 물들고 버둥댈 때 짙어졌다가 풀리면 빠진다', () => {
+    const caught = grab()
+    const held = caught.game
+    const wriggle = play(held, 'left')
+    const release = play({ ...held, moves: 7 }, 'left')
+
+    expect(cubeTint(sceneAt(caught, ARRIVE))).toBe(0)
+    expect(cubeTint(sceneAt(caught, ARRIVE + SKULL.grab))).toBeCloseTo(SKULL.tint, 5)
+    expect(cubeTint(sceneAt(wriggle, SKULL.tug))).toBeCloseTo(0.6, 5)
+    expect(cubeTint(sceneAt(wriggle, SKULL.tug / 2))).toBeCloseTo(0.45, 5)
+    expect(cubeTint(sceneAt(wriggle, 0.2))).toBeGreaterThan(0.45)
+    expect(cubeTint(sceneAt(release, SKULL.letGo))).toBeCloseTo(0.6, 5)
+    expect(cubeTint(sceneAt(release, 0, false))).toBe(0)
+    expect(cubeTint(sceneAt(wriggle, 0, false))).toBeCloseTo(SKULL.tint, 5)
+  })
+})
+
+describe('wriggleAt', () => {
+  it('누른 쪽으로 밀렸다 돌아오고 해골 쪽이면 덜 간다', () => {
+    const held = grab().game
+
+    expect(wriggleAt(held, 'up', SKULL.tug)).toEqual({ x: 1, y: 1 - 0.07 })
+    expect(wriggleAt(held, 'right', SKULL.tug).x).toBeCloseTo(1.03, 5)
+    expect(wriggleAt(held, 'up', SKULL.wriggle)).toEqual({ x: 1, y: 1 })
+  })
+
+  it('돌아올 때 반대쪽으로 튀지 않는다', () => {
+    const held = grab().game
+    const xs = Array.from({ length: 31 }, (_, i) => wriggleAt(held, 'left', i / 100).x)
+
+    expect(Math.max(...xs)).toBe(1)
+  })
+})

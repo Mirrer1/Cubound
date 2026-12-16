@@ -409,3 +409,28 @@ export const blast = (stage: Partial<Stage> = {}, direction: Direction = 'left')
   const { state: game, events } = move(prev, direction)
   return { prev, game, events }
 }
+
+// 어둠이 있는 세 칸 판
+export const NIGHT_STAGE: Stage = {
+  version: 1,
+  id: '21-1',
+  heights: [[0, 0, 0]],
+  start: { x: 0, y: 0 },
+  goal: { x: 2, y: 0 },
+  entities: [],
+}
+
+export const nightAt = (moves: number, stage = NIGHT_STAGE) => ({ ...createState(stage), moves })
+
+// 해골 하나가 큐브와 한 줄로 선 어둠 판
+export const SKULL_STAGE: Stage = {
+  version: 1,
+  id: '22-1',
+  heights: [
+    [0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0],
+  ],
+  start: { x: 0, y: 1 },
+  goal: { x: 0, y: 0 },
+  entities: [{ type: 'skull', x: 4, y: 1 }],
+}

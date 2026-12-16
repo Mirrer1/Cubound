@@ -85,6 +85,17 @@ describe('quietAmbient', () => {
     expect(quietAmbient(night(4), 'mote')).toBe(false)
   })
 
+  it('어둠에는 해골이 턱을 새로 딱딱거리지 않는다', () => {
+    const night = (moves: number) => ({ ...createState(SHADOW), moves })
+
+    expect([3, 4, 7, 8].map((m) => quietAmbient(night(m), 'jaw'))).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ])
+  })
+
   it('짝 칸은 어둠 1수 전부터 새로 반짝이지 않는다', () => {
     const night = (moves: number) => ({ ...createState(SHADOW), moves })
 

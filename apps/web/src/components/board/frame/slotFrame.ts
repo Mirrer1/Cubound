@@ -1,22 +1,21 @@
 import { VEIL_STEPS, glowOf, veilMiddle } from '../view'
 import { type boardCells } from './cellFrame'
 import { type cellLook, sameBundle, sameCellLook } from './cellLookFrame'
-import { crackLeft } from './crackFrame'
 import {
   type MovingCover,
-  type NightBeat,
   type NightCell,
-  type NightHold,
   bridgeLight,
   cubeCover,
   movingBoxCover,
   movingKegCover,
+  movingSkullCover,
   nightCellOf,
-  nightScene,
   sinkingBoxCovers,
   stillBoxCover,
   tramCover,
-} from './nightFrame'
+} from './coverFrame'
+import { crackLeft } from './crackFrame'
+import { type NightBeat, type NightHold, nightScene } from './nightFrame'
 import { same } from './pathFrame'
 import { type sceneFrame } from './sceneFrame'
 import { type BridgeLook, sinkingNow } from './shadowFrame'
@@ -73,6 +72,7 @@ export interface SlotFrame {
   playerCover: MovingCover | null
   sinkCovers: MovingCover[]
   tramCovers: MovingCover[] // 움직이는 발판, to는 발판을 그리는 칸
+  skullCovers: MovingCover[] // 걸어가거나 밀려 가는 해골, to는 가는 칸
   covers: MovingCover[] // 바닥 막에서 모양을 잘라 내는 지나가는 것 모두
   climbFrom: Point | null // 이 수에 큐브가 사다리를 타고 떠나는 칸
   pushedTo: Point | null // 이 수에 상자가 밀려 오는 칸
@@ -157,6 +157,7 @@ export const slotFrame = ({
   const playerCover = night ? cubeCover(night, prevGame, game, scene) : null
   const sinkCovers = night && night.sink < 1 ? sinkingBoxCovers(night, game) : []
   const tramCovers = night ? scene.tramFrames.map((frame) => tramCover(night, frame)) : []
+  const skullCovers = night ? scene.skullFrames.map((frame) => movingSkullCover(night, frame)) : []
   const climb = events.find((e) => e.type === 'climbed' && e.via === 'ladder')
   const push = events.find((e) => e.type === 'pushed')
   return {
@@ -176,8 +177,9 @@ export const slotFrame = ({
     playerCover,
     sinkCovers,
     tramCovers,
-    covers: [boxCover, kegCover, playerCover, ...sinkCovers, ...tramCovers].flatMap((c) =>
-      c ? [c] : [],
+    skullCovers,
+    covers: [boxCover, kegCover, playerCover, ...sinkCovers, ...tramCovers, ...skullCovers].flatMap(
+      (c) => (c ? [c] : []),
     ),
   }
 }

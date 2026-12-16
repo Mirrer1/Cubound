@@ -10,6 +10,7 @@ import BoardKeg from './BoardKeg'
 import BoardLadder from './BoardLadder'
 import BoardPit from './BoardPit'
 import BoardSeed from './BoardSeed'
+import BoardSkull from './BoardSkull'
 import BoardSluice from './BoardSluice'
 import BoardSwitch from './BoardSwitch'
 import BoardTrail from './BoardTrail'
@@ -42,6 +43,7 @@ import {
   waterTone,
 } from './view'
 import { TILE, blockFaces } from '@/game/iso'
+import type { Direction } from '@/game/types'
 import { useFade } from '@/hooks/useFade'
 import { useLoop } from '@/hooks/useLoop'
 
@@ -148,6 +150,7 @@ const BoardCell = ({
   trail,
   brazier,
   keg,
+  skull,
   vine,
   seed,
   ambient,
@@ -187,6 +190,14 @@ const BoardCell = ({
       ? { ...baseFaces, top: blend(baseFaces.top, waterTone(water.depth), sluice.sunk) }
       : baseFaces
   const ladders = leaningOf(ladder.leaning)
+  // 화면 뒤쪽에 기댄 사다리는 앞에 선 해골 뒤 순서
+  const isBehind = (d: Direction) => skull.on && (d === 'up' || d === 'left')
+  const drawLadders = (list: typeof ladders) =>
+    list.map(({ direction, opacity }) => (
+      <g key={direction} opacity={opacity}>
+        <BoardLadder x={x} y={y} direction={direction} dim={shade?.ladder ?? cellVeil} />
+      </g>
+    ))
   // 큐브를 가리는 칸 위 상자도 칸과 같이 흐리는 투명도
   const fade = { opacity: faded ? 0.5 : 1 }
   const fadeRef = useFade(fade.opacity)
@@ -211,6 +222,7 @@ const BoardCell = ({
   // 타일 색을 직접 칠하는 칸의 바닥 장식, 칸 가운데 어둠 값으로 색을 어둡게
   const cellVeil = shade ? veilMiddle(shade.veil.split(',').map(Number)) : null
   const decoVeil = shade?.deco ? cellVeil : null
+  const chatter = ambient.kind === 'jaw' ? { at: ambient.at, cycle: ambient.cycle } : null
   const pieces = useMemo(
     () =>
       shade
@@ -466,6 +478,20 @@ const BoardCell = ({
           />
         </g>
       )}
+      {drawLadders(ladders.filter((l) => isBehind(l.direction)))}
+      {skull.on && (
+        <g opacity={skull.opacity}>
+          <BoardSkull
+            x={x}
+            y={y - skull.lift * TILE.layer}
+            pose={skull}
+            glow={skull.glow}
+            hop={skull.hop}
+            night={cellVeil}
+            chatter={chatter}
+          />
+        </g>
+      )}
       {keg.burst >= 0 && <BoardKeg part="burst" x={x} y={y} s={keg.burst} />}
       {brazier.burn >= 0 && (
         <BoardBrazier part="box" x={x} y={boxTop} hint={1} burn={brazier.burn} />
@@ -499,11 +525,7 @@ const BoardCell = ({
           <BoardLadder x={x} y={y} dim={shade?.ladder ?? cellVeil} />
         </g>
       )}
-      {ladders.map(({ direction, opacity }) => (
-        <g key={direction} opacity={opacity}>
-          <BoardLadder x={x} y={y} direction={direction} dim={shade?.ladder ?? cellVeil} />
-        </g>
-      ))}
+      {drawLadders(ladders.filter((l) => !isBehind(l.direction)))}
       {seed.on > 0 && (
         <g opacity={seed.on}>
           <BoardSeed x={x} y={y} part="seed" />

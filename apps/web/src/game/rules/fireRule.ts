@@ -1,5 +1,5 @@
 import type { Direction, GameEvent, GameState, MoveResult, Point, Stage } from '../types'
-import { hasBox, same, step } from './cellRule'
+import { hasBox, hasSkull, same, step } from './cellRule'
 
 const SIDES: Direction[] = ['up', 'right', 'down', 'left']
 
@@ -18,7 +18,7 @@ export const isFireBlocked = (state: GameState, p: Point) =>
   has(state.burning, p) ||
   has(state.trail, p)
 
-// 불이 번질 숯, 상자와 기댄 사다리가 올라선 칸은 제외
+// 불이 번질 숯, 상자와 해골과 기댄 사다리가 올라선 칸은 제외
 export const isFresh = (state: GameState, p: Point) => {
   const c = fireAt(state.stage, p)
   return (
@@ -26,6 +26,7 @@ export const isFresh = (state: GameState, p: Point) => {
     !has(state.burning, p) &&
     !has(state.ashes, p) &&
     !hasBox(state, p) &&
+    !hasSkull(state, p) &&
     !state.leaningLadders.some((l) => same(l, p))
   )
 }
@@ -70,7 +71,7 @@ export const burnFire = (state: GameState, torched: Point[] = []): MoveResult =>
       ? state.heights
       : state.heights.map((row, y) => row.map((h, x) => (has(bridges, { x, y }) ? -1 : h)))
 
-  // 재가 되는 불 옆 같은 높이 숯 중 상자나 기댄 사다리가 덮어 못 붙은 칸, 꺼지는 연출 몫
+  // 재가 되는 불 옆 같은 높이 숯 중 상자나 해골이나 기댄 사다리가 덮어 못 붙은 칸, 꺼지는 연출 몫
   const smothered = [...ashed, ...(kindled ? [kindled] : [])].flatMap((from) =>
     SIDES.map((side) => step(from, side)).filter((to) => {
       const c = fireAt(state.stage, to)
@@ -79,7 +80,7 @@ export const burnFire = (state: GameState, torched: Point[] = []): MoveResult =>
         !has(state.burning, to) &&
         !has(state.ashes, to) &&
         state.heights[to.y][to.x] === state.heights[from.y][from.x] &&
-        (hasBox(state, to) || state.leaningLadders.some((l) => same(l, to)))
+        (hasBox(state, to) || hasSkull(state, to) || state.leaningLadders.some((l) => same(l, to)))
       )
     }),
   )

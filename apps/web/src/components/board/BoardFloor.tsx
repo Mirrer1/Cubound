@@ -97,6 +97,7 @@ interface BoardFloorProps extends Omit<
   | 'trail'
   | 'brazier'
   | 'keg'
+  | 'skull'
 > {
   behindGoal?: BehindGoal | null
   faces: Faces

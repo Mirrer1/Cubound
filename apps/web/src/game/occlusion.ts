@@ -56,7 +56,7 @@ export const fadedCells = (
   const { boxes, leaningLadders, player } = game
   return [
     ...occludingCells(shown, cubeCell, cubeLevel, boxes),
-    // 큐브에서 멀리 떨어져 저 혼자 벽에 묻히는 상자와 얼음 돌과 화약통과 메운 바닥, 물에 뜬 것은 윗면보다 한 층 넘게 높은 벽 기준
+    // 큐브에서 멀리 떨어져 저 혼자 벽에 묻히는 상자와 얼음 돌과 화약통과 해골과 메운 바닥, 물에 뜬 것은 윗면보다 한 층 넘게 높은 벽 기준
     ...boxes.flatMap((b, i) =>
       objectCells(
         shown,
@@ -75,7 +75,9 @@ export const fadedCells = (
     ),
     // 납작한 메운 바닥은 바로 앞 칸이 두 층 이상 높을 때 가림 기준
     ...filled.flatMap((p) => objectCells(shown, p, shown[p.y][p.x] + 1, boxes)),
-    ...game.kegs.flatMap((k) => objectCells(shown, k, shown[k.y][k.x] + 1, boxes)),
+    ...[...game.kegs, ...game.skulls].flatMap((p) =>
+      objectCells(shown, p, shown[p.y][p.x] + 1, boxes),
+    ),
     ...game.bars.flatMap((bar) =>
       barCells(bar).flatMap((c) => objectCells(shown, c, bar.level + 1, boxes)),
     ),

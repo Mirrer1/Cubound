@@ -2,7 +2,7 @@ import type { Direction, GameEvent, GameState, MoveResult } from '../types'
 import { pushBar, settleBars } from './barRule'
 import { pushBox } from './boxRule'
 import { burnFlame, torch } from './brazierRule'
-import { barAt, hasBox, hasKeg, hasStone, isOpenWater, isWater, step } from './cellRule'
+import { barAt, hasBox, hasKeg, hasSkull, hasStone, isOpenWater, isWater, step } from './cellRule'
 import { crumble } from './crackRule'
 import { burnFire, isFireBlocked } from './fireRule'
 import { meltStones, pushStone, settleIce } from './iceStoneRule'
@@ -12,6 +12,7 @@ import { climbsLeft, dirLeft, limitBlocked, movesLeft, pushesLeft, ridesLeft } f
 import { hop, isMushroom, spring } from './mushroomRule'
 import { riseSeeds } from './seedRule'
 import { settleShadow } from './shadowRule'
+import { gazeSkulls, grabbers, holdEvents, pushSkull, walkSkulls } from './skullRule'
 import { floodsPlayer, sluiceEvents } from './sluiceRule'
 import { floorAt, isBridge, standHeight } from './stateRule'
 import { struggling } from './swampRule'
@@ -69,6 +70,17 @@ const moveOnce = (state: GameState, direction: Direction): MoveResult => {
     return pushKeg(state, to, direction) ?? blocked
   }
 
+  if (hasSkull(state, to)) {
+    if (toFloor !== fromHeight) return blocked
+    if (pushesLeft(state) === 0) return limitBlocked(state, direction, 'pushes')
+    return (
+      pushSkull(state, to, direction) ?? {
+        state,
+        events: [{ type: 'blocked', direction, skull: true }],
+      }
+    )
+  }
+
   if (!hasBox(state, to)) {
     if (toFloor <= fromHeight) {
       const hopped = isMushroom(state, to) ? hop(state, to, direction) : null
@@ -95,11 +107,12 @@ const moveOnce = (state: GameState, direction: Direction): MoveResult => {
 }
 
 const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveResult => {
-  const { state: after, events: windEvents } = blow(acted)
+  const { state: walked, events: skullEvents } = walkSkulls(before, acted)
+  const { state: after, events: windEvents } = blow(walked)
   // 내 이동과 바람을 따로 보는 이유, 밟고 바로 바람에 밀려 떠난 칸도 닳는 규칙
-  const { state: stepped, events: stepEvents } = crumble(before, acted, after)
+  const { state: stepped, events: stepEvents } = crumble(before, walked, after)
   const { state: crumbled, events: windCrackEvents } =
-    after === acted ? { state: stepped, events: [] } : crumble(acted, after, stepped)
+    after === walked ? { state: stepped, events: [] } : crumble(walked, after, stepped)
   const crackEvents = [...stepEvents, ...windCrackEvents]
   const { state: rode, events: tramEvents } = rideTrams(crumbled)
   const { state: grown, events: vineEvents } = growVines(rode)
@@ -142,9 +155,10 @@ const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveRes
     .map((lift) => ({ type: 'lift', id: lift.id, up: isLiftRaised(moved, lift.id) }))
 
   return {
-    state: moved,
+    state: gazeSkulls(moved, skullEvents),
     events: [
       ...events,
+      ...skullEvents,
       ...windEvents,
       ...crackEvents,
       ...tramEvents,
@@ -162,6 +176,7 @@ const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveRes
       ...doorEvents,
       ...liftEvents,
       ...sluiceEvents(before, moved),
+      ...holdEvents(before, moved),
       ...(moved.cleared ? [{ type: 'cleared' } as const] : []),
     ],
   }
@@ -179,6 +194,10 @@ export const move = (state: GameState, direction: Direction): MoveResult => {
       struggles: state.struggles + 1,
     }
     return tick(state, struggled, [{ type: 'struggled', at: state.player }])
+  }
+
+  if (grabbers(state).length > 0) {
+    return tick(state, { ...state, moves: state.moves + 1 }, [{ type: 'wriggled', direction }])
   }
 
   const limitedDir = state.stage.rules?.dirLimit?.dir === direction

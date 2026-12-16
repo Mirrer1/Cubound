@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { BAR_HEIGHT, BRAZIER, CUBE, KEG_SHAPE, PIT_FLOOR, PLATE, POST, pileReach } from '../view'
+import {
+  BAR_HEIGHT,
+  BRAZIER,
+  CUBE,
+  KEG_SHAPE,
+  PIT_FLOOR,
+  PLATE,
+  POST,
+  SKULL_SIZE,
+  pileReach,
+} from '../view'
 import { TAP } from '../view'
 import {
   burnRect,
@@ -137,6 +147,16 @@ describe('guideRect', () => {
     expect(rect.width).toBeCloseTo(TILE.width * KEG_SHAPE.body + 48)
     expect(rect.y).toBeCloseTo(tip - 24)
     expect(rect.y + rect.height).toBeCloseTo(center + (TILE.width * KEG_SHAPE.body) / 4 + 24)
+  })
+
+  it('해골 칸은 머리통 둘레만 감싼다', () => {
+    const stage: Stage = { ...FLAT, entities: [{ type: 'skull', ...MID }] }
+    const rect = guideRect(createState(stage), MID)
+    const center = toScreen(MID, 0).y
+    const top = center - SKULL_SIZE.height - (TILE.width * SKULL_SIZE.crown) / 4
+    expect(rect.width).toBeCloseTo(TILE.width * SKULL_SIZE.head + 24)
+    expect(rect.y).toBeCloseTo(top - 12)
+    expect(rect.y + rect.height).toBeCloseTo(center + (TILE.width * SKULL_SIZE.head) / 4 + 12)
   })
 
   it('재가 된 숯 벽 칸은 빈 칸과 같다', () => {
@@ -591,6 +611,13 @@ describe('followGuide', () => {
 
     expect(followGuide(game, { id: 'move', target: { x: 0, y: 0 } })).toEqual({ x: 1, y: 0 })
     expect(followGuide(game, { id: 'box', target: { x: 1, y: 1 } })).toEqual({ x: 2, y: 1 })
+  })
+
+  it('해골 가이드는 걸어간 해골 자리를 비춘다', () => {
+    const stage: Stage = { ...FLAT, entities: [{ type: 'skull', x: 1, y: 1 }] }
+    const game: GameState = { ...createState(stage), skulls: [{ x: 2, y: 1 }] }
+
+    expect(followGuide(game, { id: 'skull', target: { x: 1, y: 1 } })).toEqual({ x: 2, y: 1 })
   })
 
   it('물건이 사라져 찾을 수 없으면 처음 칸', () => {

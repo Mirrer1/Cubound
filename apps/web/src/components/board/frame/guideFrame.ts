@@ -9,6 +9,7 @@ import {
   PIT_FLOOR,
   PLATE,
   POST,
+  SKULL_SIZE,
   STONE,
   TAP,
   WATER,
@@ -78,6 +79,7 @@ const reachOf = (game: GameState, p: Point, floating: boolean) => {
   if (game.bars.some((bar) => has(barCells(bar), p))) {
     reaches.push(BAR_HEIGHT + halfTop(TILE.width * BAR.base.width))
   }
+  if (has(game.skulls, p)) reaches.push(SKULL_SIZE.height + halfTop(TILE.width * SKULL_SIZE.crown))
   if (has(game.stones, p)) {
     const peak = stoneSteps(0, 0, floating ? STONE.floatCut : 0, 1)[2]
     reaches.push(-peak.y + halfTop(peak.width))
@@ -135,6 +137,8 @@ const smallShape = (game: GameState, p: Point) => {
     const height = KEG_SHAPE.bodyHeight + KEG_SHAPE.lidHeight
     return { foot: KEG_SHAPE.body, head: KEG_SHAPE.lid, height, margin: 2 }
   }
+  if (has(game.skulls, p))
+    return { foot: SKULL_SIZE.head, head: SKULL_SIZE.crown, height: SKULL_SIZE.height, margin: 1 }
   const fire = fireKindAt(game.stage, p)
   if (fire === 'wall' && !has(game.ashes, p))
     return { foot: pileLumps(false)[0].scale, head: 0, height: pileReach(), margin: 1 }
@@ -247,6 +251,7 @@ export const followGuide = (game: GameState, guide: Guide): Point | undefined =>
   return (
     track(start.boxes, game.boxes) ??
     track(start.kegs, game.kegs) ??
+    track(start.skulls, game.skulls) ??
     track(start.stones, game.stones) ??
     (ladder ? track(start.ladders, game.ladders) : null) ??
     (bar >= 0 && start.bars.length === game.bars.length

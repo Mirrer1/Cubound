@@ -16,6 +16,7 @@ import type {
   Crack,
   Direction,
   GameState,
+  Gaze,
   HeldLift,
   Keg,
   LeaningLadder,
@@ -50,6 +51,8 @@ export interface Session {
   scorched?: Point[] // 예전 저장에는 없는 값
   bars?: Bar[] // 예전 저장에는 없는 값
   held?: HeldLift[] // 예전 저장에는 없는 값
+  skulls?: Point[] // 예전 저장에는 없는 값
+  gazes?: Gaze[] // 예전 저장에는 없는 값
   trams: TramSpot[]
   swamps?: Point[] // 예전 저장에는 없는 값
   mushrooms?: Point[] // 예전 저장에는 없는 값
@@ -101,6 +104,8 @@ export const toSession = (game: GameState): Session => ({
   scorched: game.scorched,
   bars: game.bars,
   held: game.held,
+  skulls: game.skulls,
+  gazes: game.gazes,
   trams: game.trams,
   swamps: game.swamps,
   mushrooms: game.mushrooms,
@@ -357,6 +362,12 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
     isObject(value) && typeof value.id === 'string' && typeof value.up === 'boolean'
   const held = saved.held === undefined ? [] : listOf(saved.held, isHeld, countOf(stage, 'lift'))
   if (!bars || bars.length !== barCount || !held) return null
+  const skullCount = countOf(stage, 'skull')
+  const skulls =
+    saved.skulls === undefined ? start.skulls : listOf<Point>(saved.skulls, onFloor, skullCount)
+  if (!skulls || skulls.length !== skullCount) return null
+  const gazes = saved.gazes === undefined ? [] : listOf<Gaze>(saved.gazes, isLeaning, skullCount)
+  if (!gazes) return null
   const onBridge = (value: unknown): value is Point =>
     isObject(value) &&
     bars.some((bar) => barCells(bar).some(({ x, y }) => x === value.x && y === value.y))
@@ -401,6 +412,8 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
     kegs: kegs.map(({ x, y, fuse, lit }) => ({ x, y, fuse, lit })),
     bars: bars.map(({ x, y, dir, length, level, heat }) => ({ x, y, dir, length, level, heat })),
     held: held.map(({ id, up }) => ({ id, up })),
+    skulls: skulls.map(({ x, y }) => ({ x, y })),
+    gazes: gazes.map(({ x, y, direction }) => ({ x, y, direction })),
     scorched: scorched.map(({ x, y }) => ({ x, y })),
     trams: (savedTrams as TramSpot[]).map(({ id, at, dir }) => ({ id, at, dir })),
     swamps:

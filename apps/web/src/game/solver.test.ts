@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { createState, move } from './rules'
-import { DEVOUR_STAGE } from './rules/testStages'
+import { DEVOUR_STAGE, LURE_STAGE } from './rules/testStages'
 import { deadEnds } from './searchStats'
 import { eachMove, forSearch, minPushes, moveLimit, solve, stars } from './solver'
 import type { Stage } from './types'
@@ -870,5 +870,27 @@ describe('solve 어둠', () => {
     const plain = deadEnds(STAGE)
 
     expect(night.status === 'ok' && night.states).toBe(plain.status === 'ok' && plain.states)
+  })
+})
+
+describe('solve 해골', () => {
+  it('어둠에 걷는 해골을 불러 스위치에 세워 푼다', () => {
+    expect(solve(LURE_STAGE)).toMatchObject({ status: 'solved', moves: 11 })
+    expect(solve({ ...LURE_STAGE, id: 'test-day' }).status).toBe('unsolvable')
+  })
+
+  it('같은 자리라도 어둠 박자가 다르면 다른 상태로 본다', () => {
+    // 두 칸을 오가는 큐브, 해골과 골은 떨어진 칸
+    const apart: Stage = {
+      version: 1,
+      id: '22-1',
+      heights: [[0, 0, -1, 0, -1, 0]],
+      start: { x: 0, y: 0 },
+      goal: { x: 5, y: 0 },
+      entities: [{ type: 'skull', x: 3, y: 0 }],
+    }
+    const result = deadEnds(apart)
+
+    expect(result.status === 'ok' && result.states).toBe(8)
   })
 })

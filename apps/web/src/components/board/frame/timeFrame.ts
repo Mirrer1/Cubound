@@ -17,6 +17,7 @@ import {
   totalSeconds,
 } from './pathFrame'
 import { shadowSeconds } from './shadowFrame'
+import { isSkullMove, skullEnd, skullTouch } from './skullFrame'
 import { same } from '@/game/rules'
 import type { GameEvent, Point } from '@/game/types'
 
@@ -141,7 +142,9 @@ export const crackLeave = (events: GameEvent[], at?: Point) => {
       start += seconds
     }
   }
-  return totalSeconds(player) / 2
+  const skull = skullTouch(events, crack.at, totalSeconds(player))
+  const skullAt = crack.gone ? skull.leave : skull.arrive
+  return skullAt ?? totalSeconds(player) / 2
 }
 
 // 미끄러져 지나온 칸에 남는 서리 자국이 옅어지는 시간
@@ -198,7 +201,13 @@ export const touchAt = (events: GameEvent[], p: Point) => {
     }
   }
   const bar = barTouchAt(events, p)
-  return { arrive: arrive ?? bar.arrive, leave: leave ?? bar.leave }
+  const skull = isSkullMove(events)
+    ? skullTouch(events, p, totalSeconds(playerSegments(events)))
+    : { arrive: null, leave: null }
+  return {
+    arrive: arrive ?? bar.arrive ?? skull.arrive,
+    leave: leave ?? bar.leave ?? skull.leave,
+  }
 }
 
 // 스위치가 눌리거나 풀린 뒤 문과 발판이 따라 움직이는 시간
@@ -216,8 +225,22 @@ const switchEnd = (events: GameEvent[]) => {
   const latest = (segments: Segment[]) =>
     totalSeconds(segments) - (pressed ? 0 : (segments.at(-1)?.seconds ?? 0))
 
+  const arrive = isSkullMove(events) ? totalSeconds(playerSegments(events)) : 0
+  const skullAt = Math.max(
+    0,
+    ...events.flatMap((e) =>
+      e.type === 'skullWalked' || e.type === 'skullPushed'
+        ? [
+            (pressed
+              ? skullTouch(events, e.to, arrive).arrive
+              : skullTouch(events, e.from, arrive).leave) ?? 0,
+          ]
+        : [],
+    ),
+  )
   return (
-    Math.max(latest(playerSegments(events)), latest(segmentsOf(boxPath(events)))) + SWITCH_SECONDS
+    Math.max(latest(playerSegments(events)), latest(segmentsOf(boxPath(events))), skullAt) +
+    SWITCH_SECONDS
   )
 }
 
@@ -498,4 +521,5 @@ export const durationOf = (events: GameEvent[], swamp: SwampTime = NO_SWAMP) =>
     kegEnd(events, moveSeconds(events, swamp)),
     barEnd(events),
     trailCatchEnd(events),
+    isSkullMove(events) ? skullEnd(events, totalSeconds(playerSegments(events))) : 0,
   )

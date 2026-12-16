@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest'
+
+import { veilMiddle } from '../view'
+import {
+  barVeils,
+  bridgeLight,
+  cubeCover,
+  movingBoxCover,
+  movingSkullCover,
+  nightCellOf,
+  sinkingBoxCovers,
+  stillBoxCover,
+} from './coverFrame'
+import { nightScene } from './nightFrame'
+import { NIGHT_STAGE, SKULL_STAGE, nightAt as at } from './testStages'
+import { TILE } from '@/game/iso'
+import type { GameEvent, Stage } from '@/game/types'
+
+describe('nightCellOf', () => {
+  it('큐브 칸은 칸 덮개 없이 옆면 빛을 따로 넘기고, 큐브 덮개는 큐브 그림이 따라간다', () => {
+    const game = at(4)
+    const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
+    const cell = nightCellOf(night, game, { x: 0, y: 0 }, 0, [])
+    const cover = cubeCover(night, at(3), game, {
+      cube: { x: 0, y: 0, level: 0, lift: 0 },
+      cubeCell: { x: 0, y: 0 },
+      cubeFaces: [{ points: '0,0 10,5 0,10' }],
+      cubeSink: 2,
+    })
+
+    expect(cell.veil).toBe('0.2')
+    expect(Number(cell.sides)).toBeCloseTo(0.52)
+    expect(cell.cover).toBe('')
+    expect(cover.d).toBe('M0,2 10,7 0,12Z')
+    expect(nightCellOf(night, game, { x: 0, y: 0 }, 0, [cover]).hole).toBe(cover.d)
+  })
+
+  it('재가 된 숯 벽 칸에는 덮개가 없다', () => {
+    const stage: Stage = { ...NIGHT_STAGE, fire: ['.#.'] }
+    const game = { ...at(4, stage), ashes: [{ x: 1, y: 0 }] }
+    const night = nightScene({ prev: at(3, stage), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
+
+    expect(nightCellOf(night, game, { x: 1, y: 0 }, 0, []).cover).toBe('')
+    expect(nightCellOf(night, at(4, stage), { x: 1, y: 0 }, 0, []).cover).not.toBe('')
+  })
+})
+
+describe('movingBoxCover', () => {
+  it('밀려 가는 상자는 도착 칸 덮개 대신 상자를 따라가는 덮개를 받고 지나는 칸 바닥 막에 구멍을 낸다', () => {
+    const game = { ...at(4), boxes: [{ x: 1, y: 0 }] }
+    const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
+    const to = { x: 1, y: 0 }
+    const moving = movingBoxCover(
+      night,
+      { x: 10, y: 20, to, cell: to },
+      { x: 0.5, y: 0, level: 0 },
+      [{ type: 'pushed', from: { x: 0, y: 0 }, to, result: 'slid' }],
+    )
+    const cell = nightCellOf(night, game, to, 0, [moving])
+
+    expect(moving.opacity).toBeLessThan(1)
+    expect(cell.cover).toBe('')
+    expect(cell.hole).toBe(moving.d)
+    expect(nightCellOf(night, game, to, 0, []).cover).not.toBe('')
+    expect(nightCellOf(night, game, { x: 2, y: 0 }, 0, [moving]).hole).toBe('')
+  })
+
+  it('불이 옆 칸으로 옮겨 붙는 수에 밀리는 상자는 가는 동안 처음 빛과 끝 빛 사이 세기다', () => {
+    const row = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    const stage: Stage = { ...NIGHT_STAGE, heights: [row, row, row], goal: { x: 8, y: 0 } }
+    const from = { x: 4, y: 1 }
+    const to = { x: 5, y: 1 }
+    const prev = {
+      ...at(5, stage),
+      player: { x: 3, y: 1 },
+      boxes: [from],
+      burning: [{ x: 4, y: 2 }],
+    }
+    const game = { ...at(6, stage), player: from, boxes: [to], burning: [{ x: 5, y: 2 }] }
+    const events: GameEvent[] = [{ type: 'pushed', from, to, result: 'slid' }]
+    // 수 절반에 도착하는 상자
+    const shade = (t: number) => {
+      const x = 4 + Math.min(1, t * 2)
+      const night = nightScene({ prev, game, events, t, cube: { x: x - 1, y: 1 } })!
+      const frame = { x: 0, y: 0, to, cell: { x: Math.round(x), y: 1 } }
+      return movingBoxCover(night, frame, { x, y: 1, level: 0 }, events).opacity
+    }
+    const [start, end] = [shade(0), shade(1)]
+    const between = [0.125, 0.25, 0.375, 0.5, 0.75].map(shade)
+
+    expect(Math.max(...between)).toBeLessThanOrEqual(Math.max(start, end) + 0.001)
+    expect(Math.min(...between)).toBeGreaterThanOrEqual(Math.min(start, end) - 0.001)
+  })
+})
+
+describe('movingSkullCover', () => {
+  const from = { x: 4, y: 1 }
+  const to = { x: 3, y: 1 }
+  const frameAt = (gone: number, pushed: boolean) => ({
+    x: 10,
+    y: 20,
+    from,
+    to,
+    cell: to,
+    grid: { x: 4 - gone, y: 1 },
+    fromLevel: 0,
+    toLevel: 0,
+    pushed,
+  })
+
+  it('걸어가는 해골은 지금 빛으로 출발 칸 값에서 도착 칸 값으로 가고 지나는 칸 바닥 막에 구멍을 낸다', () => {
+    const cube = { x: 2, y: 1 }
+    const prev = { ...at(3, SKULL_STAGE), player: cube, skulls: [from] }
+    const game = { ...at(4, SKULL_STAGE), player: cube, skulls: [to] }
+    const night = nightScene({ prev, game, events: [], t: 1, cube })!
+    const middle = (p: typeof from) => veilMiddle(night.veilOf(p, 0).top)
+    const half = movingSkullCover(night, frameAt(0.5, false))
+
+    expect(middle(to)).toBeLessThan(middle(from))
+    expect(movingSkullCover(night, frameAt(0, false)).opacity).toBeCloseTo(middle(from))
+    expect(movingSkullCover(night, frameAt(1, false)).opacity).toBeCloseTo(middle(to))
+    expect(nightCellOf(night, game, to, 0, [half]).hole).toBe(half.d)
+    expect(nightCellOf(night, game, { x: 2, y: 1 }, 0, [half]).hole).toBe('')
+  })
+
+  it('밀리는 해골은 출발 칸의 수 처음 빛에서 도착 칸의 수 끝 빛으로 간다', () => {
+    const prev = { ...at(4, SKULL_STAGE), player: { x: 5, y: 1 }, skulls: [from] }
+    const game = { ...at(5, SKULL_STAGE), player: from, skulls: [to] }
+    const night = nightScene({ prev, game, events: [], t: 0.5, cube: { x: 4.5, y: 1 } })!
+
+    expect(movingSkullCover(night, frameAt(0, true)).opacity).toBeCloseTo(
+      veilMiddle(night.settledVeilOf(0)(from, 0).top),
+    )
+    expect(movingSkullCover(night, frameAt(1, true)).opacity).toBeCloseTo(
+      veilMiddle(night.settledVeilOf(1)(to, 0).top),
+    )
+  })
+})
+
+describe('stillBoxCover', () => {
+  it('다리 위 상자는 다리 높이 위에 서고 그 칸 빛만큼 덮인다', () => {
+    const game = at(4)
+    const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
+    const box = stillBoxCover(night, { x: 0, y: 100, p: { x: 2, y: 0 } }, 0)
+
+    expect(box.top).toBe(100 - TILE.layer)
+    expect(box.opacity).toBeGreaterThan(0.5)
+  })
+})
+
+describe('sinkingBoxCovers', () => {
+  it('다리에서 빠지는 상자 칸마다 덮개와 바닥 막 구멍을 낸다', () => {
+    const game = at(8)
+    const night = nightScene({
+      prev: at(7),
+      game,
+      events: [{ type: 'shadowFilled', at: { x: 1, y: 0 } }],
+      t: 0.5,
+      cube: { x: 0, y: 0 },
+    })!
+    const covers = sinkingBoxCovers(night, game)
+
+    expect(covers).toHaveLength(1)
+    expect(nightCellOf(night, game, { x: 1, y: 0 }, 0, covers).hole).toBe(covers[0].d)
+  })
+})
+
+describe('bridgeLight', () => {
+  it('큐브 칸 다리는 많이, 먼 다리는 빛을 받지 않고, 밝을 때는 0이다', () => {
+    const night = nightScene({ prev: at(3), game: at(4), events: [], t: 1, cube: { x: 0, y: 0 } })!
+
+    expect(bridgeLight(night, { x: 0, y: 0 }, 0)).toBeGreaterThan(0.5)
+    expect(bridgeLight(night, { x: 2, y: 0 }, 0)).toBeLessThan(0.1)
+    expect(bridgeLight(null, { x: 0, y: 0 }, 0)).toBe(0)
+  })
+})
+
+describe('barVeils', () => {
+  it('막대 양 끝 자리 빛을 재서 큐브 쪽 끝이 더 밝고 칸 가운데보다 밝다', () => {
+    const stage = { ...NIGHT_STAGE, heights: [[0, 0, 0, 0]], goal: { x: 3, y: 0 } }
+    const night = nightScene({
+      prev: at(3, stage),
+      game: at(4, stage),
+      events: [],
+      t: 1,
+      cube: { x: 0, y: 0 },
+    })!
+    const ends = [
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+    ]
+    const [near, far] = barVeils(night, { from: ends, to: ends }, 0)
+    const middle = night.settledVeilOf(1)({ x: 1, y: 0 }, 0).top
+
+    expect(near).toBeLessThan(far)
+    expect(near).toBeLessThan(middle[36])
+  })
+
+  it('떨어지는 막대는 내려간 몫만큼 처음 높이 빛에서 닿을 높이 빛으로', () => {
+    const stage = { ...NIGHT_STAGE, heights: [[1, 1, 1, 0]], goal: { x: 3, y: 0 } }
+    const night = nightScene({
+      prev: at(3, stage),
+      game: at(4, stage),
+      events: [],
+      t: 1,
+      cube: { x: 0, y: 0 },
+    })!
+    const ends = { from: [{ x: 1, y: 0 }], to: [{ x: 1, y: 0 }] }
+    const high = barVeils(night, ends, 1)
+    const low = barVeils(night, ends, 0)
+
+    expect(high).not.toEqual(low)
+    expect(barVeils(night, ends, 0, { level: 1, p: 0 })).toEqual(high)
+    expect(barVeils(night, ends, 0, { level: 1, p: 1 })).toEqual(low)
+  })
+})

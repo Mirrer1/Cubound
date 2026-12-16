@@ -19,6 +19,8 @@ export const hasBox = (state: GameState, p: Point) => state.boxes.some((box) => 
 
 export const hasKeg = (state: GameState, p: Point) => state.kegs.some((keg) => same(keg, p))
 
+export const hasSkull = (state: GameState, p: Point) => state.skulls.some((s) => same(s, p))
+
 // 꼬리 끝부터 머리 끝까지의 막대 칸
 export const barCells = (bar: Bar): Point[] =>
   Array.from({ length: bar.length }, (_, i) => ({

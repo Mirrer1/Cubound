@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { createState, isLiftRaised, move, tideLeft, windLeft } from './rules'
+import { LURE_STAGE } from './rules/testStages'
 import { SESSION_VERSION, restoreSession, toSession } from './session'
 import type { Direction, Stage } from './types'
 
@@ -32,6 +33,8 @@ const MID = {
   trail: [],
   charred: [],
   kegs: [],
+  skulls: [],
+  gazes: [],
   scorched: [],
   bars: [],
   held: [],
@@ -973,5 +976,21 @@ describe('restoreSession 그림자 다리', () => {
     expect(state.player).toEqual({ x: 4, y: 0 })
     expect(state.entry).toEqual({ x: 5, y: 0 })
     expect(restoreSession(toSession(state), SHADOW)).toEqual(state)
+  })
+})
+
+describe('restoreSession 해골', () => {
+  const walked = played(LURE_STAGE, ['right', 'up', 'right', 'right', 'right', 'down'])
+
+  it('걸어온 해골 자리를 그대로 이어간다', () => {
+    expect(walked.skulls).toEqual([{ x: 3, y: 0 }])
+    expect(restoreSession(toSession(walked), LURE_STAGE)).toEqual(walked)
+  })
+
+  it('해골 수가 판과 다르거나 바닥 없는 칸에 있으면 버린다', () => {
+    const session = toSession(walked)
+
+    expect(restoreSession({ ...session, skulls: [] }, LURE_STAGE)).toBeNull()
+    expect(restoreSession({ ...session, skulls: [{ x: 9, y: 0 }] }, LURE_STAGE)).toBeNull()
   })
 })

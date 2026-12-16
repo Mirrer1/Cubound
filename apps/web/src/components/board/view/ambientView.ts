@@ -16,6 +16,7 @@ export type AmbientKind =
   | 'brazierSmoke'
   | 'brazierSpark'
   | 'crow'
+  | 'jaw'
 
 export type AmbientShape =
   | 'mote'
@@ -49,6 +50,7 @@ export const AMBIENT = {
   brazierSmoke: { life: 4300, rx: 20, ry: 8 },
   brazierSpark: { life: 1650, size: 2.2 },
   crow: { life: CROW.life },
+  jaw: { life: 340 },
 }
 
 // 한 번 끝난 뒤 쉬는 ms, 바닥 연출이 없는 장에서 그 자리를 비우는 ms
@@ -189,11 +191,12 @@ export const ambientPlan = (stage: Stage, chapter: number): AmbientPlan | null =
     ...(stage.fire?.some((row) => row.includes('@'))
       ? ['brazierSmoke' as const, 'brazierSpark' as const]
       : []),
+    ...(stage.entities.some((e) => e.type === 'skull') ? ['jaw' as const] : []),
   ]
   if (!floor && elements.length === 0) return null
   const slots: AmbientSlot[] = []
   let at = 0
-  // 5장 요소 연출 자리, 해골 전까지 빈 자리
+  // 해골 없는 5장 판의 비운 요소 연출 자리
   const hold = chapter === 5 && elements.length === 0 ? [null] : []
   for (const kind of [floor, ...elements, ...hold]) {
     if (kind) slots.push({ at, kind })
@@ -237,6 +240,7 @@ const isBare = (game: GameState, p: Point) => {
     ...game.leaningLadders,
     ...game.seeds,
     ...game.planted,
+    ...game.skulls,
     ...stage.entities,
     ...stage.entities.flatMap((e) => (e.type === 'tram' || e.type === 'vine' ? e.cells : [])),
   ]
@@ -275,9 +279,11 @@ const candidates = (game: GameState, kind: AmbientKind) => {
             ? game.sparks
             : kind === 'brazierSmoke' || kind === 'brazierSpark'
               ? braziersOf(game)
-              : game.stage.heights.flatMap((row, y) =>
-                  row.flatMap((_, x) => (isBare(game, { x, y }) ? [{ x, y }] : [])),
-                )
+              : kind === 'jaw'
+                ? game.skulls
+                : game.stage.heights.flatMap((row, y) =>
+                    row.flatMap((_, x) => (isBare(game, { x, y }) ? [{ x, y }] : [])),
+                  )
   return kind === 'mist' ? cells : cells.filter((p) => apart(p, game.player))
 }
 
@@ -328,7 +334,7 @@ export interface AmbientLoop {
 
 // 연출 한 번을 이루는 조각마다 그림, 늦는 ms, 한 바퀴 키프레임
 export const ambientLoops = (kind: AmbientKind, cycle: number): AmbientLoop[] => {
-  if (kind === 'crow') return []
+  if (kind === 'crow' || kind === 'jaw') return []
   if (kind === 'mote') {
     return MOTES.map(({ delay, from, spread }) => {
       const end = { opacity: 0, transform: move(from + spread * 1.1, -17) }

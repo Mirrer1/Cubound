@@ -67,6 +67,17 @@ const EMBERS: Stage = {
   fire: ['..*..', '.#=..', '....*', '.....'],
 }
 
+// 해골 셋, 큐브는 (0,0)이라 (1,0) 해골은 큐브 옆
+const SKULLS: Stage = {
+  ...STAGE,
+  id: '22-1',
+  entities: [
+    { type: 'skull', x: 1, y: 0 },
+    { type: 'skull', x: 2, y: 2 },
+    { type: 'skull', x: 4, y: 1 },
+  ],
+}
+
 const key = ({ x, y }: { x: number; y: number }) => `${x}-${y}`
 
 describe('ambientPlan', () => {
@@ -131,6 +142,16 @@ describe('ambientPlan', () => {
       slots: [
         { at: 0, kind: 'crow' },
         { at: 6400, kind: 'warp' },
+      ],
+    })
+  })
+
+  it('해골 판은 까마귀 다음 턱 딱딱 차례, 0.34초 뒤 1.4초 쉼', () => {
+    expect(ambientPlan(SKULLS, 5)).toEqual({
+      cycle: 5000 + 1400 + 340 + 1400,
+      slots: [
+        { at: 0, kind: 'crow' },
+        { at: 6400, kind: 'jaw' },
       ],
     })
   })
@@ -285,6 +306,21 @@ describe('ambientCells', () => {
     }
   })
 
+  it('턱 딱딱은 해골 하나, 큐브 칸과 상하좌우 칸 제외', () => {
+    const game = createState(SKULLS)
+    const picked = new Set(
+      Array.from({ length: 20 }, (_, round) => ambientCells(game, 'jaw', round, 1).map(key)[0]),
+    )
+    expect([...picked].sort()).toEqual(['2-2', '4-1'])
+  })
+
+  it('빈 땅 연출은 해골이 지금 선 칸 제외', () => {
+    const game = { ...createState(SKULLS), skulls: [{ x: 3, y: 3 }] }
+    for (let round = 0; round < 30; round++) {
+      expect(ambientCells(game, 'mote', round, 0).map(key)).not.toContain('3-3')
+    }
+  })
+
   it('지금 화면에 보이는 칸만, 짝은 한 칸이라도 보이면 후보, 큐브 구역과 무관', () => {
     const stage: Stage = { ...PAIRS, zones: [{ x: 2, y: 0, w: 3, h: 4 }], start: { x: 4, y: 0 } }
     const game = createState(stage)
@@ -413,6 +449,10 @@ describe('ambientLoops', () => {
 
   it('까마귀는 BoardCrow가 그려 키프레임 없음', () => {
     expect(ambientLoops('crow', 8400)).toEqual([])
+  })
+
+  it('턱 딱딱은 BoardSkull이 그려 키프레임 없음', () => {
+    expect(ambientLoops('jaw', 8140)).toEqual([])
   })
 
   it('짝 칸 숨은 우묵면과 틀 빛 테가 1.1초에 가장 밝고 2.6초에 꺼짐', () => {

@@ -220,3 +220,18 @@ export {
   shadePaths,
 } from './nightView'
 export { BRIDGE, SHIMMER_LOOP, bridgeAxis, bridgeFaces } from './shadowView'
+export {
+  JAW_OPEN,
+  SKULL_SIZE,
+  SKULL_REST,
+  type SkullPiece,
+  type SkullPose,
+  type SkullShape,
+  AIM,
+  BONE_TILT,
+  chatterLoops,
+  grabTint,
+  skullEyeOpacity,
+  skullFill,
+  skullShape,
+} from './skullView'

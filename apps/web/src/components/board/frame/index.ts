@@ -111,22 +111,24 @@ export {
 export { meltDisplay, type StoneFrame } from './iceStoneFrame'
 export { tideDisplay } from './tideFrame'
 export {
-  barVeils,
-  bridgeLight,
-  cubeCover,
   guideNightOf,
-  movingBoxCover,
-  movingKegCover,
-  nightCellOf,
   nightDisplay,
   type NightHold,
   nightHold,
   nightScene,
   type NightBeat,
   nightVeils,
+} from './nightFrame'
+export {
+  barVeils,
+  bridgeLight,
+  cubeCover,
+  movingBoxCover,
+  movingKegCover,
+  nightCellOf,
   sinkingBoxCovers,
   stillBoxCover,
-} from './nightFrame'
+} from './coverFrame'
 export { bridgeLooks, frontBoxCut, quietAmbient, sinkingNow } from './shadowFrame'
 export {
   type BehindGoal,

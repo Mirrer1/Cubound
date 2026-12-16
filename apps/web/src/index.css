@@ -96,6 +96,16 @@
   --color-night: #000000;
   --color-shadow-bridge: #7a6ea8;
   --color-shadow-bridge-side: #5f5683;
+  /* 해골 머리 세 면, 턱 세 면, 눈구멍, 어둠 속 눈 점, 붙잡힌 큐브가 물드는 보라 */
+  --color-skull: #e7e0ee;
+  --color-skull-left: #a59cb4;
+  --color-skull-right: #c7bed3;
+  --color-skull-jaw: #d3cae0;
+  --color-skull-jaw-left: #958ba6;
+  --color-skull-jaw-right: #b4aac4;
+  --color-skull-socket: #2a2135;
+  --color-skull-eye: #dcd0ff;
+  --color-skull-grab: #8e7cd6;
   --color-char-top: #7a6d61;
   --color-char-left: #5e544a;
   --color-char-right: #6c6156;

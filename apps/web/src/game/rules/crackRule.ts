@@ -1,13 +1,13 @@
 import type { GameEvent, GameState, MoveResult, Point } from '../types'
 import { hasBar, hasBox, hasKeg, hasStone, same } from './cellRule'
 
-// 칸을 딛는 것, 상자 위에 선 큐브는 제외
-const restingOn = (state: GameState, p: Point) =>
-  hasBox(state, p) || hasStone(state, p) || hasKeg(state, p) || hasBar(state, p)
-    ? 'box'
-    : same(state.player, p)
-      ? 'player'
-      : null
+// 칸을 딛는 것, 상자 위에 선 큐브는 제외, 한 수에 자리를 잇는 해골끼리는 순서로 구분
+const restingOn = (state: GameState, p: Point) => {
+  if (hasBox(state, p) || hasStone(state, p) || hasKeg(state, p) || hasBar(state, p)) return 'box'
+  if (same(state.player, p)) return 'player'
+  const skull = state.skulls.findIndex((s) => same(s, p))
+  return skull < 0 ? null : skull
+}
 
 // 기대 놓은 사다리가 선 칸은 다 닳아도 유지, 허공에 남는 사다리 방지
 const holdsLadder = (state: GameState, p: Point) => state.leaningLadders.some((l) => same(l, p))

@@ -243,6 +243,7 @@ const Board = ({
           scene.box?.cell,
           scene.kegFrame?.cell,
           ...scene.iceStone.stones.map((stone) => stone.cell),
+          ...scene.skullFrames.map((skull) => skull.cell),
         ].reduce((ordered, p) => (p ? cubeFirst(ordered, p) : ordered), cells),
       ),
       scene.cube.cell,

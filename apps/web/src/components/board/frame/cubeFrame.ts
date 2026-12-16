@@ -30,6 +30,7 @@ import {
 import { elapsedAt, riseProgress } from './progressFrame'
 import { PLANT_SEED, seedLift } from './seedFrame'
 import { shadowProgress } from './shadowFrame'
+import { wriggleAt } from './skullFrame'
 import { inSwamp, swampTime } from './swampFrame'
 import { ridePhase } from './switchFrame'
 import { durationOf, moveSeconds, playerSegments, rises, warpAt } from './timeFrame'
@@ -263,6 +264,10 @@ const pathFrame = (
   const blocked = events.find((e) => e.type === 'blocked')
   if (blocked?.type === 'blocked') {
     return { ...held, direction: blocked.direction, angle: Math.sin(Math.PI * t) * TILT }
+  }
+  const wriggled = events.find((e) => e.type === 'wriggled')
+  if (prev && wriggled?.type === 'wriggled') {
+    return { ...held, ...wriggleAt(prev, wriggled.direction, elapsed) }
   }
   // 불 붙은 큐브가 화약통에 불을 옮기는 수, 폭발까지 긴 수라 기울기는 이동 시간 몫
   const torchedKeg = events.find((e) => e.type === 'torchedKeg')

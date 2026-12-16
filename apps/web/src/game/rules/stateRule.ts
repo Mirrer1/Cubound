@@ -107,6 +107,8 @@ export const createState = (stage: Stage): GameState => ({
       : [],
   ),
   held: [],
+  skulls: stage.entities.filter((e) => e.type === 'skull').map(({ x, y }) => ({ x, y })),
+  gazes: [],
   trams: trams(stage).map(({ id, cells, dir, x, y }) => ({
     id,
     at: cells.findIndex((cell) => same(cell, { x, y })),

@@ -24,6 +24,7 @@ import { has, same } from './pathFrame'
 import { restartDrop } from './restartFrame'
 import type { sceneFrame } from './sceneFrame'
 import { type SeedCell, seedCellOf, stakesOver } from './seedFrame'
+import { type SkullLook, skullLookOf } from './skullFrame'
 import { type SluiceLook, sluiceLookOf, stoneSlab } from './sluiceFrame'
 import { type SwitchLook, switchLookOf } from './switchFrame'
 import { type TideLook, tideLookOf } from './tideFrame'
@@ -132,6 +133,7 @@ export interface CellLook {
   }
   vine: VineCell
   seed: SeedCell
+  skull: SkullLook
   ambient: {
     kind: AmbientKind | null // 이 칸에서 이번 차례에 일어나는 분위기 연출
     at: number // 바퀴 안에서 시작하는 ms
@@ -249,6 +251,7 @@ export const cellLook = ({
 
     const dust = dustOf(scene.keg, cell.p)
     const kegs = scene.kegFrame && same(scene.kegFrame.cell, cell.p) ? [scene.kegFrame] : []
+    const skulls = scene.skullFrames.filter((frame) => same(frame.cell, cell.p))
     const bars = barsAt(scene.bar, cell.p)
     const barClip = bars.length > 0 ? scene.barClipAt(cell.p) : null
     const tram = scene.tramFrames.find((frame) => same(frame.cell, cell.p)) ?? null
@@ -285,6 +288,7 @@ export const cellLook = ({
       goalEffect ||
       boxDrop !== null ||
       kegs.length > 0 ||
+      skulls.length > 0 ||
       bars.length > 0 ||
       tram !== null
 
@@ -401,6 +405,7 @@ export const cellLook = ({
         dustV: dust?.dv ?? 0,
       },
       vine: vineCellOf(vine),
+      skull: skullLookOf(scene.skull, cell.p),
       seed: seedCellOf(
         scene,
         game,
@@ -455,6 +460,7 @@ export const cellLook = ({
         thawBoxes,
         boxDrop,
         kegs,
+        skulls,
         bars,
         barClip,
         goalEffect,
