@@ -22,6 +22,7 @@ import type {
   LeaningLadder,
   PlantedSeed,
   Point,
+  Skull,
   Stage,
   Trail,
   TramSpot,
@@ -51,7 +52,7 @@ export interface Session {
   scorched?: Point[] // 예전 저장에는 없는 값
   bars?: Bar[] // 예전 저장에는 없는 값
   held?: HeldLift[] // 예전 저장에는 없는 값
-  skulls?: Point[] // 예전 저장에는 없는 값
+  skulls?: Skull[] // 예전 저장에는 없는 값
   gazes?: Gaze[] // 예전 저장에는 없는 값
   trams: TramSpot[]
   swamps?: Point[] // 예전 저장에는 없는 값
@@ -364,8 +365,10 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
   if (!bars || bars.length !== barCount || !held) return null
   const skullCount = countOf(stage, 'skull')
   const skulls =
-    saved.skulls === undefined ? start.skulls : listOf<Point>(saved.skulls, onFloor, skullCount)
-  if (!skulls || skulls.length !== skullCount) return null
+    saved.skulls === undefined ? start.skulls : listOf<Skull>(saved.skulls, onFloor, skullCount)
+  const bossCount = (list: Skull[]) => list.filter((s) => s.boss === true).length
+  if (!skulls || skulls.length !== skullCount || bossCount(skulls) !== bossCount(start.skulls))
+    return null
   const gazes = saved.gazes === undefined ? [] : listOf<Gaze>(saved.gazes, isLeaning, skullCount)
   if (!gazes) return null
   const onBridge = (value: unknown): value is Point =>
@@ -412,7 +415,7 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
     kegs: kegs.map(({ x, y, fuse, lit }) => ({ x, y, fuse, lit })),
     bars: bars.map(({ x, y, dir, length, level, heat }) => ({ x, y, dir, length, level, heat })),
     held: held.map(({ id, up }) => ({ id, up })),
-    skulls: skulls.map(({ x, y }) => ({ x, y })),
+    skulls: skulls.map(({ x, y, boss }) => ({ x, y, ...(boss && { boss }) })),
     gazes: gazes.map(({ x, y, direction }) => ({ x, y, direction })),
     scorched: scorched.map(({ x, y }) => ({ x, y })),
     trams: (savedTrams as TramSpot[]).map(({ id, at, dir }) => ({ id, at, dir })),

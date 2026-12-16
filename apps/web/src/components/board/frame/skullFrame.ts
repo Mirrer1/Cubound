@@ -169,6 +169,7 @@ export type SkullScene = ReturnType<typeof skullScene>
 
 export interface SkullLook extends SkullPose {
   on: boolean
+  boss: boolean // 집으로 가는 해골의 다른 색
   glow: number // 어둠 속 눈 점 세기
   hop: number // 바닥에서 뜬 px
   lift: number // 재시작에 처음 자리 위로 뜬 층 수
@@ -178,6 +179,7 @@ export interface SkullLook extends SkullPose {
 export const NO_SKULL: SkullLook = {
   ...SKULL_REST,
   on: false,
+  boss: false,
   glow: GLOW,
   hop: 0,
   lift: 0,
@@ -268,12 +270,12 @@ const grabLook = (face: Direction, heading: number, s: number, glided: boolean):
   }
 }
 
-// 붙잡던 자세 held를 펴며 다시 앞을 보는 모습
-const loosenLook = (held: SkullLook, t: number): SkullLook => {
+// 붙잡던 자세 held를 펴며 heading 쪽을 보는 모습
+const loosenLook = (held: SkullLook, t: number, heading: number): SkullLook => {
   const p = smooth(t)
   return {
     ...held,
-    heading: lerp(held.heading, 0, p),
+    heading: lerp(held.heading, heading, p),
     near: lerp(held.near, 0, p),
     lean: lerp(held.lean, 0, p),
     eye: lerp(held.eye, 1, p),
@@ -284,7 +286,11 @@ const loosenLook = (held: SkullLook, t: number): SkullLook => {
 const releaseLook = (face: Direction, s: number): SkullLook =>
   s <= SKULL.letGo
     ? wriggleLook(face, s)
-    : loosenLook(wriggleLook(face, SKULL.letGo), clamp01((s - SKULL.letGo) / SKULL.release))
+    : loosenLook(
+        wriggleLook(face, SKULL.letGo),
+        clamp01((s - SKULL.letGo) / SKULL.release),
+        AIM[face].angle,
+      )
 
 const OFFSET: Record<Direction, Point> = {
   up: { x: 0, y: -1 },
@@ -309,8 +315,9 @@ const isGlided = ({ game, grabFrom }: SkullScene, { event, end }: Motion) =>
   end === grabFrom &&
   faceToward(event.from, event.to) === faceToward(event.to, game.player)
 
-// 칸 하나에 멈춰 선 해골 모습, 이 수에 걸어오거나 밀려 오는 동안의 도착 칸은 제외
-export const skullLookOf = (scene: SkullScene, p: Point): SkullLook => {
+const isBoss = (state: GameState, p: Point) => state.skulls.some((s) => s.boss && same(s, p))
+
+const standingLook = (scene: SkullScene, p: Point): SkullLook => {
   const { before, game, events, dropping, s } = scene
   const now = has(game.skulls, p)
   if (dropping) {
@@ -320,6 +327,7 @@ export const skullLookOf = (scene: SkullScene, p: Point): SkullLook => {
         ? heldLook(faceToward(p, before.player))
         : { ...REST, heading: swing('down', gazeOf(before, p), 1) },
       scene.restore,
+      0,
     )
     if (!now) return left ? { ...old, opacity: 1 - scene.restore } : NO_SKULL
     if (left) return old
@@ -349,12 +357,19 @@ export const skullLookOf = (scene: SkullScene, p: Point): SkullLook => {
     const glided = motion !== undefined && isGlided(scene, motion)
     return grabLook(face, heading, s - (scene.grabFrom ?? 0), glided)
   }
-  if (blocked) return crumbleLook(s, SKULL.stuck)
+  if (blocked) return { ...crumbleLook(s, SKULL.stuck), heading: swing('down', gazeOf(game, p), 1) }
   if (!has(grabbers(game), p)) {
     const from = motion ? gazeOf(game, p) : gazeOf(before, p)
     return { ...REST, heading: swing(from, gazeOf(game, p), smooth(clamp01(s / SKULL.turn))) }
   }
   return wriggled ? wriggleLook(face, s) : heldLook(face)
+}
+
+// 칸 하나에 멈춰 선 해골 모습, 이 수에 걸어오거나 밀려 오는 동안의 도착 칸은 제외
+export const skullLookOf = (scene: SkullScene, p: Point): SkullLook => {
+  const look = standingLook(scene, p)
+  if (!look.on) return look
+  return { ...look, boss: isBoss(has(scene.game.skulls, p) ? scene.game : scene.before, p) }
 }
 
 export interface SkullFrame {
@@ -368,6 +383,7 @@ export interface SkullFrame {
   sunk: boolean // 떠난 칸 높이 아래로 내려간 동안
   ground: number // 그림자 진하기, 층 사이에 뜬 동안 옅어짐
   pushed: boolean
+  boss: boolean
   look: SkullLook
 }
 
@@ -439,6 +455,7 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
     toLevel,
     sunk: level < fromLevel,
     pushed,
+    boss: isBoss(scene.game, event.to),
     ground: 1 - clamp01(4 * Math.min(frac, 1 - frac)),
     look: { ...look, heading, hop },
   }

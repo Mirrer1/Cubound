@@ -987,6 +987,24 @@ describe('restoreSession 해골', () => {
     expect(restoreSession(toSession(walked), LURE_STAGE)).toEqual(walked)
   })
 
+  it('밀린 보스 해골을 보스로 이어간다', () => {
+    const stage: Stage = {
+      ...LURE_STAGE,
+      entities: LURE_STAGE.entities.map((e) => (e.type === 'skull' ? { ...e, boss: true } : e)),
+    }
+    const pushed = played(stage, ['right'])
+
+    expect(pushed.skulls).toEqual([{ x: 2, y: 1, boss: true }])
+    expect(restoreSession(toSession(pushed), stage)).toEqual(pushed)
+  })
+
+  it('보스 해골 수가 판과 다르면 버린다', () => {
+    const session = toSession(walked)
+    const skulls = [{ x: 3, y: 0, boss: true as const }]
+
+    expect(restoreSession({ ...session, skulls }, LURE_STAGE)).toBeNull()
+  })
+
   it('해골 수가 판과 다르거나 바닥 없는 칸에 있으면 버린다', () => {
     const session = toSession(walked)
 

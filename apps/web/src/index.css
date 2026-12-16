@@ -441,6 +441,18 @@ html[data-cycle='5'] {
   --color-floor-8-right: #a7a2b1;
 }
 
+/* 집으로 가는 보스 해골, 그 그림 안에서만 바꾸는 해골 색 */
+[data-skull='boss'] {
+  --color-skull: #574d66;
+  --color-skull-left: #342d3f;
+  --color-skull-right: #463d53;
+  --color-skull-jaw: #4d445b;
+  --color-skull-jaw-left: #2c2635;
+  --color-skull-jaw-right: #3c3448;
+  --color-skull-socket: #120d18;
+  --color-skull-eye: #ff8fb4;
+}
+
 /* 판 칸 어둠 세기, 막 조각과 덮개 진하기에 곱하는 값 */
 @property --veil {
   syntax: '<number>';

@@ -218,18 +218,18 @@ describe('skullLookOf', () => {
     expect(moved.slice(top).every((v, i, all) => i === 0 || v <= all[i - 1] + 1e-9)).toBe(true)
   })
 
-  it('걸은 해골은 가는 쪽을 본 채 바로 서고 다음 수에도 그대로 보다가 밝아지면 앞을 본다', () => {
+  it('걸은 해골은 가는 쪽을 본 채 바로 서고 다음 수와 밝아진 뒤에도 그대로 본다', () => {
     const first = walk()
     const stay = { ...first, prev: first.game, events: [] }
-    const dawn = play({ ...first.game, moves: 7 }, 'up')
-    const back = dawn.game.skulls[0]
+    const day = { ...first.game, moves: 8 }
+    const dawn = { prev: first.game, game: day, events: [] }
 
     expect(skullLookOf(sceneAt(first, 0, false), { x: 3, y: 1 })).toMatchObject({
       heading: 90,
       lean: 0,
     })
     expect(skullLookOf(sceneAt(stay, 0.1), { x: 3, y: 1 }).heading).toBe(90)
-    expect(skullLookOf(sceneAt(dawn, 0, false), back).heading).toBe(0)
+    expect(skullLookOf(sceneAt(dawn, 0.1), { x: 3, y: 1 }).heading).toBe(90)
   })
 
   it('밀려 와 붙잡는 해골은 다시 붙은 뒤부터 고개를 돌린다', () => {
@@ -241,13 +241,23 @@ describe('skullLookOf', () => {
     expect(turn(SKULL.slide + SKULL.mend - 0.01)).toBeGreaterThan(0.1)
   })
 
-  it('밝아져 놓은 해골은 물러앉으며 다시 앞을 본다', () => {
+  it('밝아져 놓은 해골은 큐브 쪽을 본 채 물러앉는다', () => {
     const held = grab().game
     const last = play({ ...held, moves: 7 }, 'left')
     const look = skullLookOf(sceneAt(last, 0, false), { x: 2, y: 1 })
 
     expect(last.events).toContainEqual({ type: 'released', at: [{ x: 2, y: 1 }] })
-    expect(look).toMatchObject({ heading: 0, near: 0, lean: 0 })
+    expect(look).toMatchObject({ heading: 90, near: 0, lean: 0 })
+  })
+
+  it('밀리거나 막힌 해골은 보던 쪽을 본 채 갈라졌다 붙는다', () => {
+    const gazes = [{ x: 1, y: 1, direction: 'left' as const }]
+    const pushed = play(at({ skulls: [{ x: 1, y: 1 }], gazes }), 'right')
+    const blocked: GameEvent[] = [{ type: 'blocked', direction: 'right', skull: true }]
+    const stuck = { ...pushed, game: pushed.prev, events: blocked }
+
+    expect(movingSkulls(sceneAt(pushed, 0.2))[0].look.heading).toBe(90)
+    expect(skullLookOf(sceneAt(stuck, 0.2), { x: 1, y: 1 }).heading).toBe(90)
   })
 
   it('버둥대던 자세에서 그대로 이어 놓는다', () => {
@@ -308,6 +318,36 @@ describe('skullLookOf', () => {
     expect(skullLookOf(scene, { x: 4, y: 1 }).lift).toBeGreaterThan(0)
     expect(skullLookOf(scene, { x: 3, y: 1 }).opacity).toBeLessThan(1)
     expect(skullLookOf(scene, { x: 2, y: 1 })).toEqual(NO_SKULL)
+  })
+})
+
+describe('보스 해골 표시', () => {
+  const start = at({
+    moves: 4,
+    skulls: [
+      { x: 4, y: 1 },
+      { x: 3, y: 0, boss: true },
+    ],
+  })
+  const step = play(start, 'right')
+
+  it('걷는 동안과 멈춘 칸에서 보스만 보스다', () => {
+    const rest = sceneAt(step, 0, false)
+
+    expect(movingSkulls(sceneAt(step, 0.1)).map((f) => [f.to, f.boss])).toEqual([
+      [{ x: 2, y: 0 }, true],
+      [{ x: 3, y: 1 }, false],
+    ])
+    expect(skullLookOf(rest, { x: 2, y: 0 }).boss).toBe(true)
+    expect(skullLookOf(rest, { x: 3, y: 1 }).boss).toBe(false)
+  })
+
+  it('다시 시작할 때 떠나는 자리와 내려앉는 자리 모두 보스다', () => {
+    const scene = { ...sceneAt({ prev: step.game, game: start, events: [] }, 0), dropping: true }
+
+    expect(skullLookOf(scene, { x: 2, y: 0 }).boss).toBe(true)
+    expect(skullLookOf(scene, { x: 3, y: 0 }).boss).toBe(true)
+    expect(skullLookOf(scene, { x: 4, y: 1 }).boss).toBe(false)
   })
 })
 

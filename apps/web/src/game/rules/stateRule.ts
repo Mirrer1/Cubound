@@ -107,7 +107,9 @@ export const createState = (stage: Stage): GameState => ({
       : [],
   ),
   held: [],
-  skulls: stage.entities.filter((e) => e.type === 'skull').map(({ x, y }) => ({ x, y })),
+  skulls: stage.entities.flatMap((e) =>
+    e.type === 'skull' ? [{ x: e.x, y: e.y, ...(e.boss && { boss: e.boss }) }] : [],
+  ),
   gazes: [],
   trams: trams(stage).map(({ id, cells, dir, x, y }) => ({
     id,

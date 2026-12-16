@@ -33,6 +33,19 @@ const LANE: Stage = {
   entities: [{ type: 'skull', x: 5, y: 0 }],
 }
 
+// 윗줄 보스 해골 (0,0)이 오른쪽 끝 집 (6,0)으로 가는 길, 큐브는 떨어진 아랫줄
+const RACE: Stage = {
+  ...FIELD,
+  heights: [
+    [0, 0, 0, 0, 0, 0, 0],
+    [-1, -1, -1, -1, -1, -1, -1],
+    [0, 0, 0, 0, 0, 0, 0],
+  ],
+  start: { x: 0, y: 2 },
+  goal: { x: 6, y: 0 },
+  entities: [{ type: 'skull', x: 0, y: 0, boss: true }],
+}
+
 // 어둠 첫 수부터 두는 상태
 const DARK: Partial<GameState> = { moves: 4 }
 
@@ -245,6 +258,123 @@ describe('move 해골 걷기', () => {
   })
 })
 
+describe('move 보스 해골', () => {
+  const boss = (x: number, y = 0) => ({ x, y, boss: true as const })
+  const spots = (state: GameState) => {
+    const path: Direction[] = ['right', 'left', 'right', 'left', 'right']
+    return path.map((_, i) => {
+      const [{ x, y }] = run(state, path.slice(0, i + 1)).state.skulls
+      return [x, y]
+    })
+  }
+
+  it('보스 표시를 담는다', () => {
+    expect(createState(RACE).skulls).toEqual([boss(0)])
+  })
+
+  it('어둠에 둔 수마다 큐브가 아니라 집 쪽으로 한 칸 걷고 밝아지면 멈춘다', () => {
+    expect(spots(at(RACE, DARK))).toEqual([
+      [1, 0],
+      [2, 0],
+      [3, 0],
+      [4, 0],
+      [4, 0],
+    ])
+  })
+
+  it('집 앞에 닿으면 남은 어둠에도 그 자리를 막는다', () => {
+    expect(spots(at(RACE, { ...DARK, skulls: [boss(3)] })).slice(0, 4)).toEqual([
+      [4, 0],
+      [5, 0],
+      [5, 0],
+      [5, 0],
+    ])
+  })
+
+  it('집보다 낮은 옆 칸을 지나 집으로 들어갈 수 있는 칸까지 간다', () => {
+    const ledge: Stage = {
+      ...RACE,
+      heights: [
+        [1, 0, 1],
+        [1, 1, 1],
+        [-1, -1, -1],
+        [0, 0, 0],
+      ],
+      start: { x: 0, y: 3 },
+      goal: { x: 2, y: 0 },
+    }
+
+    expect(spots(at(ledge, DARK)).slice(0, 4)).toEqual([
+      [0, 1],
+      [1, 1],
+      [2, 1],
+      [2, 1],
+    ])
+  })
+
+  it('큐브나 상자가 길을 다 막으면 제자리다', () => {
+    const boxes = [{ x: 2, y: 0 }]
+
+    expect(move(at(RACE, { ...DARK, boxes }), 'right').state.skulls).toEqual([boss(0)])
+    expect(move(at(RACE, { ...DARK, player: { x: 2, y: 0 } }), 'left').state.skulls).toEqual([
+      boss(0),
+    ])
+  })
+
+  it('옆에 선 큐브를 물지 않는다', () => {
+    const beside = at(RACE, { ...DARK, player: { x: 1, y: 0 } })
+
+    expect(grabbers(beside)).toEqual([])
+    expect(move(beside, 'right').state.player).toEqual({ x: 2, y: 0 })
+  })
+
+  it('밀려도 보스로 남고 큐브가 비킨 뒤 다시 집으로 간다', () => {
+    const pushed = move(at(RACE, { player: { x: 3, y: 0 }, skulls: [boss(2)] }), 'left').state
+    const passed = at(RACE, { ...DARK, skulls: pushed.skulls })
+
+    expect(pushed.skulls).toEqual([boss(1)])
+    expect(move(passed, 'right').state.skulls).toEqual([boss(2)])
+  })
+
+  it('다른 해골보다 먼저 걷고 떠난 칸은 뒤 해골이 이어 걷는다', () => {
+    const cross: Stage = {
+      ...RACE,
+      heights: [
+        [-1, -1, 0, -1, -1],
+        [0, 0, 0, 0, 0],
+        [-1, -1, 0, -1, -1],
+        [-1, -1, 0, -1, -1],
+      ],
+      start: { x: 2, y: 3 },
+      goal: { x: 4, y: 1 },
+    }
+    const walked = (x: number, y: number) =>
+      move(at(cross, { ...DARK, skulls: [{ x, y }, boss(1, 1)] }), 'up').state.skulls
+
+    expect(walked(2, 0)).toEqual([{ x: 2, y: 0 }, boss(2, 1)])
+    expect(walked(0, 1)).toEqual([{ x: 1, y: 1 }, boss(2, 1)])
+  })
+
+  it('집 앞에 멈춘 보스는 다른 해골에게 벽이다', () => {
+    const stage: Stage = {
+      ...RACE,
+      heights: [
+        [-1, -1, 0, -1],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+      ],
+      start: { x: 0, y: 1 },
+      goal: { x: 2, y: 0 },
+    }
+    const skulls = [{ x: 3, y: 1 }, boss(2, 1)]
+
+    expect(move(at(stage, { ...DARK, skulls }), 'down').state.skulls).toEqual([
+      { x: 3, y: 2 },
+      boss(2, 1),
+    ])
+  })
+})
+
 describe('move 해골과 다른 요소', () => {
   it('상자와 화약통과 막대를 해골이 선 칸으로 밀 수 없다', () => {
     const skulls = [{ x: 3, y: 0 }]
@@ -377,16 +507,23 @@ describe('move 해골에게 붙잡힘', () => {
 })
 
 describe('move 해골이 보는 쪽', () => {
-  it('걸으면 가는 쪽, 붙잡으면 큐브 쪽을 보고 밝아지면 앞을 본다', () => {
+  it('걸으면 가는 쪽, 붙잡으면 큐브 쪽을 보고 밝아져도 그대로 본다', () => {
     const walked = move(at(FIELD, DARK), 'up').state
     const caught = move(at(FIELD, { ...DARK, skulls: [{ x: 3, y: 1 }] }), 'right').state
 
     expect(walked.gazes).toEqual([{ x: 5, y: 1, direction: 'left' }])
     expect(caught.gazes).toEqual([{ x: 2, y: 1, direction: 'left' }])
-    expect(run(caught, ['left', 'left', 'left']).state.gazes).toEqual([])
+    expect(run(caught, ['left', 'left', 'left', 'left']).state.gazes).toEqual(caught.gazes)
   })
 
-  it('멈춰 있는 해골은 보던 쪽을 어둠 동안 그대로 본다', () => {
+  it('밀린 해골은 보던 쪽을 그대로 본다', () => {
+    const gazes = [{ x: 1, y: 1, direction: 'up' as const }]
+    const { state } = move(at(FIELD, { skulls: [{ x: 1, y: 1 }], gazes }), 'right')
+
+    expect(state.gazes).toEqual([{ x: 2, y: 1, direction: 'up' }])
+  })
+
+  it('멈춰 있는 해골은 보던 쪽을 그대로 본다', () => {
     const gazes = [{ x: 5, y: 0, direction: 'up' as const }]
     const stuck = at({ ...LANE, heights: [[0, 0, 0, -1, 0, 0], LANE.heights[1]] }, DARK)
 

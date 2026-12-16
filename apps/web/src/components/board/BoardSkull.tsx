@@ -7,6 +7,7 @@ interface BoardSkullProps {
   x: number
   y: number // 발밑 칸 윗면 가운데
   pose: SkullPose
+  boss: boolean
   glow: number // 어둠 속 눈 점 세기
   hop: number // 바닥에서 뜬 px
   ground?: number // 그림자 진하기
@@ -18,6 +19,7 @@ const BoardSkull = ({
   x,
   y,
   pose,
+  boss,
   glow,
   hop,
   ground = 1,
@@ -32,7 +34,7 @@ const BoardSkull = ({
   const body = useLoop(loops.body, cycle, at, chatter !== null)
 
   return (
-    <g transform={`translate(${x} ${y})`}>
+    <g transform={`translate(${x} ${y})`} data-skull={boss ? 'boss' : undefined}>
       <path d={shape.shadow.d} fill="black" fillOpacity={shape.shadow.opacity * ground} />
       <g transform={hop !== 0 ? `translate(0 ${-hop})` : undefined}>
         <g ref={body}>

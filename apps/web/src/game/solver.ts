@@ -111,7 +111,13 @@ const stateKey = (state: GameState, deep = true) => {
       ? [`${state.moves % NIGHT_CYCLE}`, state.entry ? `${state.entry.x},${state.entry.y}` : '']
       : []),
     // 같은 자리라도 해골 자리와 다음 어둠까지 남은 수가 다르면 다른 상태
-    ...(state.skulls.length > 0 ? [`${state.moves % NIGHT_CYCLE}`, points(state.skulls)] : []),
+    ...(state.skulls.length > 0
+      ? [
+          `${state.moves % NIGHT_CYCLE}`,
+          points(state.skulls.filter((s) => !s.boss)),
+          points(state.skulls.filter((s) => s.boss)),
+        ]
+      : []),
     // 깊어지는 늪은 빠진 횟수에 따라 달라지는 앞으로 드는 수
     ...(deep && state.stage.rules?.swampDeepen ? [`${state.sinks}`] : []),
     // 자리 집합만으로는 갈리지 않는 묶인 배와 자유 배의 맞바꿈

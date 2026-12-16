@@ -281,6 +281,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
             x={skull.x}
             y={skull.y}
             pose={skull.look}
+            boss={skull.boss}
             glow={skull.look.glow}
             hop={skull.look.hop}
             ground={skull.ground}

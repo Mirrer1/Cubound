@@ -485,6 +485,7 @@ const BoardCell = ({
             x={x}
             y={y - skull.lift * TILE.layer}
             pose={skull}
+            boss={skull.boss}
             glow={skull.glow}
             hop={skull.hop}
             night={cellVeil}

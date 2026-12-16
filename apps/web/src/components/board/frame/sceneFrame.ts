@@ -319,6 +319,7 @@ export const sceneFrame = ({
       toLevel: frame.toLevel,
       ground: frame.ground,
       pushed: frame.pushed,
+      boss: frame.boss,
       look: frame.look,
       // 앞쪽 높은 칸에서 뒤 칸으로 떨어지는 동안은 뒤 칸 순서, 떠난 칸 턱에 가리는 해골
       cell: frame.sunk && same(front, frame.from) ? frame.to : front,

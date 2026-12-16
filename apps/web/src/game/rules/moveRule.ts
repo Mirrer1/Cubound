@@ -155,7 +155,7 @@ const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveRes
     .map((lift) => ({ type: 'lift', id: lift.id, up: isLiftRaised(moved, lift.id) }))
 
   return {
-    state: gazeSkulls(moved, skullEvents),
+    state: gazeSkulls(moved, [...events, ...skullEvents]),
     events: [
       ...events,
       ...skullEvents,

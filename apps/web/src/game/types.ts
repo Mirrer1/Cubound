@@ -21,7 +21,7 @@ export type Entity = (
   | { type: 'sluice' }
   | { type: 'keg'; fuse?: true } // fuse는 불이 닿고 4수 뒤에 터지는 심지 화약통
   | { type: 'bar'; axis: 'x' | 'y' } // x, y는 두 칸 쇠막대의 왼쪽이나 위쪽 끝
-  | { type: 'skull' }
+  | { type: 'skull'; boss?: true } // boss는 어둠에 큐브 대신 집으로 걷고 물지 않는 해골
 ) &
   Point
 
@@ -146,6 +146,10 @@ export interface PlantedSeed extends Point {
   rises: number // 이미 솟은 층 수
 }
 
+export interface Skull extends Point {
+  boss?: true
+}
+
 export interface Gaze extends Point {
   direction: Direction
 }
@@ -170,8 +174,8 @@ export interface GameState {
   scorched: Point[] // 터진 화약통 자리, 그림에만 쓰는 값
   bars: Bar[]
   held: HeldLift[] // 막대가 걸쳐 제자리에 멈춘 엘리베이터 발판
-  skulls: Point[]
-  gazes: Gaze[] // 어둠에 고개를 돌린 해골, 그림에만 쓰는 값
+  skulls: Skull[]
+  gazes: Gaze[] // 고개를 돌린 해골, 그림에만 쓰는 값
   trams: TramSpot[]
   swamps: Point[] // 남아 있는 늪 칸, 상자가 가라앉은 칸은 제외
   mushrooms: Point[] // 남아 있는 버섯 칸, 시드는 판에서 밟힌 칸은 제외

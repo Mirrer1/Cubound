@@ -314,6 +314,14 @@ describe('ambientCells', () => {
     expect([...picked].sort()).toEqual(['2-2', '4-1'])
   })
 
+  it('턱 딱딱은 뒤돌아 선 해골 제외', () => {
+    const gazes = [{ x: 2, y: 2, direction: 'up' as const }]
+    const game = { ...createState(SKULLS), gazes }
+    const picked = Array.from({ length: 20 }, (_, i) => ambientCells(game, 'jaw', i, 1).map(key)[0])
+
+    expect([...new Set(picked)]).toEqual(['4-1'])
+  })
+
   it('빈 땅 연출은 해골이 지금 선 칸 제외', () => {
     const game = { ...createState(SKULLS), skulls: [{ x: 3, y: 3 }] }
     for (let round = 0; round < 30; round++) {

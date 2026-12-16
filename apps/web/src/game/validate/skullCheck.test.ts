@@ -32,6 +32,18 @@ describe('checkSkulls', () => {
     expect(errorsOf({ ...SKULL_VALID, entities, cracks: ['2..', '...'] })).toEqual([])
   })
 
+  it('보스 해골은 한 판에 하나고 boss는 true만 쓴다', () => {
+    const mark = (...marks: unknown[]) =>
+      errorsOf({
+        ...SKULL_VALID,
+        entities: SKULL_VALID.entities.map((e, i) => ({ ...e, boss: marks[i] })),
+      })
+
+    expect(mark(true)).toEqual([])
+    expect(mark(true, true)).toContain('보스 해골이 둘 이상이다')
+    expect(mark(false)).toContain('entities[0]의 boss는 true여야 한다')
+  })
+
   it('얼음, 늪, 버섯, 물, 바람, 그림자 다리와 한 판에 둘 수 없다', () => {
     const on = (extra: object) => errorsOf({ ...SKULL_VALID, ...extra })
 

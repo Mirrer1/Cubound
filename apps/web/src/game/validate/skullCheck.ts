@@ -11,6 +11,12 @@ const BANNED_ENTITIES: [string, string][] = [
 export const checkSkulls = ({ data, entities, add }: CheckContext) => {
   if (!entities.some((e) => isObject(e) && e.type === 'skull')) return
 
+  const isBoss = (e: unknown) => isObject(e) && e.type === 'skull' && e.boss !== undefined
+  entities.forEach((e, i) => {
+    if (isBoss(e) && isObject(e) && e.boss !== true) add(`entities[${i}]의 boss는 true여야 한다`)
+  })
+  if (entities.filter(isBoss).length > 1) add('보스 해골이 둘 이상이다')
+
   if (data.ice !== undefined) add('해골 판에 얼음이 있다')
   if (data.swamp !== undefined) add('해골 판에 늪이 있다')
   if (data.mushroom !== undefined) add('해골 판에 버섯이 있다')

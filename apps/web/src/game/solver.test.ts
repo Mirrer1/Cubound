@@ -879,6 +879,26 @@ describe('solve 해골', () => {
     expect(solve({ ...LURE_STAGE, id: 'test-day' }).status).toBe('unsolvable')
   })
 
+  it('보스 해골이 먼저 집 앞을 막으면 못 푼다', () => {
+    // 큐브가 7수에 닿는 집 앞 (5,0)으로 윗줄 (x,0)의 보스 해골도 가는 판
+    const race = (x: number): Stage => ({
+      version: 1,
+      id: '22-1',
+      heights: [
+        [0, 0, 0, 0, 0, 0, 0],
+        [-1, -1, -1, -1, -1, 0, -1],
+        [0, 0, 0, 0, 0, 0, -1],
+      ],
+      start: { x: 0, y: 2 },
+      goal: { x: 6, y: 0 },
+      entities: [{ type: 'skull', x, y: 0, boss: true }],
+    })
+
+    expect(solve(race(2))).toMatchObject({ status: 'solved', moves: 8 })
+    expect(solve(race(3)).status).toBe('unsolvable')
+    expect(solve({ ...race(3), id: 'test-day' })).toMatchObject({ status: 'solved', moves: 8 })
+  })
+
   it('같은 자리라도 어둠 박자가 다르면 다른 상태로 본다', () => {
     // 두 칸을 오가는 큐브, 해골과 골은 떨어진 칸
     const apart: Stage = {

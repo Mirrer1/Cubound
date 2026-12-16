@@ -266,6 +266,10 @@ const braziersOf = (game: GameState) =>
     ),
   )
 
+// 입이 안 보이는 뒷모습, 턱이 밑에서 떨려 보이는 해골
+const isTurned = (game: GameState, p: Point) =>
+  game.gazes.some((g) => same(g, p) && (g.direction === 'up' || g.direction === 'left'))
+
 // 연출이 일어날 수 있는 칸, 큐브 칸과 상하좌우 칸 제외, 찬 김은 모든 얼음 돌
 const candidates = (game: GameState, kind: AmbientKind) => {
   const cells =
@@ -280,7 +284,7 @@ const candidates = (game: GameState, kind: AmbientKind) => {
             : kind === 'brazierSmoke' || kind === 'brazierSpark'
               ? braziersOf(game)
               : kind === 'jaw'
-                ? game.skulls
+                ? game.skulls.filter((p) => !isTurned(game, p))
                 : game.stage.heights.flatMap((row, y) =>
                     row.flatMap((_, x) => (isBare(game, { x, y }) ? [{ x, y }] : [])),
                   )
