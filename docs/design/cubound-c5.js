@@ -90,15 +90,20 @@
     out.push(...knob(ends[1], -ko), ...knob(ends[1], ko));
     return out; };
   const JW = 0.24;
-  const jawPart = (X, Y, a, z0, jo) => { const J = K5.jaw, out = box3(X, Y, -JW, JW, HA - 0.42, HA - 0.02, z0 + 5.5 - jo, 5.5, J.t, J.l, J.r, a);
-    [-0.16, -0.08, 0, 0.08, 0.16].forEach(u => out.push(faceL(X, Y, HA - 0.02, u - 0.018, u + 0.018, z0 + 0.8 - jo, z0 + 4.4 - jo, mix(J.l, '#000000', 0.24), a)));
+  // jv = jaw pushed forward (toward the face side) in cells — 붙잡기 · 턱 물기. back = the face looks toward −v (away from the camera): the jaw sits on the
+  // back side and the face details are on the hidden face, so only plain bone faces show
+  const jawPart = (X, Y, a, z0, jo, jv, back) => { const J = K5.jaw, f = jv || 0;
+    if (back) return box3(X, Y, -JW, JW, -(HA - 0.02) - f, -(HA - 0.42) - f, z0 + 5.5 - jo, 5.5, J.t, J.l, J.r, a);
+    const out = box3(X, Y, -JW, JW, HA - 0.42 + f, HA - 0.02 + f, z0 + 5.5 - jo, 5.5, J.t, J.l, J.r, a);
+    [-0.16, -0.08, 0, 0.08, 0.16].forEach(u => out.push(faceL(X, Y, HA - 0.02 + f, u - 0.018, u + 0.018, z0 + 0.8 - jo, z0 + 4.4 - jo, mix(J.l, '#000000', 0.24), a)));
     return out; };
   // cranium = face chunk (5–22px, eyes · nose) + crown chunk (22–27px) with two dog-bones lying flat in an X on top (27–29.5px)
   // crack: a vertical split through the right eye (upper face, 10–22px) — right piece sits 1.5px lower, the gap shows the cut face; a chip off the lower-left corner
   const CUT = () => mix(K5.bone.t, K5.bone.l, 0.35);
-  const facePart = (X, Y, a, z0, hollow, crack) => {
+  const facePart = (X, Y, a, z0, hollow, crack, back) => {
     const out = [], B = K5.bone, A = HA, top = hollow ? CUT() : B.t, uc = 0.13, g = 0.012, dz = 1.5;
     const eyesN = [[-0.2, -0.065], [0.065, 0.2]];
+    if (back) { out.push(...box3(X, Y, -A, A, -A, A, z0 + 22, 17, top, B.l, B.r, a)); return { out, dots: () => [], eyesOnly: () => [] }; }
     if (!crack) {
       out.push(...box3(X, Y, -A, A, -A, A, z0 + 22, 17, top, B.l, B.r, a));
       eyesN.forEach(([e0, e1]) => out.push(faceL(X, Y, A, e0, e1, z0 + 13.5, z0 + 22, K5.sock, a)));
@@ -112,7 +117,7 @@
     }
     out.push(faceL(X, Y, A, -0.035, 0.035, z0 + 9.5, z0 + 12.2, mix(B.l, '#000000', 0.38), a));
     const eyes = eyesN.map(([e0, e1]) => [e0, e1, z0 + 13.5, z0 + 22]);
-    const dots = op => eyes.map(([e0, e1, h0, h1]) => { const m = (e0 + e1) / 2, hm = (h0 + h1) / 2; return faceL(X, Y, A, m - 0.03, m + 0.03, hm - 1.7, hm + 1.7, K5.glowEye, op); });
+    const dots = (op, k) => eyes.map(([e0, e1, h0, h1]) => { const m = (e0 + e1) / 2, hm = (h0 + h1) / 2, s = k || 1; return faceL(X, Y, A, m - 0.03 * s, m + 0.03 * s, hm - 1.7 * s, hm + 1.7 * s, K5.glowEye, op); });
     return { out, dots, eyesOnly: () => eyes.map(([e0, e1, h0, h1]) => faceL(X, Y, A, e0, e1, h0, h1, K5.sock, 1)) };
   };
   // dog-bone lying flat on the crown: 0.5칸 · bar 0.07 × 1.8px · knobs 0.13칸 × 3px with a lighter round cap (0.08칸 × 0.6px), two per end
@@ -127,9 +132,9 @@
       ...box3(X, Y, -A + 0.04, A - 0.04, -A + 0.04, A - 0.04, z0 + 26, 2, lt(B.t, 0.15), lt(B.l, 0.12), lt(B.r, 0.12), a)];
     if (bones) out.push(...flatBone(X, Y, 'u', z0 + 26, a));
     return out; };
-  const head = (X, Y, a, o) => { o = o || {}; const jo = o.jaw || 0, out = jawPart(X, Y, a, 0, jo), F = facePart(X, Y, a, o.fz || 0);
+  const head = (X, Y, a, o) => { o = o || {}; const jo = o.jaw || 0, jv = o.jv || 0, out = jawPart(X, Y, a, 0, jo, jv, o.back), F = facePart(X, Y, a, o.fz || 0, false, false, o.back);
     out.push(...F.out);
-    if (jo > 0) out.push(faceL(X, Y, HA - 0.02, -JW, JW, 5.5 - jo, 5.5, K5.sock, a));
+    if (jo > 0 && !o.back) out.push(faceL(X, Y, HA - 0.02 + jv, -JW, JW, 5.5 - jo, 5.5, K5.sock, a));
     const cp = pt(X, Y, o.cu || 0, o.cv || 0, 0); out.push(...crownPart(cp[0], cp[1], a, o.cz || 0, !o.noBones));
     return { out, C: F }; };
   // two halves split at u = uc (through the right eye). each half is one sheared prism: bottom fixed, top pushed outward by tilt (u shift grows with height)
@@ -150,6 +155,11 @@
       prism(tu[0], tu[1], -A + 0.04, A - 0.04, 24, 26, { t: lt(B.t, 0.15), l: lt(B.l, 0.12), r: lt(B.r, 0.12) }, side < 0);
     });
     return out; };
+  // screen-space pose helpers: lean shears the head toward the face (+v) — a point h px above the base moves lean × h/30 칸 ·
+  // mirror flips around the anchor x (pt(u, v) ↔ pt(v, u)); withFace swaps the bone / jaw side tones while drawing so the mirrored head keeps light from the same side
+  const leanPolys = (L, X, Y, lean) => !lean ? L : L.map(q => q.d ? Object.assign({}, q, { d: q.d.split(' ').map(t => { const [x, y] = t.split(',').map(Number), k = Math.max(0, Y - y) / 30 * lean; return r1(x - k * TW / 2) + ',' + r1(y + k * TH / 2); }).join(' ') }) : q);
+  const mirrorPolys = (L, X) => L.map(q => q.d ? Object.assign({}, q, { d: q.d.split(' ').map(t => { const [x, y] = t.split(',').map(Number); return r1(2 * X - x) + ',' + y; }).join(' ') }) : q);
+  const withFace = (face, fn) => { if (face !== 'u') return fn(); const sw = k => { const t = k.l; k.l = k.r; k.r = t; }; sw(K5.bone); sw(K5.jaw); try { return fn(); } finally { sw(K5.bone); sw(K5.jaw); } };
   const skull = (cx, cy, o, ctx) => {
     const p = pt(cx, cy, o.u || 0, o.v || 0, o.z || 0), X = p[0], Y = p[1], a = o.o === undefined ? 1 : o.o, out = [];
     const shadow = (s, du, dv, k) => sh(P([pt(X, Y, (du || 0) - s, (dv || 0) - s), pt(X, Y, (du || 0) + s, (dv || 0) - s), pt(X, Y, (du || 0) + s, (dv || 0) + s), pt(X, Y, (du || 0) - s, (dv || 0) + s)]), '#000000', (k || 0.16) * a);
@@ -165,9 +175,15 @@
     }
     if (o.st === 'stack') { out.push(shadow(0.36)); const qb = pt(X, Y, 0.4, 0.08, 0); out.push(...head(X, Y, a, { noBones: 1 }).out, ...flatBone(qb[0], qb[1], 'v', 0, a)); return out; }
     out.push(shadow(0.36));
-    const H = head(X, Y, a, { jaw: o.jaw });
-    out.push(...H.out);
-    if (ctx && ctx.dark && o.mark) ctx.over.push(...head(X, Y, 0.2, { noBones: 1 }).out, ...flatBone(X, Y, 'u', 26, 0.45), ...H.C.eyesOnly(), ...H.C.dots(0.85));
+    // 붙잡기 · 턱으로 묾 (2026-12-09): face = which way the face looks — 'v' (default, +v) · 'u' (+u, mirrored) · '-v' (away from the camera, back view) · '-u' (back view mirrored)
+    // jv jaw pushed toward the face · lean forward bow toward the face · held = eye glow points 1.45× (or the number given) and full strength in darkness
+    const fc = o.face || 'v', mir = fc === 'u' || fc === '-u', back = fc[0] === '-';
+    const fix = L => { const q = leanPolys(L, X, Y, (o.lean || 0) * (back ? -1 : 1)); return mir ? mirrorPolys(q, X) : q; };
+    const pose = (al, ex) => withFace(mir ? 'u' : 'v', () => { const H = head(X, Y, al, Object.assign({ jaw: o.jaw, jv: o.jv || 0, back }, ex || {})); return { L: fix(H.out), C: H.C }; });
+    const M = pose(a);
+    out.push(...M.L);
+    // back view (face away from the camera): no ghost on top in darkness — it would sit over the cube in front of it; the faint cell light shows the body
+    if (ctx && ctx.dark && o.mark && !back) ctx.over.push(...pose(0.2, { noBones: 1 }).L, ...fix(flatBone(X, Y, 'u', 26, 0.45)), ...fix(M.C.eyesOnly()), ...fix(M.C.dots(o.held ? 1 : 0.85, o.held ? (typeof o.held === 'number' ? o.held : 1.45) : 1)));
     return out;
   };
   // 갈고리: low iron plate 0.8칸 × 1.5px (4장 쇠막대 흑철 #4C5259, tone()), one round hole for the chain, and ONE hook standing on a small cuff at the right corner
@@ -404,7 +420,8 @@
   };
   const drawObj = (o, cx, cy, ctx, fl) => {
     switch (o.t) {
-      case 'cube': { const p = pt(cx, cy, o.u || 0, o.v || 0); return (o.shadow ? [sh(P([pt(p[0], p[1], -0.3, -0.3), pt(p[0], p[1], 0.3, -0.3), pt(p[0], p[1], 0.3, 0.3), pt(p[0], p[1], -0.3, 0.3)]), '#000000', 0.2)] : []).concat(cubeAt(p[0], p[1], CS, o.z || 0, LV, tone(K5.cube), o.o)); }
+      // bound (붙잡힘, 0..1.6): the cube takes on the darkness violet #8E7CD6 · 30 % at 1 (pulses to 48 % on a struggle)
+      case 'cube': { const p = pt(cx, cy, o.u || 0, o.v || 0); return (o.shadow ? [sh(P([pt(p[0], p[1], -0.3, -0.3), pt(p[0], p[1], 0.3, -0.3), pt(p[0], p[1], 0.3, 0.3), pt(p[0], p[1], -0.3, 0.3)]), '#000000', 0.2)] : []).concat(cubeAt(p[0], p[1], CS, o.z || 0, LV, tone(o.bound ? mix(K5.cube, K5.violet, 0.3 * o.bound) : K5.cube), o.o)); }
       case 'box': { const p = pt(cx, cy, o.u || 0, o.v || 0); return (o.z ? [sh(P([pt(p[0], p[1], -0.3, -0.3, o.sz || 0), pt(p[0], p[1], 0.3, -0.3, o.sz || 0), pt(p[0], p[1], 0.3, 0.3, o.sz || 0), pt(p[0], p[1], -0.3, 0.3, o.sz || 0)]), '#000000', 0.25)] : []).concat(cubeAt(p[0], p[1], CS, o.z || 0, LV, tone(K5.box), o.o)); }
       case 'sw': return sw(cx, cy, o.pressed);
       case 'home': return o.old ? [quad(cx, cy, -0.31, 0.31, -0.31, 0.31, 0, '#4A4845'), quad(cx, cy, -0.23, 0.23, -0.23, 0.23, -1, '#2F2E2C')] : home(cx, cy);
