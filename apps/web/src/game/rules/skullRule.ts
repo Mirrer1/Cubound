@@ -61,15 +61,7 @@ const isWalkable = (state: GameState, p: Point) =>
 const riseOf = (state: GameState, from: Point, to: Point) =>
   (floorAt(state, to) ?? 0) - (floorAt(state, from) ?? 0)
 
-// 내려가기는 자유, 한 층 오르기는 그쪽에 기댄 사다리만
-const canStep = (state: GameState, from: Point, to: Point) => {
-  const rise = riseOf(state, from, to)
-  return (
-    rise <= 0 ||
-    (rise === 1 &&
-      state.leaningLadders.some((l) => same(l, from) && same(step(l, l.direction), to)))
-  )
-}
+const distance = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
 
 // ends까지 남은 걸음 수, 멈춰 선 해골 parked는 벽, 길 없는 칸은 Infinity
 const stepsTo = (state: GameState, ends: Point[], walkers: Point[], parked: Point[]) => {
@@ -83,7 +75,7 @@ const stepsTo = (state: GameState, ends: Point[], walkers: Point[], parked: Poin
     if (walkers.every(({ x, y }) => steps[y][x] < Infinity)) break
     for (const side of SIDES) {
       const from = step(to, side)
-      if (!isOpen(from) || !canStep(state, from, to)) continue
+      if (!isOpen(from)) continue
       steps[from.y][from.x] = steps[to.y][to.x] + 1
       queue.push(from)
     }
@@ -94,20 +86,18 @@ const stepsTo = (state: GameState, ends: Point[], walkers: Point[], parked: Poin
 // 집으로 들어갈 수 있는 옆 칸
 const homeDoors = (state: GameState) => {
   const { goal } = state.stage
-  return SIDES.map((side) => step(goal, side)).filter(
-    (p) => floorAt(state, p) !== null && canStep(state, p, goal),
-  )
+  return SIDES.map((side) => step(goal, side)).filter((p) => floorAt(state, p) !== null)
 }
 
-// ends에 가까운 해골부터 한 칸, 앞이 막힌 해골은 대기
+// ends에 가까운 해골부터 한 칸, 길이가 같으면 큐브에 곧게 가까워지는 쪽, 그다음 좌우
 const advance = (
   before: GameState,
   state: GameState,
   walkers: Skull[],
   ends: Point[],
   parked: Point[],
-): MoveResult => {
-  if (walkers.length === 0) return { state, events: [] }
+): MoveResult & { lost: Skull[] } => {
+  if (walkers.length === 0) return { state, events: [], lost: [] }
 
   const steps = stepsTo(state, ends, walkers, parked)
   const events: GameEvent[] = []
@@ -115,8 +105,10 @@ const advance = (
   walkers
     .filter((from) => steps(from) > 0 && steps(from) < Infinity)
     .map((from) => {
-      const closer = (to: Point) => steps(to) === steps(from) - 1 && canStep(state, from, to)
-      return { from, side: SIDES.findIndex((side) => closer(step(from, side))) }
+      const near = (side: Direction) => distance(step(from, side), state.player)
+      const sides = SIDES.filter((side) => steps(step(from, side)) === steps(from) - 1)
+      const [side] = sides.sort((a, b) => near(a) - near(b))
+      return { from, side: SIDES.indexOf(side) }
     })
     .sort((a, b) => steps(a.from) - steps(b.from) || a.side - b.side)
     .forEach(({ from, side }) => {
@@ -133,25 +125,85 @@ const advance = (
           : { type: 'skullWalked', from, to, rise },
       )
     })
+  return { state: next, events, lost: walkers.filter((from) => steps(from) === Infinity) }
+}
+
+const sideToward = (from: Point, sides: Direction[], player: Point) =>
+  [...sides].sort((a, b) => distance(step(from, a), player) - distance(step(from, b), player))[0]
+
+// 큐브까지 길이 없는 해골은 갈 수 있는 칸 중 큐브에 가장 가까운 자리로 한 칸
+// 그 자리에 닿았으면 큐브에 가까운 옆 칸으로 한 칸, 다음 수에 되돌아와 오가는 걸음, 사방이 막히면 움찔
+const wander = (
+  before: GameState,
+  state: GameState,
+  lost: Skull[],
+  parked: Point[],
+): MoveResult => {
+  const events: GameEvent[] = []
+  let next = state
+  lost.forEach((from) => {
+    const walls = [...parked, ...next.skulls.filter((s) => !same(s, from))]
+    const isOpen = (p: Point) => !walls.some((w) => same(w, p)) && isWalkable(next, p)
+    const region = [{ x: from.x, y: from.y }]
+    for (const p of region)
+      for (const side of SIDES) {
+        const q = step(p, side)
+        if (isOpen(q) && !region.some((r) => same(r, q))) region.push(q)
+      }
+    const best = Math.min(...region.map((p) => distance(p, next.player)))
+    const spots = region.filter((p) => distance(p, next.player) === best)
+    const steps = stepsTo(next, spots, [from], walls)
+    const sides = SIDES.filter((side) =>
+      distance(from, next.player) > best
+        ? steps(step(from, side)) === steps(from) - 1
+        : isOpen(step(from, side)),
+    )
+    const side = sideToward(from, sides, next.player)
+    if (!side) {
+      events.push({ type: 'skullStuck', at: from })
+      return
+    }
+    const to = step(from, side)
+    next = { ...next, skulls: next.skulls.map((s) => (same(s, from) ? { ...s, ...to } : s)) }
+    const rise = riseOf(state, from, to)
+    events.push(
+      isClosedDoor(before, to)
+        ? { type: 'skullWalked', from, to, rise, opened: true }
+        : { type: 'skullWalked', from, to, rise },
+    )
+  })
   return { state: next, events }
 }
 
+// 큐브와 같은 높이인 옆 칸, 없으면 옆 칸 전부
+const chaseEnds = (state: GameState) => {
+  const sides = SIDES.map((side) => step(state.player, side))
+  const level = standHeight(state, state.player)
+  const flat = sides.filter((p) => floorAt(state, p) === level)
+  return flat.length > 0 ? flat : sides
+}
+
 // 어둠에 둔 수마다 한 칸, 보스 해골이 집으로 먼저 걷고 나머지는 큐브 옆으로
-// 큐브 옆에 선 해골과 이번 수에 못 걸은 보스 해골은 벽
+// 목표 칸에 선 해골과 이번 수에 못 걸은 보스 해골은 벽
 export const walkSkulls = (before: GameState, state: GameState): MoveResult => {
   if (!isDark(before) || state.skulls.length === 0) return { state, events: [] }
 
   const boss = state.skulls.filter((s) => s.boss)
-  const parked = state.skulls.filter((s) => !s.boss && isBeside(s, state.player))
+  const ends = chaseEnds(state)
+  const parked = state.skulls.filter((s) => !s.boss && ends.some((e) => same(e, s)))
   const led = advance(before, state, boss, homeDoors(state), parked)
   const chased = advance(
     before,
     led.state,
-    led.state.skulls.filter((s) => !s.boss && !isBeside(s, state.player)),
-    SIDES.map((side) => step(state.player, side)),
+    led.state.skulls.filter((s) => !s.boss && !parked.some((p) => same(p, s))),
+    ends,
     led.events.length > 0 ? parked : [...parked, ...boss],
   )
-  return { state: chased.state, events: [...led.events, ...chased.events] }
+  const strayed = wander(before, chased.state, chased.lost, parked)
+  return {
+    state: strayed.state,
+    events: [...led.events, ...chased.events, ...strayed.events],
+  }
 }
 
 const sideOf = (from: Point, to: Point) => SIDES.find((side) => same(step(from, side), to))

@@ -73,6 +73,14 @@ describe('skullEnd', () => {
     expect(skullTouch(events, { x: 4, y: 0 }, ARRIVE).leave).toBeCloseTo(ARRIVE + SKULL.doorWait)
   })
 
+  it('여러 층 오르는 걸음도 층마다 길어진다', () => {
+    const events: GameEvent[] = [
+      { type: 'skullWalked', from: { x: 1, y: 0 }, to: { x: 2, y: 0 }, rise: 3 },
+    ]
+
+    expect(skullEnd(events, 0)).toBeCloseTo(SKULL.climb + 2 * SKULL.perLayer, 5)
+  })
+
   it('여러 층 내려가는 걸음은 층마다 길어진다', () => {
     const events: GameEvent[] = [
       { type: 'skullWalked', from: { x: 1, y: 0 }, to: { x: 2, y: 0 }, rise: -3 },
@@ -136,6 +144,18 @@ describe('movingSkulls', () => {
 })
 
 describe('skullLookOf', () => {
+  it('사방이 막힌 해골은 한 수 동안 제자리에서 떴다가 내려앉는다', () => {
+    const p = { x: 5, y: 1 }
+    const state = at({ moves: 4, skulls: [p] })
+    const stuck = { prev: state, game: state, events: [{ type: 'skullStuck' as const, at: p }] }
+    const hops = [0, SKULL.walk / 2, SKULL.walk].map((s) => skullLookOf(sceneAt(stuck, s), p).hop)
+
+    expect(skullEnd(stuck.events, ARRIVE)).toBe(SKULL.walk)
+    expect(hops[0]).toBe(0)
+    expect(hops[1]).toBeCloseTo(SKULL.twitch, 5)
+    expect(hops[2]).toBeCloseTo(0, 5)
+  })
+
   it('붙잡는 해골은 큐브 쪽을 보고 다가앉아 턱을 문다', () => {
     const move = play(at({ moves: 4, player: { x: 3, y: 1 }, skulls: [{ x: 1, y: 1 }] }), 'left')
     const mid = skullLookOf(sceneAt(move, ARRIVE + 0.08), { x: 1, y: 1 })

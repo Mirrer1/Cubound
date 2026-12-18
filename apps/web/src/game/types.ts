@@ -268,6 +268,7 @@ export type GameEvent =
     }
   | { type: 'skullPushed'; from: Point; to: Point; result: 'slid' | 'fell'; drop?: number } // drop은 떨어진 층 수
   | { type: 'skullWalked'; from: Point; to: Point; rise: number; opened?: true } // rise는 오른 층 수, 내려가면 음수, opened는 이번 수에 열린 문으로 든 걸음
+  | { type: 'skullStuck'; at: Point } // 어둠에 사방이 막혀 제자리에서 움찔하는 해골
   | { type: 'wriggled'; direction: Direction } // 해골에게 붙잡혀 제자리에 선 수, direction은 누른 쪽
   | { type: 'grabbed'; at: Point[]; nightfall?: true } // 이번 수에 큐브를 붙잡은 해골 자리, nightfall은 어둠이 내린 수
   | { type: 'released'; at: Point[] } // 이번 수에 큐브를 놓은 해골 자리

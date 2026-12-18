@@ -10,10 +10,11 @@ export const SKULL = {
   walk: 0.24,
   climb: 0.3,
   drop: 0.32,
-  perLayer: 0.05, // 한 층 넘게 내려가는 걸음과 떨어짐에 층마다 더하는 초
+  perLayer: 0.05, // 한 층 넘게 오르내리는 걸음과 떨어짐에 층마다 더하는 초
   hop: 4, // 높이가 바뀌는 걸음만
   glide: 0.05, // 걸으며 가는 쪽으로 기운 칸
   climbHop: 5,
+  twitch: 3, // 사방이 막힌 해골이 제자리에서 뜨는 px
   touch: 0.07, // 미는 큐브가 해골에 닿는 때
   crumble: 0.16, // 다 갈라진 때
   stuck: 0.2, // 못 밀린 해골이 다시 맞춰지기 시작하는 때
@@ -48,7 +49,11 @@ const track = (s: number, keys: [number, number][]) => {
 }
 
 const walkSeconds = (rise: number) =>
-  rise > 0 ? SKULL.climb : rise < 0 ? SKULL.drop + SKULL.perLayer * (-rise - 1) : SKULL.walk
+  rise > 0
+    ? SKULL.climb + SKULL.perLayer * (rise - 1)
+    : rise < 0
+      ? SKULL.drop + SKULL.perLayer * (-rise - 1)
+      : SKULL.walk
 
 // 밀려 떨어진 해골이 바닥에 닿는 때
 const landOf = (e: Pushed) =>
@@ -74,7 +79,14 @@ const motionsOf = (events: GameEvent[], arrive: number): Motion[] => {
   )
 }
 
-const SKULL_EVENTS = new Set(['skullWalked', 'skullPushed', 'grabbed', 'released', 'wriggled'])
+const SKULL_EVENTS = new Set([
+  'skullWalked',
+  'skullPushed',
+  'skullStuck',
+  'grabbed',
+  'released',
+  'wriggled',
+])
 
 // 해골 연출이 있는 수
 export const isSkullMove = (events: GameEvent[]) =>
@@ -109,7 +121,9 @@ export const skullEnd = (events: GameEvent[], arrive: number) => {
           ? SKULL.letGo + SKULL.release
           : e.type === 'blocked' && e.skull
             ? SKULL.stuck + SKULL.mend
-            : 0,
+            : e.type === 'skullStuck'
+              ? SKULL.walk
+              : 0,
     ),
   )
 }
@@ -344,12 +358,14 @@ const standingLook = (scene: SkullScene, p: Point): SkullLook => {
   let released = false
   let wriggled = false
   let blocked = false
+  let twitched = false
   for (const e of events) {
     if (e.type === 'grabbed' && has(e.at, p)) grabbed = true
     else if (e.type === 'released' && has(e.at, p)) released = true
     else if (e.type === 'wriggled') wriggled = true
     else if (e.type === 'blocked' && e.skull && same(stepOf(before.player, e.direction), p))
       blocked = true
+    else if (e.type === 'skullStuck' && same(e.at, p)) twitched = true
   }
   if (released) return releaseLook(face, s)
   if (grabbed) {
@@ -358,6 +374,10 @@ const standingLook = (scene: SkullScene, p: Point): SkullLook => {
     return grabLook(face, heading, s - (scene.grabFrom ?? 0), glided)
   }
   if (blocked) return { ...crumbleLook(s, SKULL.stuck), heading: swing('down', gazeOf(game, p), 1) }
+  if (twitched) {
+    const hop = SKULL.twitch * Math.sin(Math.PI * clamp01(s / SKULL.walk))
+    return { ...REST, heading: swing('down', gazeOf(game, p), 1), hop }
+  }
   if (!has(grabbers(game), p)) {
     const from = motion ? gazeOf(game, p) : gazeOf(before, p)
     return { ...REST, heading: swing(from, gazeOf(game, p), smooth(clamp01(s / SKULL.turn))) }
@@ -417,7 +437,7 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
       hop = s <= 0.12 ? SKULL.hop * easeOut(clamp01(s / 0.12)) : SKULL.hop * (1 - f)
     } else if (event.rise > 0) {
       gone = smooth(p)
-      level = fromLevel + easeOut(Math.min(1, p / 0.6))
+      level = lerp(fromLevel, toLevel, easeOut(Math.min(1, p / 0.6)))
       hop = SKULL.climbHop * Math.sin(Math.PI * p)
     } else {
       gone = glided ? Math.min(1, glideTo(s)) : smooth(p)
