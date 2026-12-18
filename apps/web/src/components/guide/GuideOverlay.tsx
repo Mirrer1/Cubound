@@ -3,7 +3,7 @@ import { type MouseEvent, type RefObject, useCallback, useEffect, useRef, useSta
 
 import Button from '@/components/ui/Button'
 import ChevronIcon from '@/components/ui/icons/ChevronIcon'
-import type { SelectGuide } from '@/game/selectGuide'
+import { type SelectGuide, guideRun } from '@/game/selectGuide'
 import type { Guide } from '@/game/types'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { guideText, text } from '@/i18n'
@@ -161,7 +161,7 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
     holes: Hole[]
     place: Place
     spot: { left: number; top: number } | null // beside 카드의 자리
-    step: number // 잰 단계
+    run: number // 잰 단계 묶음
     ready: boolean // 대상이 멈춰 영역과 카드를 켤 때
   } | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -175,13 +175,14 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
   const targetName = typeof guide.target === 'string' ? guide.target : 'cell'
   // 판 위 칸을 감싸는 대상, 갑문 두 웅덩이 포함
   const onBoard = targetName === 'cell' || targetName === 'lock'
+  const run = guideRun(guides, step)
   const isLast = step === guides.length - 1
   const holes = measured?.holes ?? []
   const place = measured?.place ?? 'bottom'
   const spot = measured?.spot ?? null
   const placeStyle = spot ? { left: spot.left, top: spot.top } : undefined
   const speed = reduced ? 0.35 : 1
-  const ready = measured?.step === step && measured.ready
+  const ready = measured?.run === run && measured.ready
   const holeRects = holes.map(rectOf)
 
   // 단계마다 다시 그려지는 카드의 넘기기 버튼 포커스
@@ -280,14 +281,14 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
           prev.place === nextPlace &&
           prev.spot?.left === nextSpot?.left &&
           prev.spot?.top === nextSpot?.top &&
-          prev.step === step &&
+          prev.run === run &&
           prev.ready === nextReady
             ? prev
             : {
                 holes: next,
                 place: nextPlace,
                 spot: nextSpot,
-                step,
+                run,
                 ready: nextReady,
               },
         )
@@ -296,7 +297,7 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
     }
     frame = requestAnimationFrame(measure)
     return () => cancelAnimationFrame(frame)
-  }, [containerRef, targetName, onBoard, step])
+  }, [containerRef, targetName, onBoard, run])
 
   // Enter와 Space는 다음 단계, Esc는 건너뛰기, 카드 안에 포커스가 있으면 버튼 몫
   useEffect(() => {
@@ -326,12 +327,12 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
         <svg className="pointer-events-none absolute inset-0 size-full">
           <mask id="guide-holes">
             <rect width="100%" height="100%" fill="white" />
-            {/* 단계마다 앞 영역은 꺼지고 대상이 멈춘 자리에서 새 영역이 켜짐 */}
+            {/* 대상이 바뀌면 앞 영역은 꺼지고 대상이 멈춘 자리에서 새 영역이 켜짐 */}
             <AnimatePresence>
               {ready &&
                 holeRects.map((rect, i) => (
                   <motion.rect
-                    key={`${step}-${i}`}
+                    key={`${run}-${i}`}
                     fill="black"
                     initial={{ ...rect, opacity: 0 }}
                     animate={{ ...rect, opacity: 1 }}
@@ -359,7 +360,7 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
             {ready &&
               holeRects.map((rect, i) => (
                 <motion.rect
-                  key={`wash-${step}-${i}`}
+                  key={`wash-${run}-${i}`}
                   style={{ fill: 'var(--guide-wash, transparent)' }}
                   initial={{ ...rect, opacity: 0 }}
                   animate={{ ...rect, opacity: 1 }}
@@ -370,7 +371,7 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
           </AnimatePresence>
         </svg>
       )}
-      {/* 카드도 영역과 함께 단계마다 꺼졌다가 새 자리에서 켜짐 */}
+      {/* 카드는 단계마다 꺼졌다가 새 자리에서 켜짐 */}
       <AnimatePresence mode="wait">
         {ready && (
           <motion.div

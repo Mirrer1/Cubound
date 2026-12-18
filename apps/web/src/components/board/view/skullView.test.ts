@@ -133,6 +133,26 @@ describe('skullShape', () => {
     expect(shape.shadow.opacity).toBeCloseTo(0.14, 5)
   })
 
+  it('어느 쪽을 보든 금은 얼굴을 지나 앞을 볼 때와 같은 폭으로 난다', () => {
+    const cut = (face: SkullPose['face'], heading: number) => {
+      const cuts = skullShape(pose({ face, heading, split: 0.05 }))
+        .head.filter((p) => p.tone.includes('var(--color-skull), var(--color-skull-left) 35%'))
+        .map((p) => points(p.d))
+      const list = cuts.find((l) => l.length === 4 && Math.min(...l.map(([, y]) => y)) < -15) ?? []
+      const xs = list.map(([x]) => x)
+      return [Math.max(...xs) - Math.min(...xs), Math.min(...list.map(([, y]) => y))]
+    }
+    const front = cut('down', 0)
+
+    for (const [face, heading] of [
+      ['left', 90],
+      ['right', -90],
+      ['up', -180],
+    ] as const) {
+      cut(face, heading).forEach((n, i) => expect(n).toBeCloseTo(front[i], 1))
+    }
+  })
+
   it('눈 점은 배율만큼 커진다', () => {
     const width = (d: string) => {
       const xs = points(d).map(([x]) => x)

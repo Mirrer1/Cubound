@@ -8,6 +8,7 @@ import BoardClear from './BoardClear'
 import BoardCube from './BoardCube'
 import BoardIceStone from './BoardIceStone'
 import BoardKeg from './BoardKeg'
+import BoardLadder from './BoardLadder'
 import BoardNight from './BoardNight'
 import BoardShadow from './BoardShadow'
 import BoardSkull from './BoardSkull'
@@ -16,7 +17,7 @@ import BoardTram from './BoardTram'
 import BoardWater from './BoardWater'
 import BoardWhirlpool from './BoardWhirlpool'
 import { type Slot, type SlotFrame, barVeils, same, sameSlot } from './frame'
-import { WATER, leanShift } from './view'
+import { WATER, leanShift, leaningOf } from './view'
 import { TILE } from '@/game/iso'
 import type { Point } from '@/game/types'
 
@@ -357,6 +358,11 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
           </g>
         </g>
       )}
+      {leaningOf(slot.ladderOver).map(({ direction, opacity }) => (
+        <g key={`ladder-${direction}`} opacity={opacity}>
+          <BoardLadder x={look.x} y={look.y} direction={direction} dim={slot.ladderDim} />
+        </g>
+      ))}
       {taps.map((tap) => (
         <BoardSluice
           key={`${tap.device.x}-${tap.device.y}`}

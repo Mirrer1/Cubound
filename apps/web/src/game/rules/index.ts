@@ -33,7 +33,7 @@ export {
   windLeft,
 } from './limitRule'
 export { move } from './moveRule'
-export { barCells, freezes, isFrozen, same } from './cellRule'
+export { barCells, freezes, isFrozen, same, step } from './cellRule'
 export { isFloating } from './barRule'
 export { warpExit } from './warpRule'
 export { grabbers } from './skullRule'

@@ -196,4 +196,38 @@ describe('veilMap', () => {
 
     expect(outside).toEqual([])
   })
+
+  it('제자리에서 든 불을 숯에 옮기는 수의 첫 장면은 앞 수 끝 빛 그대로다', () => {
+    const row = [0, 0, 0, 0, 0]
+    const stage: Stage = {
+      ...NIGHT_STAGE,
+      heights: [[1, 1, 1, 1, 1], row, row],
+      fire: ['..#..', '.....', '.....'],
+      goal: { x: 4, y: 2 },
+    }
+    const cube = { x: 1, y: 0 }
+    const walked = { ...at(5, stage), player: cube, flame: 4 }
+    const arrived = nightScene({
+      prev: { ...at(4, stage), player: { x: 0, y: 0 }, flame: 4 },
+      game: walked,
+      events: [],
+      t: 1,
+      cube,
+    })!
+    const handed = nightScene({
+      prev: walked,
+      game: { ...at(6, stage), player: cube, flame: 0, burning: [{ x: 2, y: 0 }] },
+      events: [],
+      t: 0,
+      cube,
+    })!
+
+    for (const p of [
+      { x: 0, y: 1 },
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ]) {
+      expect(handed.veilOf(p, 0)).toEqual(arrived.veilOf(p, 0))
+    }
+  })
 })

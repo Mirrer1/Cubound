@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { selectGuides } from './selectGuide'
+import { guideRun, selectGuides } from './selectGuide'
+import type { Guide } from './types'
 
 const targets = (hasOpen: boolean, hasLocked: boolean) =>
   selectGuides(hasOpen, hasLocked).map((guide) => guide.target)
@@ -28,5 +29,19 @@ describe('selectGuides', () => {
   it('단계마다 다른 문구를 쓴다', () => {
     const ids = selectGuides(true, true).map((guide) => guide.id)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('guideRun', () => {
+  const guides: Guide[] = [
+    { id: 'a', target: { x: 1, y: 2 } },
+    { id: 'b', target: { x: 1, y: 2 } },
+    { id: 'c', target: 'night' },
+    { id: 'd', target: 'night' },
+    { id: 'e', target: { x: 2, y: 2 } },
+  ]
+
+  it('앞 단계와 같은 칸이나 같은 요소를 비추면 그 묶음의 첫 단계를 준다', () => {
+    expect([0, 1, 2, 3, 4].map((step) => guideRun(guides, step))).toEqual([0, 0, 2, 2, 4])
   })
 })

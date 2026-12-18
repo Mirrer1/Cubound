@@ -138,7 +138,7 @@ const wall = (normal: number, at: number, [a0, a1]: number[], [z0, z1]: number[]
         [at, a0, z1],
       ]
 
-// 상자 하나의 면, normals에 든 면만, inner는 잘린 오른쪽 면
+// 상자 하나의 면, normals에 든 면만, inner는 innerAt 쪽 잘린 면
 const box = (
   [u0, u1]: number[],
   [v0, v1]: number[],
@@ -148,6 +148,7 @@ const box = (
   normals: Face['normal'][] = [...SIDES, null],
   side = 0,
   inner: Family | null = null,
+  innerAt = 0,
 ): Face[] =>
   normals.map((normal) => ({
     points:
@@ -161,7 +162,7 @@ const box = (
         : FRONT_BACK.includes(normal)
           ? wall(normal, normal === 90 ? v1 : v0, [u0, u1], zs)
           : wall(normal, normal === 0 ? u1 : u0, [v0, v1], zs),
-    family: normal === 0 && inner ? inner : family,
+    family: normal === innerAt && inner ? inner : family,
     normal,
     part,
     side,
@@ -244,37 +245,50 @@ const headFaces = (jaw: number, gap: number) => ({
   ],
 })
 
-// 오른쪽 눈을 지나는 금으로 갈라진 두 덩이, 왼쪽 덩이의 잘린 면이 틈에 보임
-const splitFaces = (gap: number) =>
+// 눈 하나를 지나 얼굴에서 뒤통수로 난 금으로 갈라진 두 덩이, 먼 덩이의 잘린 면이 틈에 보임
+// along은 금과 수직인 머리 쪽 각도, 화면 뒤로 향하는 쪽이 먼 덩이
+const splitFaces = (gap: number, along: number) =>
   [-1, 1].flatMap((side) => {
-    const span = (half: number) => (side < 0 ? [-half, CUT_AT - gap] : [CUT_AT + gap, half])
+    const onU = along === 0 || along === 180
+    const [lo, hi] = side < 0 ? [-Infinity, CUT_AT - gap] : [CUT_AT + gap, Infinity]
+    const range = along === 0 || along === 90 ? [lo, hi] : [-hi, -lo]
     const inner = side < 0 ? ('cut' as const) : null
+    const filled = ([a0, a1]: number[]) => a1 > a0
     const within = (list: number[][], limit: number[]) =>
-      list.map((s) => clip(s, limit)).filter(([a0, a1]) => a1 > a0)
-    const [jawSpan, headSpan] = [span(JAW), span(HEAD)]
+      list.map((l) => clip(l, limit)).filter(filled)
+    const piece = (
+      us: number[],
+      vs: number[],
+      zs: number[],
+      family: Family,
+      normals?: Face['normal'][],
+    ) => {
+      const [u, v] = onU ? [clip(us, range), vs] : [us, clip(vs, range)]
+      return filled(u) && filled(v)
+        ? box(u, v, zs, family, 'head', normals, side, inner, along)
+        : []
+    }
+    // 앞면 무늬, 머리를 앞뒤로 가르면 앞면이 든 덩이 몫
+    const front = (list: number[][], at: number, span: number[]) =>
+      onU ? within(list, clip(span, range)) : at >= range[0] && at <= range[1] ? list : []
     return [
-      ...box(jawSpan, JAW_SPAN, [0, JAW_TOP], 'jaw', 'head', SIDES, side, inner),
-      ...within(
+      ...piece([-JAW, JAW], JAW_SPAN, [0, JAW_TOP], 'jaw', SIDES),
+      ...front(
         TEETH.map((u) => [u - 0.018, u + 0.018]),
-        jawSpan,
-      ).map((s) => detail('teeth', 'head', HEAD - 0.02, s, [0.8, 4.4], side)),
-      ...box(headSpan, [-HEAD, HEAD], [5, HEAD_TOP], 'skull', 'head', undefined, side, inner),
-      ...within(SOCKETS, headSpan).map((s) =>
-        detail('socket', 'socket', HEAD, s, [13.5, 22], side),
+        HEAD - 0.02,
+        [-JAW, JAW],
+      ).map((l) => detail('teeth', 'head', HEAD - 0.02, l, [0.8, 4.4], side)),
+      ...piece([-HEAD, HEAD], [-HEAD, HEAD], [5, HEAD_TOP], 'skull'),
+      ...front(SOCKETS, HEAD, [-HEAD, HEAD]).map((l) =>
+        detail('socket', 'socket', HEAD, l, [13.5, 22], side),
       ),
-      ...within([[-0.035, 0.035]], headSpan).map((s) =>
-        detail('nose', 'head', HEAD, s, [9.5, 12.2], side),
+      ...front([[-0.035, 0.035]], HEAD, [-HEAD, HEAD]).map((l) =>
+        detail('nose', 'head', HEAD, l, [9.5, 12.2], side),
       ),
-      ...box(
-        span(CROWN),
-        [-CROWN, CROWN],
-        [HEAD_TOP, CROWN_TOP],
-        'crown',
-        'crown',
-        undefined,
-        side,
-        inner,
-      ),
+      ...piece([-CROWN, CROWN], [-CROWN, CROWN], [HEAD_TOP, CROWN_TOP], 'crown').map((face) => ({
+        ...face,
+        part: 'crown' as const,
+      })),
     ]
   })
 
@@ -288,8 +302,14 @@ export const skullShape = (pose: SkullPose, chatter = false): SkullShape => {
   const cos = Math.cos((angle * Math.PI) / 180)
   const sin = Math.sin((angle * Math.PI) / 180)
   const spin = (u: number, v: number) => [u * cos - v * sin, u * sin + v * cos]
+  const along = Math.cos((angle * Math.PI) / 180) + Math.sin((angle * Math.PI) / 180) > 0 ? 0 : 180
+  const [du, dv] = [
+    Math.round(Math.cos((along * Math.PI) / 180)),
+    Math.round(Math.sin((along * Math.PI) / 180)),
+  ]
   const project = ([u, v, z]: Vec, side: number): [number, number] => {
-    const [pu, pv] = spin(u + (side * pose.split * z) / SPLIT_BASE, v)
+    const shift = (side * pose.split * z) / SPLIT_BASE
+    const [pu, pv] = spin(u + du * shift, v + dv * shift)
     const go = pose.near + (pose.lean * z) / LEAN_BASE
     const [su, sv] = [pu + aim.u * go, pv + aim.v * go]
     return [round((su - sv) * HW), round((su + sv) * HH - z)]
@@ -335,7 +355,7 @@ export const skullShape = (pose: SkullPose, chatter = false): SkullShape => {
   const opening = Math.max(pose.jaw, chatter ? JAW_OPEN : 0)
   const parts =
     pose.split > 0
-      ? { gap: [], jaw: [], head: splitFaces(CUT_GAP * spread) }
+      ? { gap: [], jaw: [], head: splitFaces(CUT_GAP * spread, along) }
       : headFaces(pose.jaw, opening)
   const bone = boneFaces(spread, depth)
   const s = 0.36 + 0.02 * spread

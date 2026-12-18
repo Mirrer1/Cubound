@@ -1,4 +1,4 @@
-import { VEIL_STEPS, glowOf, veilMiddle } from '../view'
+import { VEIL_STEPS, glowOf, leaningOf, veilMiddle } from '../view'
 import { type boardCells } from './cellFrame'
 import { type cellLook, sameBundle, sameCellLook } from './cellLookFrame'
 import {
@@ -15,11 +15,12 @@ import {
   tramCover,
 } from './coverFrame'
 import { crackLeft } from './crackFrame'
-import { type NightBeat, type NightHold, nightScene } from './nightFrame'
+import { type NightBeat, type NightHold, type NightScene, nightScene } from './nightFrame'
 import { same } from './pathFrame'
 import { type sceneFrame } from './sceneFrame'
 import { type BridgeLook, sinkingNow } from './shadowFrame'
 import { TILE } from '@/game/iso'
+import { rawHeight, step } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
 
 type Cell = ReturnType<typeof boardCells>[number]
@@ -91,6 +92,8 @@ export interface Slot extends Look {
   behindGoal: BehindGoal | null
   content: boolean // 칸 위에 그 순간 장면 값으로 얹어 그리는 것
   shade: ShadeLook | null // 막 대신 타일 색 자체를 어둡게 칠하는 평범한 바닥 칸
+  ladderOver: string // 큐브 위에 한 번 더 그리는 앞쪽에 기댄 사다리, "방향:투명도"를 |로 이은 값
+  ladderDim: number | null // 그 사다리 어둠 값, 칸 그림의 기댄 사다리와 같음
 }
 
 // 원시값 묶음이라 빛 지도가 그대로인 프레임은 칸을 다시 그리지 않음
@@ -355,17 +358,31 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     drawn.look.iceStone.boat === 0 &&
     drawn.look.water.depth === 0
   const veil = nightVeil && painted ? { ...nightVeil, cover: '' } : nightVeil
-  // 사다리를 타는 수의 사다리는 오르기 첫 3분의 1 동안 다 오른 뒤 밝기로 옮겨 감, 그 뒤 그대로
+  // 사다리를 타거나 사다리 칸으로 오는 수의 사다리는 첫 3분의 1 동안 수 끝 밝기로 옮겨 감, 그 뒤 그대로
   // 큐브가 떠나며 드러나는 사다리가 큐브 빛에 밝은 노랑으로 보였다가 어두워져 번쩍이는 듯했음(21-3 54수)
   const ladderOf = (start: ShadeLook) => {
-    const from = veilMiddle(start.veil.split(',').map(Number))
-    const end = veilMiddle(night!.settledVeilOf(1)(cell.p, drawn.look.h).top)
+    const from = start.ladder ?? veilMiddle(start.veil.split(',').map(Number))
+    const settled = night!.settledVeilOf(1)
+    const end = Math.min(veilMiddle(settled(cell.p, drawn.look.h).top), ...leanedOf(settled))
     return Math.round((from + (end - from) * Math.min(1, night!.arrived * 3)) * 100) / 100
   }
+  // 기댄 사다리는 발 칸과 기댄 칸 중 밝은 쪽 빛, 기댄 칸 위로 나온 끝도 같은 빛
+  const leanedOf = (veilAt: NightScene['veilOf']) =>
+    leaningOf(drawn.look.ladder.leaning).map((l) => {
+      const q = step(cell.p, l.direction)
+      return veilMiddle(veilAt(q, rawHeight(game, q) ?? 0).top)
+    })
+  const leanOf = (start: ShadeLook) =>
+    Math.min(veilMiddle(start.veil.split(',').map(Number)), ...leanedOf(night!.veilOf))
+  const leaning =
+    shade && night && drawn.look.ladder.leaning ? { ...shade, ladder: leanOf(shade) } : shade
   const climbed =
-    shade && night && frame.climbFrom && same(frame.climbFrom, cell.p)
-      ? { ...shade, ladder: ladderOf(shade) }
-      : shade
+    leaning &&
+    night &&
+    ((frame.climbFrom && same(frame.climbFrom, cell.p)) ||
+      (same(game.player, cell.p) && !same(frame.scene.before.player, cell.p)))
+      ? { ...leaning, ladder: ladderOf(leaning) }
+      : leaning
   const crumbled =
     climbed && night && drawn.look.crack.broken > 0
       ? { ...climbed, crumble: veilMiddle(night.settledVeilOf(0)(cell.p, drawn.look.h).top) }
@@ -375,6 +392,13 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     crumbled && night && drawn.look.box && frame.pushedTo && same(frame.pushedTo, cell.p)
       ? { ...crumbled, box: veilMiddle(night.edgeVeilOf(1)(cell.p, drawn.look.h).top) }
       : crumbled
+  // 큐브와 같은 칸에서 큐브보다 화면 앞쪽에 기댄 사다리
+  const ladderOver = drawn.over.drawCube
+    ? leaningOf(drawn.look.ladder.leaning)
+        .filter((l) => l.direction === 'down' || l.direction === 'right')
+        .map((l) => `${l.direction}:${l.opacity}`)
+        .join('|')
+    : ''
   return {
     ...drawn,
     cell,
@@ -389,6 +413,9 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     behindGoal: frame.sunkGoal && frontOfGoal(game.stage.goal, cell.p) ? frame.sunkGoal : null,
     content: drawn.over.overlay || taps.length > 0 || sinkingBox,
     shade: boxed,
+    ladderOver,
+    ladderDim:
+      ladderOver && boxed ? (boxed.ladder ?? veilMiddle(boxed.veil.split(',').map(Number))) : null,
   }
 }
 

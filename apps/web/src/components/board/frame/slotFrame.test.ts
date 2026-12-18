@@ -310,3 +310,126 @@ describe('slotOf 밀려 온 상자', () => {
     expect(slot(0.9).shade?.box).toBe(veilMiddle(end.veil.split(',').map(Number)))
   })
 })
+
+describe('slotOf 기댄 사다리', () => {
+  it('어둠에서 기댄 사다리는 발 칸과 기댄 칸 중 밝은 쪽 빛이다', () => {
+    const made = createState({
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 1, 1]],
+      shadow: undefined,
+      start: { x: 5, y: 0 },
+      goal: { x: 0, y: 0 },
+    })
+    const game = {
+      ...made,
+      moves: 4,
+      leaningLadders: [{ x: 3, y: 0, direction: 'right' as const }],
+    }
+    const { slot } = slotsOf(game, game, [], 1)
+    const foot = slot('3-0').shade!
+    const leaned = slot('4-0').shade!
+
+    expect(foot.ladder).toBe(veilMiddle(leaned.veil.split(',').map(Number)))
+    expect(foot.ladder).toBeLessThan(veilMiddle(foot.veil.split(',').map(Number)))
+  })
+})
+
+describe('slotOf 사다리를 타는 수', () => {
+  it('어둠이 내리며 사다리를 타는 수에도 사다리는 기댄 칸 빛보다 어둡지 않다', () => {
+    const made = createState({
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 1, 1]],
+      shadow: undefined,
+      start: { x: 3, y: 0 },
+      goal: { x: 0, y: 0 },
+    })
+    const prev = {
+      ...made,
+      moves: 3,
+      leaningLadders: [{ x: 3, y: 0, direction: 'right' as const }],
+    }
+    const { state: game, events } = move(prev, 'right')
+
+    expect(game.player).toEqual({ x: 4, y: 0 })
+    for (const t of [0.1, 0.5, 1]) {
+      const { slot } = slotsOf(game, prev, events, t)
+      const leaned = veilMiddle(slot('4-0').shade!.veil.split(',').map(Number))
+      expect(slot('3-0').shade!.ladder).toBeLessThanOrEqual(leaned)
+    }
+  })
+
+  it('어둠 속에서 불을 들고 사다리를 오르는 동안 사다리는 수 처음과 끝보다 어두워지지 않는다', () => {
+    const made = createState({
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 1, 1]],
+      shadow: undefined,
+      start: { x: 3, y: 0 },
+      goal: { x: 0, y: 0 },
+    })
+    const prev = {
+      ...made,
+      moves: 5,
+      flame: 4,
+      leaningLadders: [{ x: 3, y: 0, direction: 'right' as const }],
+    }
+    const { state: game, events } = move(prev, 'right')
+    const ladder = (t: number) => slotsOf(game, prev, events, t).slot('3-0').shade!.ladder!
+    const darkest = Math.max(ladder(0), ladder(1))
+
+    expect(game.player).toEqual({ x: 4, y: 0 })
+    for (const t of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) {
+      expect(ladder(t)).toBeLessThanOrEqual(darkest)
+    }
+  })
+})
+
+describe('slotOf 사다리를 집는 수', () => {
+  it('어둠 속에서 내려와 사다리를 집는 동안 사다리는 수 시작 밝기보다 어두워지지 않는다', () => {
+    const made = createState({
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 1, 1]],
+      shadow: undefined,
+      start: { x: 4, y: 0 },
+      goal: { x: 0, y: 0 },
+    })
+    const prev = {
+      ...made,
+      moves: 5,
+      leaningLadders: [{ x: 3, y: 0, direction: 'right' as const }],
+    }
+    const { state: game, events } = move(prev, 'left')
+    const start = slotsOf(prev, null, [], 1).slot('3-0').shade!.ladder!
+
+    expect(game.leaningLadders).toEqual([])
+    for (const t of [0, 0.3, 0.5, 0.7]) {
+      expect(slotsOf(game, prev, events, t).slot('3-0').shade!.ladder).toBeLessThanOrEqual(start)
+    }
+  })
+})
+
+describe('slotOf 큐브 앞 사다리', () => {
+  const made = createState({
+    ...NIGHT,
+    heights: [[0, 0, 0, 0, 1, 1]],
+    shadow: undefined,
+    start: { x: 2, y: 0 },
+    goal: { x: 0, y: 0 },
+  })
+  const prev = { ...made, leaningLadders: [{ x: 3, y: 0, direction: 'right' as const }] }
+
+  it('발 칸에 선 큐브 앞쪽에 기댄 사다리는 큐브 위에 한 번 더 그린다', () => {
+    const { state: game, events } = move(prev, 'right')
+    const { slot } = slotsOf(game, prev, events, 1)
+
+    expect(game.player).toEqual({ x: 3, y: 0 })
+    expect(slot('3-0').ladderOver).toBe('right:1')
+  })
+
+  it('사다리를 타고 떠나는 수의 시작에도 큐브 위에 그린다', () => {
+    const at = move(prev, 'right').state
+    const { state: game, events } = move(at, 'right')
+
+    expect(game.player).toEqual({ x: 4, y: 0 })
+    expect(slotsOf(game, at, events, 0).slot('3-0').ladderOver).toBe('right:1')
+  })
+})

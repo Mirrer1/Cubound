@@ -58,14 +58,14 @@ export const nightLights = (
   // 큐브 빛이 꺼지는 사이 불빛을 0부터 켜면 다리가 한 번 어두워졌다 밝아졌고, 둘을 겹치면 더 밝아졌음(21-1 31수)
   const catching =
     !dropping && !lifting && has(game.burning, from) && !has(before, from) && !same(from, to)
-  // 제자리에서 든 불을 숯에 옮기는 수, 넓던 큐브 빛은 숯에 불이 붙는 동안 줄어듦
+  // 제자리에서 든 불을 숯에 옮기는 수, 숯에 불이 붙는 동안 넓던 큐브 빛에서 좁은 큐브 빛으로 넘어가는 세기
   // 수 처음에 바로 좁히면 넓은 빛에 보이던 벽이 한 번에 까매졌음(21-3 7수)
   const handing =
     !dropping && prev !== null && same(from, to) && prev.flame > 0 && game.flame !== prev.flame
   const cubeLights = dropping
     ? []
     : [
-        cubeLight(to, game.flame, arrived),
+        cubeLight(to, game.flame, handing ? snap(t) : arrived),
         ...(handing ? [cubeLight(from, prev.flame, 1 - snap(t))] : []),
         ...((arrived < 1 || lifting) && !catching
           ? [
