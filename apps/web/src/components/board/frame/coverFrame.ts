@@ -232,7 +232,7 @@ const SKULL_BLOCK: VeilBlock = {
 }
 
 // 걸어가거나 밀려 가는 해골을 따라가는 덮개, 세기는 출발 칸 값에서 도착 칸 값으로 간 몫만큼
-// 걷기는 큐브가 닿은 뒤라 지금 빛, 밀리기는 화약통처럼 수 처음 빛에서 수 끝 빛으로
+// 걷기는 상자처럼 출발 칸 수 처음 빛과 도착 칸 수 끝 빛 사이, 밀리기는 화약통처럼 큐브 빛만 출발 칸과 도착 칸에 둔 빛 사이
 export const movingSkullCover = (
   night: NightScene,
   frame: {
@@ -254,7 +254,7 @@ export const movingSkullCover = (
       : clamp01(Math.hypot(frame.grid.x - frame.from.x, frame.grid.y - frame.from.y) / span)
   const [startOf, endOf] = frame.pushed
     ? [night.settledVeilOf(0), night.settledVeilOf(1)]
-    : [night.veilOf, night.veilOf]
+    : [night.edgeVeilOf(0), night.edgeVeilOf(1)]
   const start = veilMiddle(startOf(frame.from, frame.fromLevel).top)
   const end = veilMiddle(endOf(frame.to, frame.toLevel).top)
   return {

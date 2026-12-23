@@ -243,7 +243,8 @@ const Board = ({
           scene.box?.cell,
           scene.kegFrame?.cell,
           ...scene.iceStone.stones.map((stone) => stone.cell),
-          ...scene.skullFrames.map((skull) => skull.cell),
+          // 같은 깊이 맨 앞으로 옮기는 차례라 화면 앞쪽 해골 칸부터, 뒤쪽 해골 칸이 먼저 그려지는 순서
+          ...scene.skullFrames.map((skull) => skull.cell).reverse(),
         ].reduce((ordered, p) => (p ? cubeFirst(ordered, p) : ordered), cells),
       ),
       scene.cube.cell,

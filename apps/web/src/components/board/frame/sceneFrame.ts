@@ -303,6 +303,7 @@ export const sceneFrame = ({
     t,
     elapsed: fire.elapsed,
     arrive: moving && game.skulls.length > 0 ? totalSeconds(playerSegments(events)) : 0,
+    ride: (p) => ridePhase(game, events, p, t, swampSeconds),
   })
   const skullFrames = movingSkulls(skull).map((frame) => {
     const front = frontOf(frame.from, frame.to)
@@ -322,7 +323,13 @@ export const sceneFrame = ({
       boss: frame.boss,
       look: frame.look,
       // 앞쪽 높은 칸에서 뒤 칸으로 떨어지는 동안은 뒤 칸 순서, 떠난 칸 턱에 가리는 해골
-      cell: frame.sunk && same(front, frame.from) ? frame.to : front,
+      // 앞쪽 높은 칸으로 오르는 동안은 윗면에 닿을 때까지 뒤 칸 순서, 도착 칸 옆면에 가리는 해골
+      cell:
+        frame.sunk && same(front, frame.from)
+          ? frame.to
+          : frame.low && same(front, frame.to)
+            ? frame.from
+            : front,
     }
   })
 

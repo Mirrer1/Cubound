@@ -1,5 +1,5 @@
 import BoardBlock from './BoardBlock'
-import { PLATE, doorOpacity, nightTone, shade, veilMiddle } from './view'
+import { PLATE, doorOpacity, nightTone, shade } from './view'
 import { TILE } from '@/game/iso'
 
 const SWITCH_SCALE = 0.66
@@ -10,12 +10,11 @@ interface BoardSwitchProps {
   entity: 'switch' | 'door'
   switchDepth: number
   doorDepth: number
-  grid?: number[] | null // 어둠 칸의 윗면 빛 지도
+  dim: number | null // 어둠에서 한 색으로 칠할 어둠 값, --veil과 곱함
 }
 
-// 어둠에서 스위치와 문은 상자처럼 칸 가운데 값 한 색, 줄무늬(빛 층)는 바닥만
-const BoardSwitch = ({ x, y, entity, switchDepth, doorDepth, grid = null }: BoardSwitchProps) => {
-  const dim = grid ? veilMiddle(grid) : null
+// 어둠에서 스위치와 문은 상자처럼 한 색, 줄무늬(빛 층)는 바닥만
+const BoardSwitch = ({ x, y, entity, switchDepth, doorDepth, dim }: BoardSwitchProps) => {
   return (
     <>
       {entity === 'switch' && (

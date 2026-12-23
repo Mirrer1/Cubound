@@ -1,3 +1,4 @@
+import { convexOutline } from './nightView'
 import { TILE } from '@/game/iso'
 import type { Direction } from '@/game/types'
 
@@ -130,6 +131,23 @@ const rollAbout = (roll: CubeRoll, [wx, wy, wz]: Vec): Vec => {
   ]
 }
 
+// 굴러가는 큐브 몸의 한 점이 놓인 칸 좌표와 높이
+const placeOnCube =
+  (
+    x: number,
+    y: number,
+    level: number,
+    direction: Direction,
+    angle: number,
+    roll: CubeRoll | null,
+  ) =>
+  (corner: Vec): Vec => {
+    const lift = H * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)))
+    const [vx, vy, vz] = rotate(corner, direction, angle)
+    const at: Vec = [x + vx, y + vy, level * CUBE + lift + vz]
+    return roll ? rollAbout(roll, at) : at
+  }
+
 // (x, y)는 칸 좌표, level은 바닥 높이, angle은 라디안
 export const rollingCubeFaces = (
   x: number,
@@ -139,10 +157,9 @@ export const rollingCubeFaces = (
   angle: number,
   roll: CubeRoll | null = null,
 ): CubeFace[] => {
-  const lift = H * (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)))
-  const toScreen = ([vx, vy, vz]: Vec) => {
-    const at: Vec = [x + vx, y + vy, level * CUBE + lift + vz]
-    const [wx, wy, wz] = roll ? rollAbout(roll, at) : at
+  const place = placeOnCube(x, y, level, direction, angle, roll)
+  const toScreen = (corner: Vec) => {
+    const [wx, wy, wz] = place(corner)
     return `${round(((wx - wy) * TILE.width) / 2)},${round(((wx + wy) * TILE.height) / 2 - wz * TILE.height)}`
   }
 
@@ -150,6 +167,37 @@ export const rollingCubeFaces = (
     .filter(({ n }) => n[0] + n[1] + n[2] > 1e-6)
     .map(({ n, corners }) => ({
       face: (n[2] >= n[0] && n[2] >= n[1] ? 'top' : n[0] >= n[1] ? 'right' : 'left') as Face,
-      points: corners.map((c) => toScreen(rotate(c, direction, angle))).join(' '),
+      points: corners.map(toScreen).join(' '),
     }))
+}
+
+const CORNERS: Vec[] = [-H, H].flatMap((a) =>
+  [-H, H].flatMap((b) => [-H, H].map((c): Vec => [a, b, c])),
+)
+// 한 축만 다른 두 꼭짓점을 잇는 모서리 열둘
+const EDGES = CORNERS.flatMap((a, i) =>
+  CORNERS.flatMap((b, j) =>
+    j > i && a.filter((v, k) => v !== b[k]).length === 1 ? [[i, j] as const] : [],
+  ),
+)
+
+// 굴러가는 큐브에서 높이 top 위로 나온 몸의 화면 둘레, top은 TILE.height가 1인 높이, 다 밑이면 빈 문자열
+export const cubeAbove = (
+  x: number,
+  y: number,
+  level: number,
+  direction: Direction,
+  angle: number,
+  roll: CubeRoll | null,
+  top: number,
+) => {
+  const corners = CORNERS.map(placeOnCube(x, y, level, direction, angle, roll))
+  const cuts = EDGES.flatMap(([i, j]) => {
+    const [a, b] = [corners[i], corners[j]]
+    if ((a[2] - top) * (b[2] - top) >= 0) return []
+    const s = (top - a[2]) / (b[2] - a[2])
+    return [a.map((v, k) => v + (b[k] - v) * s) as Vec]
+  })
+  const points = [...corners.filter((c) => c[2] >= top), ...cuts].map((p) => project(p).map(round))
+  return points.length < 3 ? '' : convexOutline(points)
 }

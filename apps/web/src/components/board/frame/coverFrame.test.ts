@@ -108,19 +108,36 @@ describe('movingSkullCover', () => {
     pushed,
   })
 
-  it('걸어가는 해골은 지금 빛으로 출발 칸 값에서 도착 칸 값으로 가고 지나는 칸 바닥 막에 구멍을 낸다', () => {
+  it('걸어가는 해골은 출발 칸의 수 처음 빛에서 도착 칸의 수 끝 빛으로 가고 지나는 칸 바닥 막에 구멍을 낸다', () => {
     const cube = { x: 2, y: 1 }
     const prev = { ...at(3, SKULL_STAGE), player: cube, skulls: [from] }
     const game = { ...at(4, SKULL_STAGE), player: cube, skulls: [to] }
     const night = nightScene({ prev, game, events: [], t: 1, cube })!
-    const middle = (p: typeof from) => veilMiddle(night.veilOf(p, 0).top)
+    const start = veilMiddle(night.edgeVeilOf(0)(from, 0).top)
+    const end = veilMiddle(night.edgeVeilOf(1)(to, 0).top)
     const half = movingSkullCover(night, frameAt(0.5, false))
 
-    expect(middle(to)).toBeLessThan(middle(from))
-    expect(movingSkullCover(night, frameAt(0, false)).opacity).toBeCloseTo(middle(from))
-    expect(movingSkullCover(night, frameAt(1, false)).opacity).toBeCloseTo(middle(to))
+    expect(end).toBeLessThan(start)
+    expect(movingSkullCover(night, frameAt(0, false)).opacity).toBeCloseTo(start)
+    expect(movingSkullCover(night, frameAt(1, false)).opacity).toBeCloseTo(end)
     expect(nightCellOf(night, game, to, 0, [half]).hole).toBe(half.d)
     expect(nightCellOf(night, game, { x: 2, y: 1 }, 0, [half]).hole).toBe('')
+  })
+
+  it('불이 꺼지는 수에 걸어가는 해골은 가는 동안 출발 칸 처음 빛과 도착 칸 끝 빛 사이 세기다', () => {
+    const row = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    const stage: Stage = { ...SKULL_STAGE, heights: [row, row, row] }
+    const cube = { x: 0, y: 1 }
+    const prev = { ...at(5, stage), player: cube, skulls: [from], burning: [{ x: 2, y: 1 }] }
+    const game = { ...at(6, stage), player: cube, skulls: [to], burning: [] }
+    const events: GameEvent[] = [{ type: 'skullWalked', from, to, rise: 0 }]
+    const shade = (t: number) =>
+      movingSkullCover(nightScene({ prev, game, events, t, cube })!, frameAt(t, false)).opacity
+    const [start, end] = [shade(0), shade(1)]
+    const between = [0.25, 0.5, 0.75].map(shade)
+
+    expect(Math.max(...between)).toBeLessThanOrEqual(Math.max(start, end) + 0.001)
+    expect(Math.min(...between)).toBeGreaterThanOrEqual(Math.min(start, end) - 0.001)
   })
 
   it('밀리는 해골은 출발 칸의 수 처음 빛에서 도착 칸의 수 끝 빛으로 간다', () => {

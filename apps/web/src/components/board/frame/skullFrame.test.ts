@@ -12,7 +12,9 @@ import {
   skullTouch,
   wriggleAt,
 } from './skullFrame'
+import { ridePhase } from './switchFrame'
 import { SKULL_STAGE } from './testStages'
+import { NO_SWAMP, durationOf } from './timeFrame'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState } from '@/game/types'
 
@@ -136,6 +138,83 @@ describe('movingSkulls', () => {
     expect(frame.level).toBeCloseTo(0.75, 5)
     expect(frame.sunk).toBe(true)
     expect(frame.ground).toBe(0)
+  })
+
+  it('솟은 발판으로 오르는 해골은 내려가는 발판을 따라 내려앉고 윗면에 닿기 전에는 낮다', () => {
+    const lifted = createState({
+      ...SKULL_STAGE,
+      heights: [[0, 0, 0, 0, 0, 0]],
+      start: { x: 3, y: 0 },
+      goal: { x: 5, y: 0 },
+      entities: [
+        { type: 'skull', x: 1, y: 0 },
+        { type: 'switch', x: 1, y: 0, target: 'a' },
+        { type: 'lift', x: 2, y: 0, id: 'a' },
+      ],
+    })
+    const { prev, game, events } = play({ ...lifted, moves: 4 }, 'right')
+    const total = durationOf(events)
+    const ride = (s: number) => (p: { x: number; y: number }) =>
+      ridePhase(game, events, p, s / total, NO_SWAMP)
+    const liftAt = (s: number) => 1 - ride(s)({ x: 2, y: 0 })
+    const frame = (s: number) =>
+      movingSkulls(
+        skullScene({
+          before: prev,
+          game,
+          events,
+          moving: true,
+          dropping: false,
+          t: s / total,
+          elapsed: s,
+          arrive: ARRIVE,
+          ride: ride(s),
+        }),
+      )[0]
+
+    expect(events).toContainEqual({
+      type: 'skullWalked',
+      from: { x: 1, y: 0 },
+      to: { x: 2, y: 0 },
+      rise: 1,
+    })
+    for (const s of [0.1, 0.2, 0.28]) expect(frame(s).level).toBeLessThanOrEqual(liftAt(s) + 1e-6)
+    expect(frame(0.05).low).toBe(true)
+    expect(frame(0.28).level).toBeCloseTo(liftAt(0.28), 5)
+    expect(frame(0.28).low).toBe(false)
+  })
+
+  it('줄지어 걷는 해골은 지금 자리가 화면 뒤쪽인 해골부터 그린다', () => {
+    const prev = at({
+      moves: 4,
+      skulls: [
+        { x: 3, y: 1 },
+        { x: 2, y: 1 },
+      ],
+    })
+    const game = {
+      ...prev,
+      moves: 5,
+      skulls: [
+        { x: 3, y: 0 },
+        { x: 3, y: 1 },
+      ],
+    }
+    const events: GameEvent[] = [
+      { type: 'skullWalked', from: { x: 3, y: 1 }, to: { x: 3, y: 0 }, rise: 0 },
+      { type: 'skullWalked', from: { x: 2, y: 1 }, to: { x: 3, y: 1 }, rise: 0 },
+    ]
+    const order = (s: number) =>
+      movingSkulls(sceneAt({ prev, game, events }, s)).map((frame) => frame.to)
+
+    expect(order(0.05)).toEqual([
+      { x: 3, y: 1 },
+      { x: 3, y: 0 },
+    ])
+    expect(order(SKULL.walk - 0.02)).toEqual([
+      { x: 3, y: 0 },
+      { x: 3, y: 1 },
+    ])
   })
 
   it('멈춘 뒤에는 움직이는 해골이 없다', () => {

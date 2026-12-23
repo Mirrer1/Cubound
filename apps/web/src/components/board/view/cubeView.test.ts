@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CUBE, rollingCubeFaces, tiltOnTop } from './cubeView'
+import { CUBE, cubeAbove, rollingCubeFaces, tiltOnTop } from './cubeView'
 import { TILE, blockFaces, toScreen } from '@/game/iso'
 
 const roundPoints = (points: string) =>
@@ -39,6 +39,33 @@ describe('rollingCubeFaces', () => {
       Math.min(...faces.flatMap((f) => f.points.split(' ').map((p) => Number(p.split(',')[1]))))
 
     expect(topY(tilted)).toBeLessThan(topY(flat))
+  })
+})
+
+describe('cubeAbove', () => {
+  const ys = (outline: string) => outline.split(' ').map((p) => Number(p.split(',')[1]))
+  const faceYs = (faces: ReturnType<typeof rollingCubeFaces>) => faces.flatMap((f) => ys(f.points))
+
+  it('큐브보다 높은 선이면 빈 둘레, 바닥 선이면 큐브 윤곽 그대로다', () => {
+    expect(cubeAbove(2, 1, 1, 'left', 0, null, CUBE * 2 + 0.01)).toBe('')
+    const corners = rollingCubeFaces(2, 1, 1, 'left', 0).flatMap((f) => f.points.split(' '))
+    const outline = cubeAbove(2, 1, 1, 'left', 0, null, CUBE).split(' ')
+    expect(outline).toHaveLength(6)
+    for (const p of outline) expect(corners).toContain(p)
+  })
+
+  it('반 층 높이에서 자르면 둘레 아래 끝이 큐브 아래 끝보다 반 층 위다', () => {
+    const whole = Math.max(...faceYs(rollingCubeFaces(2, 1, 1, 'left', 0)))
+    const half = cubeAbove(2, 1, 1, 'left', 0, null, CUBE * 1.5)
+    expect(Math.max(...ys(half))).toBeCloseTo(whole - TILE.layer / 2, 1)
+  })
+
+  it('구르는 큐브도 자른 높이 위 몸만 남아 둘레 아래 끝이 올라간다', () => {
+    const faces = rollingCubeFaces(2, 1, 1, 'left', Math.PI / 4)
+    const cut = cubeAbove(2, 1, 1, 'left', Math.PI / 4, null, CUBE * 1.5)
+    expect(cut).not.toBe('')
+    expect(Math.max(...ys(cut))).toBeLessThan(Math.max(...faceYs(faces)) - 5)
+    expect(Math.min(...ys(cut))).toBeCloseTo(Math.min(...faceYs(faces)), 1)
   })
 })
 

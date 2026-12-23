@@ -154,8 +154,11 @@ export const coverPath = (cx: number, cy: number, blocks: VeilBlock[]) =>
     .join(' ')
 
 // 물건 블록들을 감싸는 볼록 둘레, 바닥 막을 잘라 내는 구멍
-export const coverOutline = (cx: number, cy: number, blocks: VeilBlock[]) => {
-  const points = blocks.flatMap((block) => blockPoints(cx, cy, block))
+export const coverOutline = (cx: number, cy: number, blocks: VeilBlock[]) =>
+  convexOutline(blocks.flatMap((block) => blockPoints(cx, cy, block)))
+
+// 화면 점들을 감싸는 볼록 둘레
+export const convexOutline = (points: number[][]) => {
   const sorted = [...points].sort(([ax, ay], [bx, by]) => ax - bx || ay - by)
   const cross = (o: number[], a: number[], b: number[]) =>
     (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])

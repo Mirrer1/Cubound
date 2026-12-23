@@ -259,6 +259,14 @@ const shaded = (game: GameState, l: NightLight, q: Point) => {
   return xs.every((cx) => ys.every((cy) => (rawHeight(game, { x: cx, y: cy }) ?? -1) > l.h))
 }
 
+// 빛보다 낮은 대각선 칸은 사이 두 칸이 그 칸보다 낮거나 비면 막힘, 빛 칸 모서리 밑에 떠 보이는 빛 방지
+const cornered = (game: GameState, l: NightLight, q: Point, h: number) => {
+  const [x, y] = [Math.round(q.x), Math.round(q.y)]
+  if (h >= l.h || Math.abs(x - l.x) !== 1 || Math.abs(y - l.y) !== 1) return false
+  const side = (p: Point) => (rawHeight(game, p) ?? -1) >= h
+  return !side({ x, y: l.y }) && !side({ x: l.x, y })
+}
+
 const veilKey = (lights: NightLight[], q: Point, h: number) => {
   const flag = (on: boolean | undefined) => (on ? 1 : 0)
   let key = `${flag(lights.some((l) => l.h < h))}`
@@ -299,7 +307,7 @@ const between = (now: [string, Veil], start: [string, Veil], end: [string, Veil]
 }
 
 const rawVeil = (game: GameState, all: NightLight[], q: Point, h: number): [string, Veil] => {
-  const lights = all.filter((l) => !shaded(game, l, q))
+  const lights = all.filter((l) => !shaded(game, l, q) && !cornered(game, l, q, h))
   // 같은 빛 배치는 저장한 값, 빛 밖 칸과 빛이 안 옮겨 간 프레임은 다시 안 셈
   const key = veilKey(lights, q, h)
   const hit = veilCache.get(key)

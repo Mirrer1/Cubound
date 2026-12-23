@@ -23,7 +23,7 @@ import { railDirsOf } from './tramFrame'
 import { vineLooks } from './vineFrame'
 import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
-import type { GameEvent, GameState, Stage, Tram } from '@/game/types'
+import type { Direction, GameEvent, GameState, LeaningLadder, Stage, Tram } from '@/game/types'
 
 // (1,0) 상자를 오른쪽 (2,0) 구덩이로 밀어 메우는 판
 const FILL_STAGE: Stage = {
@@ -157,6 +157,41 @@ describe('cellLook', () => {
     expect(Math.min(...frames.map((_, i) => device(i, '0-1').doorDepth))).toBeLessThan(30)
     expect(device(100, '2-0').switchDepth).toBe(9)
     expect(device(100, '0-1').doorDepth).toBe(30)
+  })
+
+  it('문 칸에서 화면 뒤로 떠나는 큐브는 닫히며 솟는 문 뒤에 그리고 문 윗면 위로 나온 몸만 비운다', () => {
+    const doorStage = (sx: number, heights: number[]): Stage => ({
+      version: 1,
+      id: 'test-cell-look-door-leave',
+      heights: [heights],
+      start: { x: sx, y: 0 },
+      goal: { x: 3, y: 0 },
+      entities: [
+        { type: 'switch', x: sx, y: 0, target: 'a' },
+        { type: 'door', id: 'a', x: 1, y: 0 },
+      ],
+    })
+    const doorAt = (stage: Stage, moves: Direction[], t: number, ladders: LeaningLadder[] = []) => {
+      const from = { ...createState(stage), leaningLadders: ladders }
+      const { prev, game, events } = lastMove(stage, moves, from)
+      return looks(game, prev, events, t).get('1-0')!.look.device
+    }
+    const back = doorStage(2, [0, 0, 0, 0])
+    const leaving = [0.25, 0.5, 0.75].map((t) => doorAt(back, ['left', 'left'], t))
+
+    expect(leaving.every((door) => door.overCube && door.doorDepth > 0)).toBe(true)
+    expect(leaving[0].cubeHole.split('M')).toHaveLength(3)
+    expect(doorAt(back, ['left', 'left'], 1).overCube).toBe(false)
+    // 화면 앞으로 떠나는 큐브는 사다리로 오르는 동안 문 칸 차례에 그려져도 문 앞
+    const ladder: LeaningLadder = { x: 1, y: 0, direction: 'right' }
+    for (const [heights, ladders] of [
+      [[0, 0, 0, 0], []],
+      [[0, 0, 1, 1], [ladder]],
+    ] as const) {
+      const front = doorStage(0, [...heights])
+      const doors = [0.1, 0.25, 0.5].map((t) => doorAt(front, ['right', 'right'], t, [...ladders]))
+      expect(doors.some((door) => door.overCube)).toBe(false)
+    }
   })
 
   it('옆에서 밀어 메우는 칸은 상자가 닿는 동안 숨긴다', () => {

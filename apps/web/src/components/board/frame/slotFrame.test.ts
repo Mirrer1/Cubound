@@ -211,6 +211,33 @@ describe('slotOf 엘리베이터', () => {
       veilMiddle(floor!.veil.split(',').map(Number)) + 0.05,
     )
   })
+
+  it('큐브를 태우고 솟는 발판은 오르는 동안 다 솟은 때만큼 밝다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 0, 0]],
+      shadow: undefined,
+      start: { x: 1, y: 0 },
+      goal: { x: 5, y: 0 },
+      entities: [
+        { type: 'switch', x: 3, y: 0, target: 'a' },
+        { type: 'box', x: 2, y: 0 },
+        { type: 'lift', x: 2, y: 0, id: 'a' },
+      ],
+    }
+    const prev = { ...createState(stage), moves: 4 }
+    const { state: game, events } = move(prev, 'right')
+    const lit = (t: number) => {
+      const s = slotsOf(game, prev, events, t).slot('2-0')
+      return { h: s.look.h, veil: veilMiddle(s.shade!.veil.split(',').map(Number)) }
+    }
+    const end = lit(1)
+    const rising = [0.5, 0.6, 0.7, 0.8, 0.9].map(lit).filter((v) => v.h > 0.1 && v.h < 0.9)
+
+    expect(game.player).toEqual({ x: 2, y: 0 })
+    expect(rising.length).toBeGreaterThan(0)
+    for (const v of rising) expect(v.veil).toBeLessThan(end.veil + 0.05)
+  })
 })
 
 describe('sameSlot', () => {
@@ -269,7 +296,7 @@ describe('slotOf 무너지는 칸', () => {
     expect(shade.crumble).toBeLessThan(0.5)
   })
 
-  it('무너지는 동안 옆 칸 옆면은 수가 끝날 때까지 판 안쪽 면이다', () => {
+  it('무너지는 칸을 보는 옆면은 밟혀 내려앉은 동안도 무너지는 동안도 바깥 면이다', () => {
     const stage: Stage = {
       ...NIGHT,
       heights: [[0, 0, 0, 0, 0]],
@@ -278,13 +305,15 @@ describe('slotOf 무너지는 칸', () => {
       start: { x: 0, y: 0 },
       goal: { x: 4, y: 0 },
     }
-    const { prev, game, events } = after(stage, ['right', 'right', 'right'])
     const shift = (s: GameState) => ({ ...s, moves: s.moves + 2 })
-    const slot = (t: number) => slotsOf(shift(game), shift(prev), events, t).slot('1-0')
+    const on = after(stage, ['right', 'right'])
+    const off = after(stage, ['right', 'right', 'right'])
+    const inner = ({ prev, game, events }: typeof on, t: number) =>
+      slotsOf(shift(game), shift(prev), events, t).slot('1-0').shade?.inner
 
-    expect(game.heights[0][2]).toBeLessThan(0)
-    expect(slot(0.05).shade?.inner).toBe('R')
-    expect(slot(0.9).shade?.inner).toBe('R')
+    expect(off.game.heights[0][2]).toBeLessThan(0)
+    expect(inner(on, 1)).toBe('')
+    for (const t of [0.05, 0.6, 1]) expect(inner(off, t)).toBe('')
   })
 })
 
@@ -308,6 +337,79 @@ describe('slotOf 밀려 온 상자', () => {
     expect(events.some((e) => e.type === 'caught')).toBe(true)
     expect(slot(0.9).look.box).toBe(true)
     expect(slot(0.9).shade?.box).toBe(veilMiddle(end.veil.split(',').map(Number)))
+  })
+})
+
+describe('slotOf 걸어 온 해골', () => {
+  it('불이 꺼지는 수에 걸어 와 선 해골은 수가 끝날 때까지 수 끝 빛이다', () => {
+    const row = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    const stage: Stage = {
+      ...NIGHT,
+      id: '22-97',
+      heights: [row, row, row],
+      shadow: undefined,
+      fire: ['.........', '..#......', '.........'],
+      start: { x: 0, y: 0 },
+      goal: { x: 8, y: 0 },
+      entities: [{ type: 'skull', x: 4, y: 1 }],
+    }
+    const [from, to, ember] = [
+      { x: 4, y: 1 },
+      { x: 3, y: 1 },
+      { x: 2, y: 1 },
+    ]
+    const base = createState(stage)
+    const prev = { ...base, moves: 5, burning: [ember] }
+    const game = { ...base, moves: 6, player: { x: 0, y: 1 }, skulls: [to], ashes: [ember] }
+    const events: GameEvent[] = [
+      { type: 'moved', from: base.player, to: game.player },
+      { type: 'skullWalked', from, to, rise: 0 },
+      { type: 'ashed', cells: [ember] },
+    ]
+    const slot = (t: number) => slotsOf(game, prev, events, t).slot('3-1')
+    const end = slot(1).shade!
+
+    expect(slot(0.7).look.skull.on).toBe(true)
+    expect(veilMiddle(slot(0.7).shade!.veil.split(',').map(Number))).not.toBe(
+      veilMiddle(end.veil.split(',').map(Number)),
+    )
+    expect(slot(0.7).shade?.skull).toBe(veilMiddle(end.veil.split(',').map(Number)))
+  })
+})
+
+describe('slotOf 문', () => {
+  it('어둠에서 큐브가 떠나는 문 칸의 문은 수 전체에 걸쳐 앞 수 끝 빛에서 이번 수 끝 빛으로 옮겨 간다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[0, 0, 0, 0, 0, 0]],
+      shadow: undefined,
+      start: { x: 3, y: 0 },
+      goal: { x: 5, y: 0 },
+      entities: [
+        { type: 'switch', target: 'a', x: 3, y: 0 },
+        { type: 'door', id: 'a', x: 2, y: 0 },
+      ],
+    }
+    const { prev, game, events } = after(stage, ['left', 'left'])
+    const shift = (s: GameState) => ({ ...s, moves: s.moves + 3 })
+    const slot = (t: number) => slotsOf(shift(game), shift(prev), events, t).slot('2-0')
+    const middle = (s: Slot) => veilMiddle(s.shade!.veil.split(',').map(Number))
+    const start = middle(slotsOf(shift(prev), null, [], 1).slot('2-0'))
+    const end = middle(slot(1))
+    const smooth = (t: number) => t * t * (3 - 2 * t)
+
+    expect(slot(0).look.device.entity).toBe('door')
+    expect(end - start).toBeGreaterThan(0.3)
+    expect(slot(0).shade?.door).toBeCloseTo(start, 2)
+    for (const t of [0.2, 0.5, 0.8])
+      expect(slot(t).shade?.door).toBeCloseTo(start + (end - start) * smooth(t), 2)
+    expect(slot(1).shade?.door).toBeUndefined()
+
+    const on = after(stage, ['left'])
+    const later = (s: GameState) => ({ ...s, moves: s.moves + 4 })
+    expect(slotsOf(later(on.game), later(on.prev), on.events, 0.5).slot('2-0').shade?.door).toBe(
+      undefined,
+    )
   })
 })
 

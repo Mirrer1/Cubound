@@ -149,6 +149,7 @@ interface SkullView {
   t: number
   elapsed: number // 이동이 시작한 뒤로 흐른 초
   arrive: number // 큐브가 제 길을 다 간 때
+  ride?: (p: Point) => number // 그 칸 발판이 오르내린 몫 0~1
 }
 
 // 그 순간 판 전체의 해골 값, 멈춘 뒤에는 마지막 수의 끝 모습
@@ -161,6 +162,7 @@ export const skullScene = ({
   t,
   elapsed,
   arrive,
+  ride = () => 0,
 }: SkullView) => {
   const live = moving && !dropping
   const shown = dropping || game.skulls.length === 0 ? [] : events
@@ -173,6 +175,7 @@ export const skullScene = ({
     s: live ? elapsed : Infinity,
     motions: live ? motionsOf(events, arrive) : [],
     grabFrom: live ? grabFromOf(events, arrive) : null,
+    ride,
     restore: dropping
       ? smooth(clamp01((t * restartDuration(game.boxes.length, game.stones.length)) / 0.24))
       : 1,
@@ -401,6 +404,7 @@ export interface SkullFrame {
   fromLevel: number
   toLevel: number
   sunk: boolean // 떠난 칸 높이 아래로 내려간 동안
+  low: boolean // 도착 칸 윗면보다 낮은 동안
   ground: number // 그림자 진하기, 층 사이에 뜬 동안 옅어짐
   pushed: boolean
   boss: boolean
@@ -465,15 +469,19 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
       split: look.split,
     }
   const frac = level - Math.floor(level)
+  // 오르내리는 발판으로 가는 해골은 발판과 같은 빠르기로 따라가는 높이
+  const lift = scene.game.stage.entities.some((e) => e.type === 'lift' && same(e, event.to))
+  const riding = lift ? (standHeight(scene.game, event.to) - toLevel) * scene.ride(event.to) : 0
   return {
     x: lerp(event.from.x, event.to.x, gone),
     y: lerp(event.from.y, event.to.y, gone),
     from: event.from,
     to: event.to,
-    level,
+    level: level + riding,
     fromLevel,
-    toLevel,
-    sunk: level < fromLevel,
+    toLevel: lift ? standHeight(scene.game, event.to) : toLevel,
+    sunk: level + riding < fromLevel,
+    low: level < toLevel,
     pushed,
     boss: isBoss(scene.game, event.to),
     ground: 1 - clamp01(4 * Math.min(frac, 1 - frac)),
@@ -481,9 +489,12 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
   }
 }
 
-// 걸어가거나 밀려 가는 해골들의 지금 자리
+// 걸어가거나 밀려 가는 해골들의 지금 자리, 화면 뒤쪽 해골부터 그리는 순서
 export const movingSkulls = (scene: SkullScene): SkullFrame[] =>
-  scene.motions.filter((m) => scene.s < m.end).map((m) => frameOf(scene, m))
+  scene.motions
+    .filter((m) => scene.s < m.end)
+    .map((m) => frameOf(scene, m))
+    .sort((a, b) => a.x + a.y - (b.x + b.y))
 
 // 붙잡힌 큐브가 해골 빛으로 물든 몫
 export const cubeTint = (scene: SkullScene) => {

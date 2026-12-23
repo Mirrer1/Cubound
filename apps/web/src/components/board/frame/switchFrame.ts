@@ -1,3 +1,4 @@
+import { CUBE, type CubeRoll, cubeAbove } from '../view'
 import { lerp, smooth } from './curveFrame'
 import { boxPath, cellsOf, has, same, segmentsOf } from './pathFrame'
 import { elapsedAt, sluicePhase } from './progressFrame'
@@ -11,7 +12,7 @@ import {
 } from './timeFrame'
 import { TILE } from '@/game/iso'
 import { barCells, isDoorOpen, isLiftRaised } from '@/game/rules'
-import type { Entity, GameEvent, GameState, Point, Stage } from '@/game/types'
+import type { Direction, Entity, GameEvent, GameState, Point, Stage } from '@/game/types'
 
 // cells 중 한 칸이 pressed 상태가 되는 시각, 이 이동에서 닿지 않는 칸뿐이면 null
 const barMemo = new WeakMap<GameState, Set<string>>()
@@ -133,6 +134,9 @@ export interface SwitchLook {
   doorDepth: number
   lift: boolean
   warp: boolean
+  overCube: boolean // 큐브 다음에 그리는 문, 큐브가 이 칸에서 화면 뒤로 떠나며 솟는 경우
+  cubeHole: string // 문을 그릴 영역, 문 윗면 위로 나온 큐브 몸 자리는 구멍
+  cubeShift: string // 큐브 그림과 같은 변형
 }
 
 interface SwitchScene {
@@ -140,6 +144,12 @@ interface SwitchScene {
   moving: boolean
   dropping: boolean
   progress: number
+  home: boolean
+  cube: { cell: Point; x: number; y: number; direction: Direction; angle: number; lift: number }
+  cubeLevel: number
+  cubeSink: number
+  cubeSquash: string
+  bar: { roll: CubeRoll | null }
 }
 
 interface SwitchView {
@@ -163,7 +173,22 @@ export const switchLookOf = (
         ? switchProgress(events, cells, pressed, t, swampSeconds)
         : 1
 
-  return (cell: { p: Point }): { raised: number; device: SwitchLook } => {
+  const cubeShift = `translate(0 ${scene.cubeSink - scene.cube.lift}) ${scene.cubeSquash}`
+  // 문 윗면 위로 나온 큐브 몸을 비운 문 영역, 높이 기준은 큐브 그림 변형 전 자리
+  const holeAt = (top: number) => {
+    const outline = cubeAbove(
+      scene.cube.x,
+      scene.cube.y,
+      scene.cubeLevel,
+      scene.cube.direction,
+      scene.cube.angle,
+      scene.bar.roll,
+      top + (scene.cubeSink - scene.cube.lift) / TILE.height,
+    )
+    return `M-9999,-9999h19998v19998h-19998Z${outline ? ` M${outline}Z` : ''}`
+  }
+
+  return (cell: { p: Point; h: number }): { raised: number; device: SwitchLook } => {
     const entity = stage.entities.find((e) => same(e, cell.p))
     const pressed = (state: GameState) =>
       same(state.player, cell.p) ||
@@ -215,8 +240,21 @@ export const switchLookOf = (
           doorDepth: 0,
           lift: lift !== undefined,
           warp: warp !== undefined,
+          overCube: false,
+          cubeHole: '',
+          cubeShift: '',
         },
       }
+
+    // 지나치는 스위치에 딸린 문은 한 층의 4분의 1
+    const depth =
+      lerp(doorDepth(scene.before), doorDepth(game), doorPhase) - (TILE.layer / 4) * doorDip
+    const overCube =
+      kind === 'door' &&
+      depth > 0 &&
+      !scene.home &&
+      same(scene.cube.cell, cell.p) &&
+      scene.cube.x + scene.cube.y < cell.p.x + cell.p.y
 
     return {
       raised,
@@ -225,11 +263,12 @@ export const switchLookOf = (
         // 미끄러져 지나칠 때는 눌림 깊이의 절반
         switchDepth:
           lerp(pressed(scene.before) ? 2 : 9, pressed(game) ? 2 : 9, switchPhase) - 3.5 * passing,
-        // 지나치는 스위치에 딸린 문은 한 층의 4분의 1
-        doorDepth:
-          lerp(doorDepth(scene.before), doorDepth(game), doorPhase) - (TILE.layer / 4) * doorDip,
+        doorDepth: depth,
         lift: lift !== undefined,
         warp: warp !== undefined,
+        overCube,
+        cubeHole: overCube ? holeAt(cell.h * CUBE + depth / TILE.height) : '',
+        cubeShift: overCube ? cubeShift : '',
       },
     }
   }

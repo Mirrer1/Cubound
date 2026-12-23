@@ -248,6 +248,16 @@ const BoardCell = ({
     [shade, x, y],
   )
   const topPieces = pieces.filter((piece) => piece.face === 'top')
+  const switchShape = device.entity && (
+    <BoardSwitch
+      x={x}
+      y={y}
+      entity={device.entity}
+      switchDepth={device.switchDepth}
+      doorDepth={device.doorDepth}
+      dim={shade?.door ?? cellVeil}
+    />
+  )
 
   return (
     <g>
@@ -383,18 +393,7 @@ const BoardCell = ({
           </Deco>
         </g>
       )}
-      {device.entity && (
-        <g>
-          <BoardSwitch
-            x={x}
-            y={y}
-            entity={device.entity}
-            switchDepth={device.switchDepth}
-            doorDepth={device.doorDepth}
-            grid={shade ? shade.veil.split(',').map(Number) : null}
-          />
-        </g>
-      )}
+      {device.entity && !device.overCube && <g>{switchShape}</g>}
       {sluice.device && (
         <BoardSluice part="plate" x={x} y={y} depth={sluice.plate} open={sluice.open} />
       )}
@@ -488,7 +487,7 @@ const BoardCell = ({
             boss={skull.boss}
             glow={skull.glow}
             hop={skull.hop}
-            night={cellVeil}
+            night={shade?.skull ?? cellVeil}
             chatter={chatter}
           />
         </g>
@@ -573,6 +572,14 @@ const BoardCell = ({
         </>
       ) : (
         children
+      )}
+      {device.overCube && (
+        <>
+          <clipPath id={`door-hole-${x}-${y}`}>
+            <path d={device.cubeHole} clipRule="evenodd" transform={device.cubeShift} />
+          </clipPath>
+          <g clipPath={`url(#door-hole-${x}-${y})`}>{switchShape}</g>
+        </>
       )}
       {!pit && !hidden && seed.stalk > 0 && (
         <g ref={fadeRef} style={fade}>

@@ -14,13 +14,13 @@ import {
   stillBoxCover,
   tramCover,
 } from './coverFrame'
-import { crackLeft } from './crackFrame'
+import { lerp, smooth } from './curveFrame'
 import { type NightBeat, type NightHold, type NightScene, nightScene } from './nightFrame'
 import { same } from './pathFrame'
 import { type sceneFrame } from './sceneFrame'
 import { type BridgeLook, sinkingNow } from './shadowFrame'
 import { TILE } from '@/game/iso'
-import { rawHeight, step } from '@/game/rules'
+import { isDark, rawHeight, standHeight, step } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
 
 type Cell = ReturnType<typeof boardCells>[number]
@@ -77,6 +77,7 @@ export interface SlotFrame {
   covers: MovingCover[] // 바닥 막에서 모양을 잘라 내는 지나가는 것 모두
   climbFrom: Point | null // 이 수에 큐브가 사다리를 타고 떠나는 칸
   pushedTo: Point | null // 이 수에 상자가 밀려 오는 칸
+  walkedTo: Point[] // 이 수에 해골이 걸어 오는 칸
 }
 
 export interface Slot extends Look {
@@ -106,6 +107,8 @@ export interface ShadeLook {
   deco: boolean // 바닥 위 장식이 있는 칸, 장식 모양대로 어둠 막을 씌움
   ladder?: number // 기댄 사다리 어둠 값, 없으면 칸 가운데 값
   box?: number // 이 수에 밀려 와 멈춘 상자 어둠 값, 없으면 칸 가운데 값
+  skull?: number // 이 수에 걸어 와 선 해골 어둠 값, 없으면 칸 가운데 값
+  door?: number // 어둠이 이어지는 수의 문 어둠 값, 없으면 칸 가운데 값
   crumble?: number // 무너지는 조각이 떨어지기 시작하는 어둠 값, 큐브가 떠나기 전 빛
   fall: number // 옆면 빛 중 위에서 오는 몫 0~1
   rise: number // 칸 윗면에서 아래 빛까지 층 수
@@ -166,6 +169,7 @@ export const slotFrame = ({
   return {
     climbFrom: climb?.type === 'climbed' ? climb.from : null,
     pushedTo: push?.type === 'pushed' ? push.to : null,
+    walkedTo: events.flatMap((e) => (e.type === 'skullWalked' ? [e.to] : [])),
     guideShift: guideFrom !== null,
     game,
     beat,
@@ -223,10 +227,10 @@ const decorated = ({ fire, trail, brazier }: Look['look']) =>
   trail.flame > 0 ||
   brazier.on
 
-// 앞 옆면이 보는 칸이 판 안의 땅이면 안쪽, 구덩이나 판 밖이면 바깥, 이 수에 무너지는 칸은 땅
-const innerFaces = (game: GameState, before: Pick<GameState, 'cracks'>, p: Point) => {
+// 앞 옆면이 보는 칸이 판 안의 땅이면 안쪽, 구덩이나 판 밖이면 바깥, 무너지는 칸은 작게 내려앉아 그려 테두리가 드러나 바깥
+const innerFaces = (game: GameState, p: Point) => {
   const ground = (x: number, y: number) =>
-    (game.heights[y]?.[x] ?? -1) >= 0 || crackLeft(before, { x, y }) >= 0
+    (game.heights[y]?.[x] ?? -1) >= 0 && !game.cracks.some((c) => c.x === x && c.y === y)
   return (ground(p.x, p.y + 1) ? 'L' : '') + (ground(p.x + 1, p.y) ? 'R' : '')
 }
 
@@ -300,10 +304,10 @@ const pathStripe = (game: GameState, p: Point, veil: string) => {
 const striped = (shade: ShadeLook, veil: string): ShadeLook =>
   veil === shade.veil ? shade : { ...shade, veil, sides: '' }
 
-// 두 빛 지도 중 자리마다 밝은 값, 한 값짜리 지도는 칸 전체 값
-const brighter = (a: number[], b: number[]) =>
-  Array.from({ length: Math.max(a.length, b.length) }, (_, i) =>
-    Math.min(a[a.length === 1 ? 0 : i], b[b.length === 1 ? 0 : i]),
+// 빛 지도들 중 자리마다 밝은 값, 한 값짜리 지도는 칸 전체 값
+const brighter = (...lists: number[][]) =>
+  Array.from({ length: Math.max(...lists.map((list) => list.length)) }, (_, i) =>
+    Math.min(...lists.map((list) => list[list.length === 1 ? 0 : i])),
   ).join(',')
 
 // 칸 하나를 그리는 값
@@ -331,11 +335,11 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
       ? shadeOf(
           nightVeil,
           drawn.look,
-          innerFaces(game, frame.scene.before, cell.p),
+          innerFaces(game, cell.p),
           shutFaces(game, cell.p, drawn.look.h),
         )
       : null
-  // 엘리베이터는 요소라 상자, 문처럼 한 색, 바닥 높이 빛과 지금 윗면 높이 빛 중 밝은 쪽
+  // 엘리베이터는 요소라 상자, 문처럼 한 색, 바닥 높이 빛, 지금 윗면 높이 빛, 큐브가 오는 발판은 수 끝 높이 빛 중 밝은 쪽
   // 빛보다 높은 칸 규칙(윗면 까맘)은 벽 같은 바닥만
   const shade =
     floorShade && night && drawn.look.device.lift
@@ -343,7 +347,10 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
           ...floorShade,
           veil: brighter(
             night.veilOf(cell.p, 0).top,
-            night.veilOf(cell.p, Math.round(drawn.look.h)).top,
+            floorShade.veil.split(',').map(Number),
+            ...(same(game.player, cell.p)
+              ? [night.veilOf(cell.p, standHeight(game, cell.p)).top]
+              : []),
           ),
         }
       : floorShade && lonelyFloor(game, cell.p, drawn.look.h)
@@ -392,6 +399,35 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     crumbled && night && drawn.look.box && frame.pushedTo && same(frame.pushedTo, cell.p)
       ? { ...crumbled, box: veilMiddle(night.edgeVeilOf(1)(cell.p, drawn.look.h).top) }
       : crumbled
+  // 이 수에 걸어 와 선 해골은 걸을 때 다다른 수 끝 빛, 꺼져 가는 불빛을 따라 밝아졌다 어두워지는 깜빡임 방지
+  const skulled =
+    boxed && night && drawn.look.skull.on && frame.walkedTo.some((p) => same(p, cell.p))
+      ? { ...boxed, skull: veilMiddle(night.edgeVeilOf(1)(cell.p, standHeight(game, cell.p)).top) }
+      : boxed
+  // 수 처음이나 수 끝 빛의 문 어둠 값, 칸 그림과 같은 줄무늬 기준
+  const doorTone = (edge: number) => {
+    const veil = night!.edgeVeilOf(edge)(cell.p, drawn.look.h).top.join(',')
+    const shown = lonelyFloor(game, cell.p, drawn.look.h) ? pathStripe(game, cell.p, veil) : veil
+    return veilMiddle(shown.split(',').map(Number))
+  }
+  // 어둠이 이어지는 수에 어두워지는 문은 수 처음 빛에서 수 끝 빛까지 수 전체에 걸쳐 옮겨 가는 빛, 떠나는 칸 빛과 함께 툭 꺼지는 한 색 문 방지
+  const darkening =
+    night &&
+    drawn.look.device.entity === 'door' &&
+    frame.scene.moving &&
+    !frame.guideShift &&
+    isDark(frame.scene.before) &&
+    isDark(game)
+      ? [doorTone(0), doorTone(1)]
+      : null
+  const doored =
+    skulled && darkening && darkening[1] > darkening[0]
+      ? {
+          ...skulled,
+          door:
+            Math.round(lerp(darkening[0], darkening[1], smooth(frame.scene.progress)) * 100) / 100,
+        }
+      : skulled
   // 큐브와 같은 칸에서 큐브보다 화면 앞쪽에 기댄 사다리
   const ladderOver = drawn.over.drawCube
     ? leaningOf(drawn.look.ladder.leaning)
@@ -412,10 +448,12 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     veil,
     behindGoal: frame.sunkGoal && frontOfGoal(game.stage.goal, cell.p) ? frame.sunkGoal : null,
     content: drawn.over.overlay || taps.length > 0 || sinkingBox,
-    shade: boxed,
+    shade: doored,
     ladderOver,
     ladderDim:
-      ladderOver && boxed ? (boxed.ladder ?? veilMiddle(boxed.veil.split(',').map(Number))) : null,
+      ladderOver && doored
+        ? (doored.ladder ?? veilMiddle(doored.veil.split(',').map(Number)))
+        : null,
   }
 }
 

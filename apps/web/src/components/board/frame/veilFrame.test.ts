@@ -129,6 +129,34 @@ describe('veilMap', () => {
     ).toBe(true)
   })
 
+  it('빛보다 낮은 대각선 칸은 사이 두 칸이 비었으면 빛이 닿지 않는다', () => {
+    const night = (heights: number[][]) => {
+      const stage: Stage = { ...NIGHT_STAGE, heights, start: { x: 0, y: 0 }, goal: { x: 2, y: 1 } }
+      return nightScene({
+        prev: at(3, stage),
+        game: at(4, stage),
+        events: [],
+        t: 1,
+        cube: { x: 0, y: 0 },
+      })!
+    }
+
+    expect(
+      night([
+        [1, -1, 0],
+        [-1, 0, 0],
+      ]).veilOf({ x: 1, y: 1 }, 0),
+    ).toMatchObject({ top: [1], sides: [1] })
+    expect(
+      night([
+        [1, 0, 0],
+        [-1, 0, 0],
+      ])
+        .veilOf({ x: 1, y: 1 }, 0)
+        .top.some((v) => v < 1),
+    ).toBe(true)
+  })
+
   const BURNT: Stage = {
     ...NIGHT_STAGE,
     heights: [[2, 2, 2, 2, 2, 2, 2]],

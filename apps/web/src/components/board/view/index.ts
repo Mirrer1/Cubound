@@ -44,6 +44,7 @@ export {
   CUBE,
   type CubeFace,
   type CubeRoll,
+  cubeAbove,
   rollingCubeFaces,
   tiltOnTop,
   type TopTilt,
