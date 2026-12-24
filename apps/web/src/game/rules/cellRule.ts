@@ -30,7 +30,11 @@ export const barCells = (bar: Bar): Point[] =>
 
 // 칸을 차지한 막대의 bars 순서, 없으면 -1
 export const barAt = (state: GameState, p: Point) =>
-  state.bars.findIndex((bar) => barCells(bar).some((c) => same(c, p)))
+  state.bars.findIndex(({ x, y, dir, length }) => {
+    const along = OFFSETS[dir]
+    const i = (p.x - x) * along.x + (p.y - y) * along.y
+    return i >= 0 && i < length && p.x === x + along.x * i && p.y === y + along.y * i
+  })
 
 export const hasBar = (state: GameState, p: Point) => barAt(state, p) >= 0
 

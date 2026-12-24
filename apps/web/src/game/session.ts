@@ -363,17 +363,18 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
     isObject(value) && typeof value.id === 'string' && typeof value.up === 'boolean'
   const held = saved.held === undefined ? [] : listOf(saved.held, isHeld, countOf(stage, 'lift'))
   if (!bars || bars.length !== barCount || !held) return null
+  const onBridge = (value: unknown): value is Point =>
+    isObject(value) &&
+    bars.some((bar) => barCells(bar).some(({ x, y }) => x === value.x && y === value.y))
+  const isSkull = (value: unknown): value is Skull => onFloor(value) || onBridge(value)
   const skullCount = countOf(stage, 'skull')
   const skulls =
-    saved.skulls === undefined ? start.skulls : listOf<Skull>(saved.skulls, onFloor, skullCount)
+    saved.skulls === undefined ? start.skulls : listOf(saved.skulls, isSkull, skullCount)
   const bossCount = (list: Skull[]) => list.filter((s) => s.boss === true).length
   if (!skulls || skulls.length !== skullCount || bossCount(skulls) !== bossCount(start.skulls))
     return null
   const gazes = saved.gazes === undefined ? [] : listOf<Gaze>(saved.gazes, isLeaning, skullCount)
   if (!gazes) return null
-  const onBridge = (value: unknown): value is Point =>
-    isObject(value) &&
-    bars.some((bar) => barCells(bar).some(({ x, y }) => x === value.x && y === value.y))
   const mostMelt = stage.rules?.melt ?? -1
   if (melt !== null && !(isCount(melt) && (melt as number) <= mostMelt)) return null
 

@@ -1,9 +1,9 @@
 import type { Direction, GameEvent, GameState, MoveResult, Point, Skull } from '../types'
 import { boxLanding } from './boxRule'
-import { hasBar, hasBox, hasKeg, hasSkull, same, step } from './cellRule'
+import { barAt, hasBox, hasKeg, hasSkull, same, step } from './cellRule'
 import { isDark } from './darkRule'
 import { isFireBlocked } from './fireRule'
-import { floorAt, standHeight } from './stateRule'
+import { floorAt, isBridge, standHeight } from './stateRule'
 import { isClosedDoor } from './switchRule'
 import { walk } from './walkRule'
 
@@ -46,6 +46,12 @@ export const grabbers = (state: GameState): Point[] =>
       )
     : []
 
+// 땅에 놓인 막대, 다리로 놓인 막대는 통과
+const isBarred = (state: GameState, p: Point) => {
+  const bar = barAt(state, p)
+  return bar >= 0 && !isBridge(state, state.bars[bar])
+}
+
 // 걸어 들어갈 수 있는 칸, 같이 걷는 해골이 선 칸은 포함
 const isWalkable = (state: GameState, p: Point) =>
   floorAt(state, p) !== null &&
@@ -53,7 +59,7 @@ const isWalkable = (state: GameState, p: Point) =>
   !same(p, state.stage.goal) &&
   !hasBox(state, p) &&
   !hasKeg(state, p) &&
-  !hasBar(state, p) &&
+  !isBarred(state, p) &&
   !state.ladders.some((l) => same(l, p)) &&
   !isClosedDoor(state, p) &&
   !isFireBlocked(state, p)
@@ -89,9 +95,21 @@ const homeDoors = (state: GameState) => {
   return SIDES.map((side) => step(goal, side)).filter((p) => floorAt(state, p) !== null)
 }
 
+type WalkEvent = (from: Point, to: Point, rise: number) => GameEvent
+
+// before는 수를 두기 전, start는 해골이 걷기 전
+const walkEventOf =
+  (before: GameState, start: GameState): WalkEvent =>
+  (from, to, rise) => {
+    if (!isClosedDoor(before, to)) return { type: 'skullWalked', from, to, rise }
+    return isClosedDoor(start, to)
+      ? { type: 'skullWalked', from, to, rise, opened: true, bySkull: true }
+      : { type: 'skullWalked', from, to, rise, opened: true }
+  }
+
 // ends에 가까운 해골부터 한 칸, 길이가 같으면 큐브에 곧게 가까워지는 쪽, 그다음 좌우
 const advance = (
-  before: GameState,
+  walkEvent: WalkEvent,
   state: GameState,
   walkers: Skull[],
   ends: Point[],
@@ -118,12 +136,7 @@ const advance = (
         ...next,
         skulls: next.skulls.map((s) => (same(s, from) ? { ...s, ...to } : s)),
       }
-      const rise = riseOf(state, from, to)
-      events.push(
-        isClosedDoor(before, to)
-          ? { type: 'skullWalked', from, to, rise, opened: true }
-          : { type: 'skullWalked', from, to, rise },
-      )
+      events.push(walkEvent(from, to, riseOf(state, from, to)))
     })
   return { state: next, events, lost: walkers.filter((from) => steps(from) === Infinity) }
 }
@@ -134,7 +147,7 @@ const sideToward = (from: Point, sides: Direction[], player: Point) =>
 // 큐브까지 길이 없는 해골은 갈 수 있는 칸 중 큐브에 가장 가까운 자리로 한 칸
 // 그 자리에 닿았으면 큐브에 가까운 옆 칸으로 한 칸, 다음 수에 되돌아와 오가는 걸음, 사방이 막히면 움찔
 const wander = (
-  before: GameState,
+  walkEvent: WalkEvent,
   state: GameState,
   lost: Skull[],
   parked: Point[],
@@ -145,10 +158,14 @@ const wander = (
     const walls = [...parked, ...next.skulls.filter((s) => !same(s, from))]
     const isOpen = (p: Point) => !walls.some((w) => same(w, p)) && isWalkable(next, p)
     const region = [{ x: from.x, y: from.y }]
+    const seen = next.heights.map((row) => row.map(() => false))
+    seen[from.y][from.x] = true
     for (const p of region)
       for (const side of SIDES) {
         const q = step(p, side)
-        if (isOpen(q) && !region.some((r) => same(r, q))) region.push(q)
+        if (seen[q.y]?.[q.x] !== false || !isOpen(q)) continue
+        seen[q.y][q.x] = true
+        region.push(q)
       }
     const best = Math.min(...region.map((p) => distance(p, next.player)))
     const spots = region.filter((p) => distance(p, next.player) === best)
@@ -165,12 +182,7 @@ const wander = (
     }
     const to = step(from, side)
     next = { ...next, skulls: next.skulls.map((s) => (same(s, from) ? { ...s, ...to } : s)) }
-    const rise = riseOf(state, from, to)
-    events.push(
-      isClosedDoor(before, to)
-        ? { type: 'skullWalked', from, to, rise, opened: true }
-        : { type: 'skullWalked', from, to, rise },
-    )
+    events.push(walkEvent(from, to, riseOf(state, from, to)))
   })
   return { state: next, events }
 }
@@ -191,15 +203,16 @@ export const walkSkulls = (before: GameState, state: GameState): MoveResult => {
   const boss = state.skulls.filter((s) => s.boss)
   const ends = chaseEnds(state)
   const parked = state.skulls.filter((s) => !s.boss && ends.some((e) => same(e, s)))
-  const led = advance(before, state, boss, homeDoors(state), parked)
+  const walkEvent = walkEventOf(before, state)
+  const led = advance(walkEvent, state, boss, homeDoors(state), parked)
   const chased = advance(
-    before,
+    walkEvent,
     led.state,
     led.state.skulls.filter((s) => !s.boss && !parked.some((p) => same(p, s))),
     ends,
     led.events.length > 0 ? parked : [...parked, ...boss],
   )
-  const strayed = wander(before, chased.state, chased.lost, parked)
+  const strayed = wander(walkEvent, chased.state, chased.lost, parked)
   return {
     state: strayed.state,
     events: [...led.events, ...chased.events, ...strayed.events],

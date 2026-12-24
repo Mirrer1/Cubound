@@ -887,6 +887,17 @@ describe('restoreSession 막대', () => {
     expect(restoreSession(toSession(onBridge), BAR_STAGE)).toEqual(onBridge)
   })
 
+  it('다리 위 해골도 이어간다', () => {
+    const stage: Stage = {
+      ...BAR_STAGE,
+      entities: [...BAR_STAGE.entities, { type: 'skull', x: 5, y: 0 }],
+    }
+    const skulls = [{ x: 4, y: 0 }]
+    const crossing = { ...played(stage, ['right', 'right']), skulls }
+
+    expect(restoreSession(toSession(crossing), stage)?.skulls).toEqual(skulls)
+  })
+
   it('막대가 판보다 적거나 세 칸 막대가 보스 판 밖이면 버린다', () => {
     const session = toSession(onBridge)
 

@@ -30,7 +30,7 @@ export const groundHeight = (state: GameState, p: Point): number | undefined => 
   return lift && isLiftRaised(state, lift.id) ? h + 1 : h
 }
 
-// 밑이 다 구덩이인 막대, 큐브만 건너는 다리
+// 밑이 다 구덩이인 막대, 큐브와 해골만 건너는 다리
 export const isBridge = (state: GameState, bar: Bar) =>
   barCells(bar).every((c) => (groundHeight(state, c) ?? -1) < 0)
 

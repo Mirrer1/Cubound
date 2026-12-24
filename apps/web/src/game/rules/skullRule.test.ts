@@ -416,6 +416,24 @@ describe('move 해골과 다른 요소', () => {
     expect(move(at(LANE, { skulls, bars }), 'right').state.bars).toEqual(bars)
   })
 
+  it('어둠에 해골은 구덩이에 놓인 막대 다리를 건너온다', () => {
+    const stage: Stage = { ...LANE, heights: [[0, 0, -1, -1, 0, 0], LANE.heights[1]] }
+    const bars = [{ x: 2, y: 0, dir: 'right' as const, length: 2, level: 0, heat: null }]
+    const skulls = [{ x: 4, y: 0 }]
+    const start = at(stage, { ...DARK, bars, skulls, player: { x: 1, y: 0 } })
+    const { state } = run(start, ['left', 'right'])
+
+    expect(state.skulls).toEqual([{ x: 2, y: 0 }])
+  })
+
+  it('땅에 놓인 막대는 어둠에도 해골을 막는다', () => {
+    const bars = [{ x: 2, y: 0, dir: 'right' as const, length: 2, level: 0, heat: null }]
+    const start = at(LANE, { ...DARK, bars, player: { x: 1, y: 0 } })
+    const { state } = run(start, ['left', 'right', 'left'])
+
+    expect(state.skulls[0].x).toBeGreaterThanOrEqual(4)
+  })
+
   it('해골이 선 숯에는 불이 번지지 않는다', () => {
     const stage: Stage = { ...LANE, fire: ['.*==..', '......'] }
     const { state, events } = move(at(stage, { skulls: [{ x: 2, y: 0 }] }), 'right')
@@ -612,5 +630,36 @@ describe('move 해골 알림', () => {
       rise: 0,
       opened: true,
     })
+  })
+
+  it('먼저 걸은 해골이 연 문으로 든 걸음은 해골이 연 문으로 알린다', () => {
+    const stage: Stage = {
+      ...LANE,
+      heights: [
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [-1, -1, -1, -1, -1, -1, -1, 0],
+      ],
+      start: { x: 7, y: 0 },
+      goal: { x: 7, y: 1 },
+      entities: [
+        { type: 'skull', x: 1, y: 0 },
+        { type: 'skull', x: 2, y: 0 },
+        { type: 'switch', x: 0, y: 0, target: 'a' },
+        { type: 'door', x: 3, y: 0, id: 'a' },
+      ],
+    }
+    const { events } = move(at(stage, DARK), 'left')
+
+    expect(events.filter((e) => e.type === 'skullWalked')).toEqual([
+      { type: 'skullWalked', from: { x: 1, y: 0 }, to: { x: 0, y: 0 }, rise: 0 },
+      {
+        type: 'skullWalked',
+        from: { x: 2, y: 0 },
+        to: { x: 3, y: 0 },
+        rise: 0,
+        opened: true,
+        bySkull: true,
+      },
+    ])
   })
 })
