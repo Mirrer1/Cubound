@@ -6,6 +6,7 @@ import {
   type NightCell,
   bridgeLight,
   cubeCover,
+  mixVeil,
   movingBoxCover,
   movingKegCover,
   movingSkullCover,
@@ -19,6 +20,7 @@ import { type NightBeat, type NightHold, type NightScene, nightScene } from './n
 import { same } from './pathFrame'
 import { type sceneFrame } from './sceneFrame'
 import { type BridgeLook, sinkingNow } from './shadowFrame'
+import { skullGround } from './skullFrame'
 import { TILE } from '@/game/iso'
 import { isDark, rawHeight, standHeight, step } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
@@ -89,6 +91,7 @@ export interface Slot extends Look {
   bridgeFade: boolean // 가이드가 열리고 닫힐 때 그림자 다리를 칸 어둠과 같은 박자로 나타내고 지움
   bridgeLit: number
   bridgeBox: ReturnType<typeof stillBoxCover> | null
+  bareSkull: { y: number; opacity: number | null; ground: number } | null // 다리 위에 멈춘 해골의 윗면 자리, 어둠 값, 그림자 진하기
   veil: NightCell | null
   behindGoal: BehindGoal | null
   content: boolean // 칸 위에 그 순간 장면 값으로 얹어 그리는 것
@@ -261,14 +264,21 @@ const bandedFloor = (game: GameState, q: Point, h: number) => {
   return fire !== '#' && fire !== '=' && fire !== '@'
 }
 
+const around = (p: Point) => [
+  { x: p.x + 1, y: p.y },
+  { x: p.x - 1, y: p.y },
+  { x: p.x, y: p.y + 1 },
+  { x: p.x, y: p.y - 1 },
+]
+
 // 둘레 네 칸에 빛 층을 그리는 바닥이 없는 혼자인 바닥 칸
 const lonelyFloor = (game: GameState, p: Point, h: number) =>
-  [
-    { x: p.x + 1, y: p.y },
-    { x: p.x - 1, y: p.y },
-    { x: p.x, y: p.y + 1 },
-    { x: p.x, y: p.y - 1 },
-  ].every((q) => !bandedFloor(game, q, h))
+  around(p).every((q) => !bandedFloor(game, q, h))
+
+// 이 수에 둘레 네 칸 중 땅 높이가 바뀌는 칸
+const reshaped = (before: GameState, game: GameState, p: Point) =>
+  before.heights !== game.heights &&
+  around(p).some((q) => before.heights[q.y]?.[q.x] !== game.heights[q.y]?.[q.x])
 
 // 혼자인 바닥 칸이 빛과 대각선이면 빛 고리 모서리만 겹쳐 피라미드처럼 보임
 // 빛 쪽 두 이웃 중 땅이 하나뿐이면 그 길에서 빛이 들어오듯 곧은 줄무늬로(빛 쪽 줄 값을 칸 전체에 폄)
@@ -300,15 +310,43 @@ const pathStripe = (game: GameState, p: Point, veil: string) => {
   return Array.from({ length: n * n }, (_, k) => edge[alongX ? k % n : Math.floor(k / n)]).join(',')
 }
 
+// 혼자인 바닥 칸이면 줄무늬로 바꾼 빛 지도
+const laneVeil = (game: GameState, p: Point, h: number, veil: string) =>
+  lonelyFloor(game, p, h) ? pathStripe(game, p, veil) : veil
+
 // 줄무늬로 바꾼 칸은 옆면과 테두리도 그 줄무늬 값, 옛 고리 값이 남으면 테두리가 빛 밖처럼 까맸음
 const striped = (shade: ShadeLook, veil: string): ShadeLook =>
   veil === shade.veil ? shade : { ...shade, veil, sides: '' }
+
+const mixShade = (a: ShadeLook, b: ShadeLook, t: number): ShadeLook => {
+  const mix = (from: string, to: string) =>
+    mixVeil(from.split(',').map(Number), to.split(',').map(Number), t).join(',')
+  const veil = mix(a.veil, b.veil)
+  const sides = mix(a.sides || a.veil, b.sides || b.veil)
+  return { ...b, veil, sides: sides === veil ? '' : sides }
+}
 
 // 빛 지도들 중 자리마다 밝은 값, 한 값짜리 지도는 칸 전체 값
 const brighter = (...lists: number[][]) =>
   Array.from({ length: Math.max(...lists.map((list) => list.length)) }, (_, i) =>
     Math.min(...lists.map((list) => list[list.length === 1 ? 0 : i])),
   ).join(',')
+
+// 이 수에 걸어 와 선 해골은 땅 위와 같은 수 끝 빛
+const stillSkullOf = (
+  { game, scene, night, walkedTo }: SlotFrame,
+  { p, y }: Cell,
+  lift: number,
+) => {
+  const state = game.skulls.some((s) => same(s, p)) ? game : scene.before
+  const level = standHeight(state, p)
+  const veilAt = night && (walkedTo.some((q) => same(q, p)) ? night.edgeVeilOf(1) : night.veilOf)
+  return {
+    y: y - (level + lift) * TILE.layer,
+    opacity: veilAt ? veilMiddle(veilAt(p, level).top) : null,
+    ground: skullGround(state, p),
+  }
+}
 
 // 칸 하나를 그리는 값
 export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
@@ -323,6 +361,8 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     night && bridge && !sinking && !drawn.over.overlay && game.boxes.some((p) => same(p, cell.p))
       ? stillBoxCover(night, cell, bridge.level)
       : null
+  const bareSkull =
+    cell.bare && drawn.look.skull.on ? stillSkullOf(frame, cell, drawn.look.skull.lift) : null
   const cellVeil =
     night && !cell.bare && !sinkingBox
       ? nightCellOf(night, game, cell.p, drawn.look.h, covers, frame.scene.dropping)
@@ -339,6 +379,22 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
           shutFaces(game, cell.p, drawn.look.h),
         )
       : null
+  const { before } = frame.scene
+  // 수 처음이나 수 끝의 땅과 빛으로 그린 칸
+  const edgeShade = (shade: ShadeLook, edge: 0 | 1) => {
+    const { top, sides } = night!.edgeVeilOf(edge)(cell.p, drawn.look.h)
+    const veil = top.join(',')
+    return striped(
+      { ...shade, veil, sides: sides === top ? '' : sides.join(',') },
+      laneVeil(edge === 0 ? before : game, cell.p, drawn.look.h, veil),
+    )
+  }
+  // 둘레 땅이 바뀌는 수에 수 처음 그림에서 수 끝 그림으로 이어 바꿀 혼자인 칸
+  const turning =
+    frame.scene.moving &&
+    isDark(before) &&
+    reshaped(before, game, cell.p) &&
+    (lonelyFloor(before, cell.p, drawn.look.h) || lonelyFloor(game, cell.p, drawn.look.h))
   // 엘리베이터는 요소라 상자, 문처럼 한 색, 바닥 높이 빛, 지금 윗면 높이 빛, 큐브가 오는 발판은 수 끝 높이 빛 중 밝은 쪽
   // 빛보다 높은 칸 규칙(윗면 까맘)은 벽 같은 바닥만
   const shade =
@@ -353,9 +409,9 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
               : []),
           ),
         }
-      : floorShade && lonelyFloor(game, cell.p, drawn.look.h)
-        ? striped(floorShade, pathStripe(game, cell.p, floorShade.veil))
-        : floorShade
+      : floorShade && turning
+        ? mixShade(edgeShade(floorShade, 0), edgeShade(floorShade, 1), smooth(frame.scene.progress))
+        : floorShade && striped(floorShade, laneVeil(game, cell.p, drawn.look.h, floorShade.veil))
   // 칠하는 칸의 가만히 놓인 상자와 화약통은 덮개 없이 제 색을 직접 어둡게(BoardBox dim, BoardKeg night)
   // 화약통에 상자 크기 덮개를 씌우면 둘레 바닥이 한 번 더 덮여 검은 네모가 보임
   const painted =
@@ -405,9 +461,9 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
       ? { ...boxed, skull: veilMiddle(night.edgeVeilOf(1)(cell.p, standHeight(game, cell.p)).top) }
       : boxed
   // 수 처음이나 수 끝 빛의 문 어둠 값, 칸 그림과 같은 줄무늬 기준
-  const doorTone = (edge: number) => {
+  const doorTone = (edge: 0 | 1) => {
     const veil = night!.edgeVeilOf(edge)(cell.p, drawn.look.h).top.join(',')
-    const shown = lonelyFloor(game, cell.p, drawn.look.h) ? pathStripe(game, cell.p, veil) : veil
+    const shown = laneVeil(edge === 0 ? before : game, cell.p, drawn.look.h, veil)
     return veilMiddle(shown.split(',').map(Number))
   }
   // 어둠이 이어지는 수에 어두워지는 문은 수 처음 빛에서 수 끝 빛까지 수 전체에 걸쳐 옮겨 가는 빛, 떠나는 칸 빛과 함께 툭 꺼지는 한 색 문 방지
@@ -445,6 +501,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     bridgeFade: frame.guideShift,
     bridgeLit: bridge ? bridgeLight(night, cell.p, bridge.level) : 0,
     bridgeBox,
+    bareSkull,
     veil,
     behindGoal: frame.sunkGoal && frontOfGoal(game.stage.goal, cell.p) ? frame.sunkGoal : null,
     content: drawn.over.overlay || taps.length > 0 || sinkingBox,
@@ -472,6 +529,7 @@ export const sameSlot = (a: Slot, b: Slot) =>
   a.bridgeLit === b.bridgeLit &&
   sameOrBundle(a.bridge, b.bridge) &&
   sameOrBundle(a.bridgeBox, b.bridgeBox) &&
+  sameOrBundle(a.bareSkull, b.bareSkull) &&
   sameOrBundle(a.behindGoal, b.behindGoal) &&
   sameOrBundle(a.shade, b.shade) &&
   sameOrBundle(a.veil, b.veil) &&

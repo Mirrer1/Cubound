@@ -324,10 +324,11 @@ export const sceneFrame = ({
       look: frame.look,
       // 앞쪽 높은 칸에서 뒤 칸으로 떨어지는 동안은 뒤 칸 순서, 떠난 칸 턱에 가리는 해골
       // 앞쪽 높은 칸으로 오르는 동안은 윗면에 닿을 때까지 뒤 칸 순서, 도착 칸 옆면에 가리는 해골
+      // 앞쪽 문이 다 내려가기를 기다리는 동안도 뒤 칸 순서, 높은 문에 가리는 해골
       cell:
         frame.sunk && same(front, frame.from)
           ? frame.to
-          : frame.low && same(front, frame.to)
+          : (frame.low || frame.waiting) && same(front, frame.to)
             ? frame.from
             : front,
     }

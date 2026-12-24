@@ -5,9 +5,10 @@ import { movingBox } from './boxFrame'
 import { playerFrame } from './cubeFrame'
 import { NO_CHAIN } from './curveFrame'
 import { guideRect } from './guideFrame'
-import { SECONDS } from './pathFrame'
+import { SECONDS, same } from './pathFrame'
 import { restartDrop } from './restartFrame'
 import { sceneFrame } from './sceneFrame'
+import { SKULL, skullTouch } from './skullFrame'
 import { swampTime } from './swampFrame'
 import { LOCK_STAGE, PLUG_STAGE, SLUICE_STAGE, WHIRL_STAGE, lastMove } from './testStages'
 import { tetherFrames } from './tetherFrame'
@@ -311,6 +312,38 @@ describe('sceneFrame 집', () => {
     expect(durationOf(events)).toBeGreaterThan(SECONDS.moved)
     expect(sceneOf(game, prev, events, at(SECONDS.moved / 2)).home).toBe(false)
     expect(sceneOf(game, prev, events, at(SECONDS.moved + 0.02)).home).toBe(true)
+  })
+})
+
+describe('sceneFrame 해골', () => {
+  it('높은 문 뒤에서 열리기를 기다리는 해골은 제 칸 차례, 걷기 시작하면 문 칸 차례로 그린다', () => {
+    const stage: Stage = {
+      ...BOX_STAGE,
+      id: '22-96',
+      heights: [
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [-1, -1, -1, -1, -1, -1, -1, 0],
+      ],
+      start: { x: 7, y: 0 },
+      goal: { x: 7, y: 1 },
+      entities: [
+        { type: 'skull', x: 1, y: 0 },
+        { type: 'skull', x: 2, y: 0 },
+        { type: 'switch', x: 0, y: 0, target: 'a' },
+        { type: 'door', x: 3, y: 0, id: 'a' },
+      ],
+    }
+    const prev = { ...createState(stage), moves: 5 }
+    const { state: game, events } = move(prev, 'left')
+    const total = durationOf(events)
+    const enter = skullTouch(events, { x: 2, y: 0 }, 0).leave!
+    const cell = (s: number) =>
+      sceneOf(game, prev, events, s / total).skullFrames.find((f) => same(f.to, { x: 3, y: 0 }))
+        ?.cell
+
+    expect(events.some((e) => e.type === 'skullWalked' && e.bySkull)).toBe(true)
+    for (const s of [0.01, SKULL.walk, enter - 0.01]) expect(cell(s)).toEqual({ x: 2, y: 0 })
+    expect(cell(enter + 0.01)).toEqual({ x: 3, y: 0 })
   })
 })
 

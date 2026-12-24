@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { movingBox } from './boxFrame'
+import { KEG, kegStart } from './kegFrame'
 import { passDip, pressProgress, ridePhase, switchCells, switchProgress } from './switchFrame'
 import { LIFT_STAGE, SLIDE_SWITCH_STAGE } from './testStages'
-import { NO_SWAMP } from './timeFrame'
+import { NO_SWAMP, SWITCH_SECONDS, durationOf, moveSeconds } from './timeFrame'
 import { createState, isLiftRaised, move } from '@/game/rules'
-import type { Stage } from '@/game/types'
+import type { GameEvent, Stage } from '@/game/types'
 
 describe('switchProgress', () => {
   const push = () => {
@@ -54,6 +55,30 @@ describe('switchProgress', () => {
     expect(switchProgress(events, cells, false, 0)).toBe(0)
     expect(switchProgress(events, cells, false, 0.2)).toBeGreaterThan(0)
     expect(switchProgress(events, cells, false, 1)).toBeCloseTo(1)
+  })
+})
+
+describe('switchProgress 화약통이 터진 스위치', () => {
+  const at = { x: 3, y: 0 }
+  const events: GameEvent[] = [
+    { type: 'moved', from: { x: 0, y: 0 }, to: { x: 1, y: 0 } },
+    { type: 'exploded', at, lowered: [], caught: [] },
+    { type: 'lift', id: 'a', up: false },
+  ]
+  const total = durationOf(events)
+  const gone = kegStart(events, moveSeconds(events, NO_SWAMP)) + KEG.flash
+  const lift = (seconds: number) => switchProgress(events, [at], false, seconds / total)
+
+  it('터지기 전에는 가만히 있다가 터진 뒤 0.3초에 다 움직인다', () => {
+    expect(lift(gone - 0.01)).toBe(0)
+    expect(lift(gone + SWITCH_SECONDS / 2)).toBeCloseTo(0.5, 5)
+    expect(lift(gone + SWITCH_SECONDS)).toBeCloseTo(1, 5)
+    expect(gone + SWITCH_SECONDS).toBeLessThan(total)
+  })
+
+  it('스위치도 터진 때부터 올라온다', () => {
+    expect(pressProgress(events, at, false, (gone - 0.01) / total)).toBe(0)
+    expect(pressProgress(events, at, false, 1)).toBe(1)
   })
 })
 

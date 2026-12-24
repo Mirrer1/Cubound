@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { pullLanes, veilMiddle } from '../view'
+import { barKeys } from './barFrame'
 import { boardCells } from './cellFrame'
 import { cellLook } from './cellLookFrame'
 import { NO_CHAIN } from './curveFrame'
@@ -34,7 +35,7 @@ const slotsOf = (
   })
   const bridges = bridgeLooks(stage)
   const railDirs = new Map<string, string>()
-  const bare = [...bridges.keys()].join(' ')
+  const bare = [barKeys(scene.bar), ...bridges.keys()].join(' ')
   const cells = boardCells(game.heights, scene.before.heights, railDirs, new Map(), null, bare)
   const lookOf = cellLook({
     stage,
@@ -253,6 +254,7 @@ describe('sameSlot', () => {
       bridgeLit: 0,
       bridge: undefined,
       bridgeBox: null,
+      bareSkull: null,
       behindGoal: null,
       shade: { veil: '1', sides: '', inner: '', shut: '', depth: 8, deco: false, fall: 0 },
       veil: null,
@@ -317,6 +319,42 @@ describe('slotOf 무너지는 칸', () => {
   })
 })
 
+describe('slotOf 혼자인 칸', () => {
+  it('어둠에서 옆 숯 다리가 재가 되는 수의 혼자인 칸은 수 처음 빛에서 수 끝 빛으로만 바뀐다', () => {
+    const base = createState({
+      ...NIGHT,
+      heights: [
+        [-1, 0, -1, -1],
+        [-1, 0, -1, -1],
+        [-1, 0, 0, -1],
+        [-1, -1, 0, -1],
+      ],
+      shadow: undefined,
+      fire: ['.=..', '.=..', '....', '....'],
+      start: { x: 2, y: 3 },
+      goal: { x: 3, y: 3 },
+      entities: [{ type: 'box', x: 2, y: 2 }],
+    })
+    const prev = { ...base, moves: 5, boxes: [], burning: [{ x: 1, y: 1 }] }
+    const { state: game, events } = move(prev, 'up')
+    const grid = (s: Slot) => {
+      const values = s.shade!.veil.split(',').map(Number)
+      return values.length === 1 ? Array<number>(64).fill(values[0]) : values
+    }
+    const start = grid(slotsOf(prev, null, [], 1).slot('1-2'))
+    const at = (t: number) => grid(slotsOf(game, prev, events, t).slot('1-2'))
+    const end = at(1)
+
+    expect(game.heights[1][1]).toBeLessThan(0)
+    at(0).forEach((v, k) => expect(v).toBeCloseTo(start[k], 1))
+    for (const t of [0.02, 0.3, 0.6, 0.9])
+      at(t).forEach((v, k) => {
+        expect(v).toBeGreaterThan(Math.min(start[k], end[k]) - 0.01)
+        expect(v).toBeLessThan(Math.max(start[k], end[k]) + 0.01)
+      })
+  })
+})
+
 describe('slotOf 밀려 온 상자', () => {
   it('불이 옆 칸으로 옮겨 붙는 수에 밀려 와 멈춘 상자는 수가 끝날 때까지 수 끝 빛이다', () => {
     const row = [0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -374,6 +412,30 @@ describe('slotOf 걸어 온 해골', () => {
       veilMiddle(end.veil.split(',').map(Number)),
     )
     expect(slot(0.7).shade?.skull).toBe(veilMiddle(end.veil.split(',').map(Number)))
+  })
+})
+
+describe('slotOf 다리 위에 선 해골', () => {
+  it('막대 다리에 멈춰 선 해골을 다리 높이에 그린다', () => {
+    const stage: Stage = {
+      ...LINE,
+      heights: [[1, 1, 1, -1, -1, 1]],
+      goal: { x: 0, y: 0 },
+      entities: [],
+    }
+    const game: GameState = {
+      ...createState(stage),
+      moves: 4,
+      bars: [{ x: 3, y: 0, dir: 'right', length: 2, level: 1, heat: null }],
+      skulls: [{ x: 4, y: 0 }],
+    }
+    const { slot } = slotsOf(game, game, [], 1)
+
+    expect(slot('4-0').look.skull.on).toBe(true)
+    expect(slot('4-0').bareSkull?.y).toBe(slot('4-0').cell.y - TILE.layer)
+    expect(slot('4-0').bareSkull?.ground).toBe(0)
+    expect(slot('3-0').bareSkull).toBeNull()
+    expect(slot('5-0').bareSkull).toBeNull()
   })
 })
 

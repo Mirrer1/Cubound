@@ -65,7 +65,7 @@ const joined = (values: number[]) => {
 }
 
 // 두 빛 지도를 t만큼 섞음, 고른 값끼리는 하나로
-const mixVeil = (a: number[], b: number[], t: number) => {
+export const mixVeil = (a: number[], b: number[], t: number) => {
   const q = (v: number) => Math.round(v * 50) / 50
   if (a.length === 1 && b.length === 1) return [q(a[0] + (b[0] - a[0]) * t)]
   const grid = (list: number[]) =>

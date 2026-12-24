@@ -215,6 +215,22 @@ describe('barScene', () => {
     expect(drop(settled)).toBeGreaterThan(0)
   })
 
+  it('돌아 다리가 된 막대는 내려앉는 동안에도 막대가 걸친 칸에만 그린다', () => {
+    const before = createState({
+      ...FLAT,
+      heights: PIT_ROW,
+      start: { x: 0, y: 0 },
+      entities: [{ type: 'bar', x: 1, y: 0, axis: 'y' }],
+    })
+    const { state, events } = move(before, 'right')
+
+    expect(events).toContainEqual(expect.objectContaining({ type: 'barPushed', bridge: true }))
+    for (const k of [0, 0.5, 1])
+      expect(barKeys(sceneAt(before, state, events, TURN_SECONDS + SINK_SECONDS * k))).toBe(
+        '1-1 2-1',
+      )
+  })
+
   it('처진 쪽이 반대로 바뀌는 밀기는 멈춘 모습에서 바로 이어진다', () => {
     const before = stateOf({
       heights: [

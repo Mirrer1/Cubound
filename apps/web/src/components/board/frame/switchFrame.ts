@@ -1,11 +1,13 @@
 import { CUBE, type CubeRoll, cubeAbove } from '../view'
 import { lerp, smooth } from './curveFrame'
+import { kegGoneAt } from './kegFrame'
 import { boxPath, cellsOf, has, same, segmentsOf } from './pathFrame'
 import { elapsedAt, sluicePhase } from './progressFrame'
 import {
   NO_SWAMP,
   SWITCH_SECONDS,
   type SwampTime,
+  moveSeconds,
   playerSegments,
   sluiceStart,
   touchAt,
@@ -25,9 +27,12 @@ const barCellsOf = (state: GameState) => {
   return cells
 }
 
-const pressedAt = (events: GameEvent[], cells: Point[], pressed: boolean) => {
+const releasedAt = (events: GameEvent[], p: Point, swamp: SwampTime) =>
+  touchAt(events, p).leave ?? kegGoneAt(events, p, moveSeconds(events, swamp) - swamp.lead)
+
+const pressedAt = (events: GameEvent[], cells: Point[], pressed: boolean, swamp: SwampTime) => {
   const times = cells
-    .map((p) => (pressed ? touchAt(events, p).arrive : touchAt(events, p).leave))
+    .map((p) => (pressed ? touchAt(events, p).arrive : releasedAt(events, p, swamp)))
     .filter((at): at is number => at !== null)
 
   return times.length === 0 ? null : Math.min(...times)
@@ -41,7 +46,7 @@ export const switchProgress = (
   t: number,
   swamp: SwampTime = NO_SWAMP,
 ) => {
-  const at = pressedAt(events, cells, pressed)
+  const at = pressedAt(events, cells, pressed, swamp)
   return at === null
     ? t
     : smooth(Math.min(1, Math.max(0, (elapsedAt(events, swamp, t) - at) / SWITCH_SECONDS)))
@@ -58,8 +63,7 @@ export const pressProgress = (
   t: number,
   swamp: SwampTime = NO_SWAMP,
 ) => {
-  const { arrive, leave } = touchAt(events, p)
-  const at = pressed ? arrive : leave
+  const at = pressed ? touchAt(events, p).arrive : releasedAt(events, p, swamp)
   if (at === null) return t
 
   const start = pressed ? at - PRESS_SECONDS : at

@@ -226,10 +226,11 @@ const switchEnd = (events: GameEvent[]) => {
     totalSeconds(segments) - (pressed ? 0 : (segments.at(-1)?.seconds ?? 0))
 
   const arrive = isSkullMove(events) ? totalSeconds(playerSegments(events)) : 0
+  // 열린 문 칸으로 드는 걸음은 스위치를 안 누름
   const skullAt = Math.max(
     0,
     ...events.flatMap((e) =>
-      e.type === 'skullWalked' || e.type === 'skullPushed'
+      (e.type === 'skullWalked' && !(pressed && e.opened)) || e.type === 'skullPushed'
         ? [
             (pressed
               ? skullTouch(events, e.to, arrive).arrive

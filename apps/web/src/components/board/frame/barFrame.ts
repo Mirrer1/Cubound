@@ -218,6 +218,13 @@ export const SINK_SECONDS = 0.12
 
 const sinkEnd = (e: Pushed) => (e.bridge ? pushSeconds(e) + SINK_SECONDS : 0)
 
+// 이번 수에 그 칸에 놓인 다리가 다 내려앉는 초
+export const bridgedAt = (events: GameEvent[], p: Point) =>
+  Math.max(
+    0,
+    ...events.map((e) => (e.type === 'barPushed' && has(barCells(e.to), p) ? sinkEnd(e) : 0)),
+  )
+
 const tipEnd = (e: Pushed) => (e.tip ? pushSeconds(e) + (e.pivot ? 0 : TIP.tail) : 0)
 
 // 밀림과 이어지는 기우는 진행도
@@ -269,6 +276,8 @@ const pushPose = (
         }
       : {}
   const pose = { ...shape, ...landed, x: spun.x, y: spun.y, angle: spun.angle }
+  // 다 돈 막대는 멈춘 막대와 같은 칸 조각, 내려앉는 다리 끝이 옆 땅 위에 보이다 사라지는 깜빡임 방지
+  if (p >= 1) return pose
   const cos = Math.cos(pose.angle)
   const sin = Math.sin(pose.angle)
   const side = Math.sign((e.pivot.x - pose.x) * cos + (e.pivot.y - pose.y) * sin)

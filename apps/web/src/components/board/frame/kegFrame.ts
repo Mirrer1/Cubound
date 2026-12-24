@@ -72,6 +72,12 @@ export const kegStart = (events: GameEvent[], move: number) =>
     ? TOUCH
     : Math.max(move, totalSeconds(segmentsOf(kegPath(events))))
 
+// 그 칸의 화약통이 터져 사라지는 초, 터지지 않은 칸은 null
+export const kegGoneAt = (events: GameEvent[], p: Point, move: number) => {
+  const index = explodedOf(events).findIndex((e) => same(e.at, p))
+  return index < 0 ? null : kegStart(events, move) + index * KEG.chain + KEG.flash
+}
+
 // 큐브를 미는 화약통이 터지는 순간, player는 밀리기 전 자리, 폭발에 안 닿은 수는 null
 export const blastAt = (events: GameEvent[], move: number, player: Point | null) => {
   const blasts = explodedOf(events)

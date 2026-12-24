@@ -53,7 +53,7 @@ const BoardSlot = ({
   cut = '',
   bridgesAbove = false,
 }: BoardSlotProps) => {
-  const { cell, look, sinkingBox, bridge, shownBridge, bridgeBox, veil } = slot
+  const { cell, look, sinkingBox, bridge, shownBridge, bridgeBox, bareSkull, veil } = slot
   const dark = frame.night !== null
   const showBridge = layer === 'all' || layer === 'bridge' || (layer === 'base' && !bridgesAbove)
   const showTop = layer === 'all' || layer === 'top' || (layer === 'base' && !lifted)
@@ -88,6 +88,20 @@ const BoardSlot = ({
         </>
       )}
       {content}
+      {showTop && bareSkull && (
+        <g opacity={look.skull.opacity}>
+          <BoardSkull
+            x={cell.x}
+            y={bareSkull.y}
+            pose={look.skull}
+            boss={look.skull.boss}
+            glow={look.skull.glow}
+            hop={look.skull.hop}
+            ground={bareSkull.ground}
+            night={bareSkull.opacity}
+          />
+        </g>
+      )}
     </g>
   ) : (
     <Fragment>

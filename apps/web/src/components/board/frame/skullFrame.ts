@@ -1,8 +1,9 @@
 import { AIM, SKULL_REST, type SkullPose } from '../view'
+import { bridgedAt } from './barFrame'
 import { clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
 import { has, same } from './pathFrame'
 import { restartDrop, restartDuration } from './restartFrame'
-import { grabbers, standHeight } from '@/game/rules'
+import { barCells, grabbers, standHeight } from '@/game/rules'
 import type { Direction, GameEvent, GameState, Point } from '@/game/types'
 
 // 해골 연출 초, 뜀 px, 다가앉는 칸, 큐브가 물드는 몫
@@ -20,7 +21,8 @@ export const SKULL = {
   stuck: 0.2, // 못 밀린 해골이 다시 맞춰지기 시작하는 때
   slide: 0.3, // 밀린 해골이 다음 칸에 다 온 때
   mend: 0.2, // 멈춘 뒤 다시 맞춰지는 몫
-  doorWait: 0.15, // 큐브가 스위치에 닿은 뒤 문이 반쯤 열리는 때
+  doorWait: 0.15, // 스위치가 눌린 뒤 문이 반쯤 열리는 때
+  doorOpen: 0.3, // 스위치가 눌린 뒤 문이 다 내려간 때
   turn: 0.24, // 붙잡기 전 큐브 쪽으로 고개를 돌리는 몫
   lead: 0.04, // 걸음이 끝나기 전에 미리 다가앉기 시작하는 몫
   grab: 0.28,
@@ -65,18 +67,35 @@ interface Motion {
   end: number
 }
 
-// 해골마다 이번 수에 움직이는 구간, 열린 문으로 드는 걸음이 있으면 다 같이 문이 반쯤 열린 뒤
+// 앞쪽에서 드는 해골은 문이 반쯤 열린 때, 문 뒤쪽에서 드는 해골은 높은 문에 가려 있다가 다 내려간 때
+const doorWaitOf = ({ from, to }: Walked) =>
+  to.x + to.y > from.x + from.y ? SKULL.doorOpen : SKULL.doorWait
+
+// 해골마다 이번 수에 움직이는 구간, 큐브가 연 문으로 드는 걸음이 있으면 다 같이 문이 열린 뒤
+// 해골이 연 문으로 드는 해골은 앞서 걸은 해골이 다 닿고 문이 열린 뒤, 그 빈자리로 드는 해골도 같은 때
 const motionsOf = (events: GameEvent[], arrive: number): Motion[] => {
-  const walkFrom = events.some((e) => e.type === 'skullWalked' && e.opened)
-    ? arrive + SKULL.doorWait
-    : 0
-  return events.flatMap<Motion>((e) =>
-    e.type === 'skullWalked'
-      ? [{ event: e, start: walkFrom, end: walkFrom + walkSeconds(e.rise) }]
-      : e.type === 'skullPushed'
-        ? [{ event: e, start: 0, end: landOf(e) + SKULL.mend }]
-        : [],
+  const walkFrom = Math.max(
+    0,
+    ...events.flatMap((e) =>
+      e.type === 'skullWalked' && e.opened && !e.bySkull ? [arrive + doorWaitOf(e)] : [],
+    ),
   )
+  const walks: Motion[] = []
+  for (const e of events) {
+    if (e.type !== 'skullWalked') continue
+    const start = e.bySkull
+      ? Math.max(...walks.map((w) => w.end)) + doorWaitOf(e)
+      : Math.max(
+          walkFrom,
+          bridgedAt(events, e.to),
+          walks.find((w) => same(w.event.from, e.to))?.start ?? 0,
+        )
+    walks.push({ event: e, start, end: start + walkSeconds(e.rise) })
+  }
+  const pushes = events.flatMap<Motion>((e) =>
+    e.type === 'skullPushed' ? [{ event: e, start: 0, end: landOf(e) + SKULL.mend }] : [],
+  )
+  return [...pushes, ...walks]
 }
 
 const SKULL_EVENTS = new Set([
@@ -405,11 +424,16 @@ export interface SkullFrame {
   toLevel: number
   sunk: boolean // 떠난 칸 높이 아래로 내려간 동안
   low: boolean // 도착 칸 윗면보다 낮은 동안
+  waiting: boolean // 문이 열리기를 기다리는 동안
   ground: number // 그림자 진하기, 층 사이에 뜬 동안 옅어짐
   pushed: boolean
   boss: boolean
   look: SkullLook
 }
+
+// 막대 다리는 칸보다 좁아 해골 그림자 제외
+export const skullGround = (state: GameState, p: Point) =>
+  state.bars.some((bar) => has(barCells(bar), p)) ? 0 : 1
 
 const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
   const { event, start } = motion
@@ -482,9 +506,12 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
     toLevel: lift ? standHeight(scene.game, event.to) : toLevel,
     sunk: level + riding < fromLevel,
     low: level < toLevel,
+    waiting: s < 0,
     pushed,
     boss: isBoss(scene.game, event.to),
-    ground: 1 - clamp01(4 * Math.min(frac, 1 - frac)),
+    ground:
+      (1 - clamp01(4 * Math.min(frac, 1 - frac))) *
+      lerp(skullGround(scene.before, event.from), skullGround(scene.game, event.to), gone),
     look: { ...look, heading, hop },
   }
 }

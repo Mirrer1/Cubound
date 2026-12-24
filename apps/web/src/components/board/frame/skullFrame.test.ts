@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { barEnd } from './barFrame'
 import {
   NO_SKULL,
   SKULL,
@@ -12,9 +13,9 @@ import {
   skullTouch,
   wriggleAt,
 } from './skullFrame'
-import { ridePhase } from './switchFrame'
+import { ridePhase, switchProgress } from './switchFrame'
 import { SKULL_STAGE } from './testStages'
-import { NO_SWAMP, durationOf } from './timeFrame'
+import { NO_SWAMP, SWITCH_SECONDS, durationOf } from './timeFrame'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState } from '@/game/types'
 
@@ -53,6 +54,20 @@ const ledge = [
   [1, 1, 0, 0, 0, 0],
 ]
 
+// (1,0) 해골이 스위치 (0,0)을 밟아 열린 문 (3,0)으로 드는 (2,0) 해골과 그 빈자리로 드는 해골
+const CHAINED: GameEvent[] = [
+  { type: 'skullWalked', from: { x: 1, y: 0 }, to: { x: 0, y: 0 }, rise: 0 },
+  {
+    type: 'skullWalked',
+    from: { x: 2, y: 0 },
+    to: { x: 3, y: 0 },
+    rise: 0,
+    opened: true,
+    bySkull: true,
+  },
+  { type: 'skullWalked', from: { x: 2, y: 1 }, to: { x: 2, y: 0 }, rise: 0 },
+]
+
 describe('skullEnd', () => {
   it('걸음과 밀림과 붙잡기와 버둥이 끝나는 때', () => {
     expect(skullEnd(walk().events, ARRIVE)).toBeCloseTo(SKULL.walk, 5)
@@ -66,13 +81,83 @@ describe('skullEnd', () => {
     expect(skullEnd([{ type: 'moved', from: { x: 0, y: 0 }, to: { x: 1, y: 0 } }], ARRIVE)).toBe(0)
   })
 
-  it('이번 수에 열린 문으로 드는 걸음은 큐브가 닿고 문이 반쯤 열린 뒤 걷는다', () => {
+  it('이번 수에 열린 문으로 앞쪽에서 드는 걸음은 큐브가 닿고 문이 반쯤 열린 뒤 걷는다', () => {
     const events: GameEvent[] = [
       { type: 'skullWalked', from: { x: 4, y: 0 }, to: { x: 3, y: 0 }, rise: 0, opened: true },
     ]
 
     expect(skullEnd(events, ARRIVE)).toBeCloseTo(ARRIVE + SKULL.doorWait + SKULL.walk, 5)
     expect(skullTouch(events, { x: 4, y: 0 }, ARRIVE).leave).toBeCloseTo(ARRIVE + SKULL.doorWait)
+  })
+
+  it('문 뒤쪽에서 드는 걸음은 높은 문이 다 내려간 뒤 걷는다', () => {
+    const events: GameEvent[] = [
+      { type: 'skullWalked', from: { x: 2, y: 0 }, to: { x: 3, y: 0 }, rise: 0, opened: true },
+    ]
+
+    expect(skullTouch(events, { x: 2, y: 0 }, ARRIVE).leave).toBeCloseTo(ARRIVE + SWITCH_SECONDS)
+    expect(skullEnd(events, ARRIVE)).toBeCloseTo(ARRIVE + SWITCH_SECONDS + SKULL.walk, 5)
+  })
+
+  it('다른 해골이 연 문 뒤쪽에서 드는 해골은 그 해골이 스위치에 닿고 문이 다 내려간 뒤 걷고 빈자리로 드는 해골도 같이 걷는다', () => {
+    const enter = SKULL.walk + SWITCH_SECONDS
+
+    expect(skullTouch(CHAINED, { x: 0, y: 0 }, ARRIVE).arrive).toBeCloseTo(SKULL.walk, 5)
+    expect(skullTouch(CHAINED, { x: 2, y: 0 }, ARRIVE).leave).toBeCloseTo(enter, 5)
+    expect(skullTouch(CHAINED, { x: 2, y: 1 }, ARRIVE).leave).toBeCloseTo(enter, 5)
+    expect(skullEnd(CHAINED, ARRIVE)).toBeCloseTo(enter + SKULL.walk, 5)
+  })
+
+  it('다른 해골이 연 문은 뒤쪽 해골이 걷기 시작할 때 다 내려가 있고 다 들어서면 수가 끝난다', () => {
+    const events: GameEvent[] = [...CHAINED.slice(0, 2), { type: 'door', id: 'a', open: true }]
+    const total = durationOf(events)
+    const enter = skullTouch(events, { x: 2, y: 0 }, 0).leave!
+    const cells = [
+      { x: 0, y: 0 },
+      { x: 3, y: 0 },
+    ]
+
+    expect(total).toBeCloseTo(skullEnd(events, 0), 5)
+    expect(switchProgress(events, cells, true, enter / total)).toBeCloseTo(1, 5)
+  })
+
+  it('이번 수에 놓인 막대 다리로 드는 해골은 다리가 다 내려앉은 뒤 걷는다', () => {
+    const heights = [[0, 0, 0, -1, -1, 0]]
+    const stage = { ...SKULL_STAGE, heights, start: { x: 1, y: 0 }, goal: { x: 0, y: 0 } }
+    const { events } = play(
+      {
+        ...createState(stage),
+        moves: 4,
+        bars: [{ x: 2, y: 0, dir: 'right', length: 2, level: 0, heat: null }],
+        skulls: [{ x: 5, y: 0 }],
+      },
+      'right',
+    )
+
+    expect(skullTouch(events, { x: 5, y: 0 }, ARRIVE).leave).toBeCloseTo(barEnd(events), 5)
+    expect(skullTouch(events, { x: 4, y: 0 }, ARRIVE).arrive).toBeCloseTo(
+      barEnd(events) + SKULL.walk,
+      5,
+    )
+  })
+
+  it('막대 다리로 드는 해골 그림자는 걷는 동안 사라진다', () => {
+    const heights = [[0, 0, 0, -1, -1, 0]]
+    const stage = { ...SKULL_STAGE, heights, start: { x: 1, y: 0 }, goal: { x: 0, y: 0 } }
+    const walked = play(
+      {
+        ...createState(stage),
+        moves: 4,
+        bars: [{ x: 3, y: 0, dir: 'right', length: 2, level: 0, heat: null }],
+        skulls: [{ x: 5, y: 0 }],
+      },
+      'right',
+    )
+    const ground = (s: number) => movingSkulls(sceneAt(walked, s))[0].ground
+
+    expect(ground(0)).toBe(1)
+    expect(ground(SKULL.walk / 2)).toBeCloseTo(0.5, 5)
+    expect(ground(SKULL.walk - 0.001)).toBeCloseTo(0, 2)
   })
 
   it('여러 층 오르는 걸음도 층마다 길어진다', () => {
