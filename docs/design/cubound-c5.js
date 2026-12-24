@@ -190,12 +190,31 @@
   // (outside a standing cube's silhouette). silhouettes (hv): 'a' 둥근 막대 · 'b' 블록 굽이 · 'c' 초승달 날 · 'd' 상자 J · 'e' 가는 상자 갈고리 (지금 쓰는 모양). single accent = dark red rust on the point.
   // 쇠: 4장 흑철 #4C5259의 밝기 그대로, 색만 hue 302°(5장 세계) · chroma 0.034 쪽으로 돌린 보랏빛 짙은 쇠
   const HI = (() => { const q = lab('#4C5259'), hr = 302 * Math.PI / 180, b = hex([q[0], 0.034 * Math.cos(hr), 0.034 * Math.sin(hr)]), k = tone(b); return { b, k, hi: mix(b, '#ffffff', 0.34), mid: mix(k.l, k.r, 0.5), hole: '#1C1922', rust: { t: '#8E2450', l: mix('#8E2450', '#000000', 0.4), r: mix('#8E2450', '#000000', 0.22), mid: mix('#8E2450', '#000000', 0.3) } }; })();
-  let HV = 'e';
+  let HV = 'h';
   const arcP = (x0, y0, R, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => { const t = (a0 + (a1 - a0) * i / n) * Math.PI / 180; return [x0 + R * Math.cos(t), y0 + R * Math.sin(t)]; });
   const ribbon = (cl, ws) => { const L = [], Rr = [];
     cl.forEach((q, i) => { const p0 = cl[Math.max(0, i - 1)], p1 = cl[Math.min(cl.length - 1, i + 1)], dx = p1[0] - p0[0], dy = p1[1] - p0[1], m = Math.hypot(dx, dy) || 1, h = ws[i] / 2;
       L.push([q[0] - dy / m * h, q[1] + dx / m * h]); Rr.push([q[0] + dy / m * h, q[1] - dx / m * h]); });
     return (i0, i1) => L.slice(i0, i1 + 1).concat(Rr.slice(i0, i1 + 1).reverse()); };
+  // 확정 갈고리 'h' (2026-12-24, 각진 둥근 갈고리): same 4-chord bend on a's circle, no outward push. corners chamfered c px on the outside (like the eye's
+  // softened edges, faces stay flat), width w up to the middle of the bend then thinning evenly by length to 0 at the point, the point = one
+  // straight tail turning on like the chords, iron → rust in the middle of that tail (same width and direction on both sides of the change)
+  const angHook2 = (w, dd, c, name) => { const R = 7.5, nSeg = 4, a0 = 180, a1 = -40, pts = [];
+    for (let i = 0; i <= nSeg; i++) { const t = (a0 + (a1 - a0) * i / nSeg) * Math.PI / 180; pts.push([R + R * Math.cos(t), 12.5 + R * Math.sin(t)]); }
+    const last = pts[nSeg], ta = -131 * Math.PI / 180, TL = 9, RF = 0.42, tip = [last[0] + TL * Math.cos(ta), last[1] + TL * Math.sin(ta)], mid = [last[0] + TL * RF * Math.cos(ta), last[1] + TL * RF * Math.sin(ta)];
+    const cl = [[0, 0], [0, 6], ...pts, mid, tip], n = cl.length, iM = 2 + nSeg / 2, km = n - 2;
+    const sl = [0]; for (let i = 1; i < n; i++) sl.push(sl[i - 1] + Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]));
+    const ws = sl.map((d, i) => i <= iM ? w : w * Math.pow((sl[n - 1] - d) / (sl[n - 1] - sl[iM]), 0.75));
+    const L = [], Rr = [], ch = new Set([2, 3, 4, 5, 6]);
+    cl.forEach((q, i) => { const un = (A, B) => { const dx = B[0] - A[0], dy = B[1] - A[1], m = Math.hypot(dx, dy) || 1; return [dx / m, dy / m]; };
+      const e0 = i > 0 ? un(cl[i - 1], q) : un(q, cl[i + 1]), e1 = i < n - 1 ? un(q, cl[i + 1]) : e0, n0 = [-e0[1], e0[0]], n1 = [-e1[1], e1[0]];
+      const bx = n0[0] + n1[0], by = n0[1] + n1[1], bm = Math.hypot(bx, by) || 1, cs = Math.max(0.5, (bx * n0[0] + by * n0[1]) / bm), h = ws[i] / 2 / cs;
+      const Lp = [q[0] + bx / bm * h, q[1] + by / bm * h], Rp = [q[0] - bx / bm * h, q[1] - by / bm * h], turn = e0[0] * e1[1] - e0[1] * e1[0];
+      if (ch.has(i) && Math.abs(turn) > 0.05) { const cut = P0 => [[P0[0] - e0[0] * c, P0[1] - e0[1] * c], [P0[0] + e1[0] * c, P0[1] + e1[1] * c]];
+        if (turn < 0) { L.push(cut(Lp)); Rr.push([Rp]); } else { L.push([Lp]); Rr.push(cut(Rp)); } } else { L.push([Lp]); Rr.push([Rp]); } });
+    const rb = (i0, i1) => L.slice(i0, i1 + 1).flat().concat(Rr.slice(i0, i1 + 1).reverse().map(a => a.slice().reverse()).flat());
+    const dT = Math.hypot(tip[0] - cl[iM][0], tip[1] - cl[iM][1]);
+    return { polys: [{ p: rb(0, km) }, { p: rb(km, n - 1), r: 1 }], dd, cuff: 0.055, block: 1, seal: 1, name, rustLen: TL * (1 - RF), tipPt: tip, bite: 1.2, df: (x, y) => Math.min(1, Math.hypot(x - tip[0], y - tip[1]) / dT) }; };
   // profiles in px (X toward the curl, Y up from the cuff top). { polys: [{p, r}], dd: depth in cells, cuff: half size }
   const HPROF = {
     a: (() => { const cl = [[0, 0], [0, 6], ...arcP(7, 12, 7, 180, -40, 14), [11, 5.9], [9.5, 4.1], [8.1, 2.6]], n = cl.length, T0 = 8,
@@ -214,7 +233,12 @@
     // drawn as a single polygon, so no seam faces → it reads as one sharp piece, not stripes.
     e: { polys: [{ p: [[-2.5, 0], [2.5, 0], [2.5, 17], [10, 17], [10, 13.5], [13.5, 13.5], [13.5, 22], [-2.5, 22]] },
       { p: [[8.5, 13.5], [13.5, 13.5], [13.5, 9.5], [11, 9.5], [11, 6], [8.5, 6]], r: 1 }],
-      dd: 0.085, cuff: 0.06, block: 1, name: '가는 상자 갈고리' }
+      dd: 0.085, cuff: 0.06, block: 1, name: '가는 상자 갈고리' },
+    // 'h' 고친 g: 서 있을 때 앞면 4px + 깊이 0.0425칸(옆면 약 2.2px) → 보이는 자루 약 6.2px (a 6px) · 날 때는 지금 g 두께(앞면 5px, 깊이 0.085칸)
+    // 'h' 확정 (2026-12-24): 서 있을 때 앞면 4px + 깊이 0.0425칸 → 보이는 자루 약 6.2px (a 6px) · 날 때는 앞면 5px, 깊이 0.085칸.
+    // 받침 → 칸 변으로 옮겨 가는 0.04초 동안 mixT(t)로 서 있는 두께에서 나는 두께로 고르게 바뀌고, 돌아올 때는 거꾸로.
+    h: (() => { const st = angHook2(4, 0.0425, 1, '각진 둥근 갈고리'), fl = angHook2(5, 0.085, 1, '각진 둥근 갈고리 · 날 때'), cache = {};
+      return Object.assign(st, { fly: fl, mixT: t => { const k = Math.round(Math.max(0, Math.min(1, t)) * 20); return k === 20 ? fl : cache[k] || (cache[k] = angHook2(4 + k / 20, 0.0425 * (1 + k / 20), 1, '')); } }); })()
   };
   const inPoly = (x, y, p) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
   const area = p => p.reduce((s2, q, i) => { const r = p[(i + 1) % p.length]; return s2 + q[0] * r[1] - r[0] * q[1]; }, 0);
@@ -222,13 +246,17 @@
       if (ia) out.push(A); if (ia !== ib) { const t = (amax - A[0]) / (B[0] - A[0]); out.push([amax, A[1] + (B[1] - A[1]) * t]); } } return out; };
   // render polygons lying in a vertical plane. M(a, h, side) -> screen; N(nx, ny) -> [nu, nv, nz]; front = {iron, rust} face colours
   // edges shared with another polygon of the same hook (iron ↔ rust joint) get no rim, so no sliver of the hidden face shows
-  const hookDraw = (polys, M, N, front, op, amax) => { const rims = [], fr = [];
-    polys.forEach(({ p, r }, pi) => { if (amax !== undefined) p = clipA(p, amax); if (p.length < 3) return; const cw = area(p) < 0;
+  const hookDraw = (polys, M, N, front, op, amax, soft) => { const rims = [], fr = [];
+    polys.forEach(({ p, r }, pi) => { if (amax !== undefined && (r || !soft)) p = clipA(p, amax); if (p.length < 3) return; const cw = area(p) < 0;
       p.forEach((A, i) => { const B = p[(i + 1) % p.length], dx = B[0] - A[0], dy = B[1] - A[1], m = Math.hypot(dx, dy); if (m < 1e-6) return;
         if (amax !== undefined && Math.abs(A[0] - amax) < 1e-6 && Math.abs(B[0] - amax) < 1e-6) return;
         const nx = (cw ? -dy : dy) / m, ny = (cw ? dx : -dx) / m, [nu, nv, nz] = N(nx, ny); if (nu + nv + 1.2 * nz <= 0.02) return;
         const ox = (A[0] + B[0]) / 2 + nx * 0.4, oy = (A[1] + B[1]) / 2 + ny * 0.4; if (polys.some((o, j) => j !== pi && inPoly(ox, oy, o.p))) return;
-        const c = nz > 0.55 ? (r ? HI.rust.t : HI.hi) : nu >= nv ? (r ? HI.rust.r : HI.k.r) : (r ? HI.rust.l : HI.k.l);
+        // an edge both pieces share (iron → rust change) is inside the bar: no rim on it
+        if (soft && polys.some((o, j) => j !== pi && [A, B].every(V => o.p.some(W => Math.abs(W[0] - V[0]) < 1e-6 && Math.abs(W[1] - V[1]) < 1e-6)))) return;
+        const sd = nu >= nv ? (r ? HI.rust.r : HI.k.r) : (r ? HI.rust.l : HI.k.l), tp_ = r ? HI.rust.t : HI.hi;
+        // soft (chamfered hooks): a cut corner between top and side takes the tone halfway, as the eye's rounded edges do
+        const c = soft && nz > 0.3 && nz < 0.8 ? mix(sd, tp_, 0.5) : nz > 0.55 ? tp_ : sd;
         rims.push({ top: nz > 0.55, s: sh(P([M(A[0], A[1], 1), M(B[0], B[1], 1), M(B[0], B[1], -1), M(A[0], A[1], -1)]), c, op) }); });
       fr.push(sh(P(p.map(q => M(q[0], q[1], 1))), r ? front.rust : front.iron, op)); });
     return rims.filter(x => !x.top).map(x => x.s).concat(rims.filter(x => x.top).map(x => x.s), fr); };
@@ -237,8 +265,8 @@
     const out = box3(cx, cy, u0 - c, u0 + c, v0 - c, v0 + c, zb, 4, HI.k.t, HI.k.l, HI.k.r);
     // block hooks: same diagonal silhouette at the same spot, but the depth runs along u so the side facing the camera-left shows
     // as a third face (top = light, front = mid, side = left tone), the way the skull's boxes read
-    if (H.block) { const qb = H.dd / 2, Mb = (A, h, sd) => pt(cx, cy, u0 + A / 104 + sd * qb, v0 - A / 104, zb + h), Nb = (nx, ny) => [0, -nx, ny];
-      return out.concat(hookDraw(H.polys, Mb, Nb, { iron: HI.mid, rust: HI.rust.mid }, 1)); }
+    if (H.block) { const qb = H.dd / 2, df = H.df || (() => 1), Mb = (A, h, sd) => pt(cx, cy, u0 + A / 104 + sd * qb * df(A, h), v0 - A / 104, zb + h), Nb = (nx, ny) => [0, -nx, ny];
+      return out.concat(hookDraw(H.polys, Mb, Nb, { iron: HI.mid, rust: HI.rust.mid }, 1, undefined, H.seal).map(q => H.seal ? Object.assign(q, { st: true, sw: 0.6 }) : q)); }
     const M = (A, h, sd) => pt(cx, cy, u0 + A / 104 + sd * q, v0 - A / 104 + sd * q, zb + h), N = (nx, ny) => [nx * 0.707, -nx * 0.707, ny];
     return out.concat(hookDraw(H.polys, M, N, { iron: HI.mid, rust: HI.rust.mid }, 1)); };
   // in darkness the lit cell would show a thin pale floor ring around the plate: the plate fills the cell there
@@ -263,18 +291,33 @@
   // flying hook: the same cuff + silhouette in the vertical plane along d, × 1.05, leaning back 25° (pulled by the chain) so the point leads.
   // stuck: the point is cut 3px into the face it bites (fu) with a dark rust bite mark.
   const FLY = { k: 1.05, tilt: 25 * Math.PI / 180, bite: 3, zb: 9 };
-  const flyPolys = hv => { const H = HPROF[hv] || HPROF.a, c = Math.cos(FLY.tilt), sn = Math.sin(FLY.tilt);
-    return H.polys.map(({ p, r }) => ({ p: p.map(([x, y]) => [(x * c - y * sn) * FLY.k, (x * sn + y * c) * FLY.k]), r })); };
-  const flyTip = hv => { let best = [-1e9, 0]; flyPolys(hv).forEach(({ p }) => p.forEach(q => { if (q[0] > best[0]) best = q; })); return best; };
-  const hookReach = hv => (flyTip(hv || HV)[0] - FLY.bite) / 58;
-  const jHook = (cx, cy, u, v, d, o, opt) => { opt = opt || {}; const hv = opt.hv || HV, H = HPROF[hv] || HPROF.a, a = o === undefined ? 1 : o, out = [], sg = d[0] || d[1], zb = opt.zb === undefined ? FLY.zb : opt.zb;
-    const stuck = opt.stuck && opt.fu !== undefined, tp = flyTip(hv), amax = stuck ? tp[0] - FLY.bite : undefined;
-    const q = H.dd / 2, M = d[0] ? (A, h, sd) => pt(cx, cy, u + sg * A / 58, v + sd * q, zb + h) : (A, h, sd) => pt(cx, cy, u + sd * q, v + sg * A / 58, zb + h);
+  const rotF = (q, th) => [(q[0] * Math.cos(th) - q[1] * Math.sin(th)) * FLY.k, (q[0] * Math.sin(th) + q[1] * Math.cos(th)) * FLY.k];
+  // bite tilt (h): once stuck the hook swings back from 25° to 45°, so its point leads into the face. Only the point (the dark red piece) is cut
+  // at the face; the bend stays whole in front of the face. (Leading with the point alone would need about 65°, which lays the hook nearly flat.)
+  const biteTilt = H => 62 * Math.PI / 180;
+  const flyH = hv => { const H0 = HPROF[hv] || HPROF.a; return H0.fly || H0; };
+  const flyPolys = (hv, Hx, th) => { const H = Hx || flyH(hv), t = th === undefined ? FLY.tilt : th; return H.polys.map(({ p, r }) => ({ p: p.map(q => rotF(q, t)), r })); };
+  const flyTip = (hv, stuck) => { const H = flyH(hv); if (stuck && H.tipPt) return rotF(H.tipPt, biteTilt(H));
+    let best = [-1e9, 0]; flyPolys(hv).forEach(({ p }) => p.forEach(q => { if (q[0] > best[0]) best = q; })); return best; };
+  const hookReach = hv => (flyTip(hv || HV, true)[0] - (flyH(hv || HV).bite || FLY.bite)) / 58;
+  const jHook = (cx, cy, u, v, d, o, opt) => { opt = opt || {}; const hv = opt.hv || HV, H0 = HPROF[hv] || HPROF.a, H = opt.mt !== undefined && H0.mixT ? H0.mixT(opt.mt) : H0.fly || H0, a = o === undefined ? 1 : o, out = [], sg = d[0] || d[1], zb = opt.zb === undefined ? FLY.zb : opt.zb;
+    const stuck = opt.stuck && opt.fu !== undefined, th = stuck && H.tipPt ? biteTilt(H) : FLY.tilt, tp = flyTip(hv, stuck), amax = stuck ? tp[0] - (H.bite || FLY.bite) : undefined;
+    const c_ = Math.cos(th), s_ = Math.sin(th), dfF = (x, y) => H.df ? H.df((x * c_ + y * s_) / FLY.k, (-x * s_ + y * c_) / FLY.k) : 1;
+    const q = H.dd / 2, M = d[0] ? (A, h, sd) => pt(cx, cy, u + sg * A / 58, v + sd * q * dfF(A, h), zb + h) : (A, h, sd) => pt(cx, cy, u + sd * q * dfF(A, h), v + sg * A / 58, zb + h);
     const N = d[0] ? (nx, ny) => [sg * nx, 0, ny] : (nx, ny) => [0, sg * nx, ny];
     const front = d[0] ? { iron: HI.k.l, rust: HI.rust.l } : { iron: HI.k.r, rust: HI.rust.r };
-    out.push(...hookDraw(flyPolys(hv), M, N, front, a, amax));
-    if (stuck) { const zz = zb + tp[1], dn = mix(HI.rust.l, '#000000', 0.35), fu = opt.fu;
-      if (d[0]) out.push(faceR(cx, cy, fu, v - 0.06, v + 0.06, zz - 4, zz + 3, dn, a)); else out.push(faceL(cx, cy, fu, u - 0.06, u + 0.06, zz - 4, zz + 3, dn, a)); }
+    const fp = flyPolys(hv, H, th);
+    // 박힘: drawn face → mark → hook. The mark sits on the struck face only when that face is seen (hook travelling −u / −v), centred where the
+    // bar crosses the face, sized to the bar there (cross-section + 1px each side for the sealed h, the old 0.12칸 × 7px for the others).
+    // Travelling +u / +v the struck face is turned away: no mark, and the target in front hides the buried point.
+    if (stuck && sg < 0) { const fu = opt.fu, dn = mix(HI.rust.l, '#000000', 0.35), ys = [];
+      // where the face cuts the point (h: the dark red piece only, which is all that reaches the face)
+      fp.forEach(({ p, r }) => (r || !H.seal) && p.forEach((A, i) => { const B = p[(i + 1) % p.length]; if ((A[0] - amax) * (B[0] - amax) <= 0 && A[0] !== B[0]) ys.push(A[1] + (B[1] - A[1]) * (amax - A[0]) / (B[0] - A[0])); }));
+      ys.sort((x, y) => x - y); let y0 = 1e9, y1 = -1e9;
+      ys.forEach(y => { y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
+      const small = H.seal && y1 > y0, zc = zb + (small ? (y0 + y1) / 2 : tp[1]), hz = small ? (y1 - y0) / 2 + 1 : 3.5, hw = small ? (H.dd * dfF(amax, (y0 + y1) / 2)) / 2 + 1 / 58 : 0.06;
+      if (d[0]) out.push(faceR(cx, cy, fu, v - hw, v + hw, zc - hz, zc + hz, dn, a)); else out.push(faceL(cx, cy, fu, u - hw, u + hw, zc - hz, zc + hz, dn, a)); }
+    out.push(...hookDraw(fp, M, N, front, a, amax, H.seal).map(q => H.seal ? Object.assign(q, { st: true, sw: 0.6 }) : q));
     return out; };
   const tip = (cx, cy, u, v, d, z, o, stuck, fu, hv) => jHook(cx, cy, u, v, d, o, { stuck, fu, hv });
   const EDGE = 0.45;
@@ -282,7 +325,7 @@
   const hookMv = (cx, cy, o) => { const d = o.dir || [1, 0], t = Math.max(0, Math.min(1, o.tt === undefined ? 0.5 : o.tt)), w = hopPath(d);
     const segs = w.slice(1).map((q, i) => Math.hypot(q[0] - w[i][0], q[1] - w[i][1])), tot = segs.reduce((x, y) => x + y, 0); let r = t * tot, i = 0;
     while (i < segs.length - 1 && r > segs[i]) { r -= segs[i]; i++; } const f = segs[i] ? r / segs[i] : 0, u = w[i][0] + (w[i + 1][0] - w[i][0]) * f, v = w[i][1] + (w[i + 1][1] - w[i][1]) * f;
-    return jHook(cx, cy, u, v, d, 1, { zb: 5.5 + 3.5 * t + 6 * Math.sin(Math.PI * t) }); };
+    return jHook(cx, cy, u, v, d, 1, { zb: 5.5 + 3.5 * t + 6 * Math.sin(Math.PI * t), mt: t }); };
   // 눈: low dark stone ring on the floor (this cell blocks like a wall) + one round eyeball floating half a level above it.
   // eyeball = three stacked blocks (0.4 / 0.55 / 0.4칸 · 3 / 11 / 3px) so the silhouette reads round; bone-white faces, one dark red iris.
   // front directions (+u, +v): iris on the facing side face. back directions (−u, −v): iris on the top, at the back edge (a crescent over the crown).
