@@ -17,6 +17,7 @@ import {
   lerpCam,
   middleTileFor,
   minTileFor,
+  panSeconds,
   viewBoxFor,
   viewBoxOfCam,
   zoneBox,
@@ -26,7 +27,7 @@ import { TILE, toScreen } from '@/game/iso'
 import type { GameState, Point } from '@/game/types'
 
 const ZONE_SECONDS = 0.6
-// 순간이동과 가이드처럼 비출 자리가 멀리 건너뛸 때만 쓰는 옮겨 가기, 튕김 없음
+// 순간이동처럼 비출 자리가 멀리 건너뛸 때만 쓰는 옮겨 가기, 튕김 없음
 const LOOK_SPRING = { type: 'spring', duration: 0.45, bounce: 0 } as const
 const LEAP = TILE.width * 1.5 // 큐브에 붙여 따라가지 않고 옮겨 가는 거리
 const CAUGHT = 2 // 옮겨 가다 다시 붙는 남은 거리
@@ -168,14 +169,26 @@ export const useBoardCamera = (
     wasGuiding.current = guiding
     if (far > LEAP || (toggled && far >= CAUGHT)) leaping.current = true
     else if (far < CAUGHT) leaping.current = false
+    // 가이드 카드가 카메라가 멈출 때까지 기다리는 표시
+    const svg = ref.current
+    svg?.toggleAttribute('data-panning', leaping.current)
     if (!leaping.current) {
       lookX.jump(x)
       lookY.jump(y)
       return
     }
+    const move =
+      guiding || toggled
+        ? ({ type: 'tween', duration: panSeconds(far), ease: 'easeInOut' } as const)
+        : LOOK_SPRING
+    const onComplete = () => {
+      leaping.current = false
+      svg?.removeAttribute('data-panning')
+    }
+    const wide = Math.abs(x - lookX.get()) >= Math.abs(y - lookY.get())
     const controls = [
-      animate(lookX, x, { ...LOOK_SPRING, onComplete: () => (leaping.current = false) }),
-      animate(lookY, y, LOOK_SPRING),
+      animate(lookX, x, wide ? { ...move, onComplete } : move),
+      animate(lookY, y, wide ? move : { ...move, onComplete }),
     ]
     return () => controls.forEach((c) => c.stop())
   }, [lookKey, lookX, lookY, guiding])

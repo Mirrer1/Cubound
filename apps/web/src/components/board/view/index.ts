@@ -11,6 +11,7 @@ export {
   maxTile,
   middleTileFor,
   minTileFor,
+  panSeconds,
   viewBoxFor,
   viewBoxOfCam,
   type ViewBox,

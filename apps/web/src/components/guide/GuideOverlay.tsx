@@ -31,6 +31,7 @@ type Place = 'top' | 'bottom' | 'left' | 'right' | 'beside'
 
 const ELEMENT_PADDING = 8
 const CARD_SPACE = 210 // 카드가 들어갈 위아래 최소 공간 px
+const CARD_WIDTH = 420 // 카드가 그려지기 전에 쓰는 폭 px
 const SIDE_SPACE = 320 // 카드가 들어갈 좌우 최소 공간 px, 카드 300과 가장자리 여백 16
 const GAP = 12 // beside 카드와 대상 사이 px
 const STEADY_SPACE = 32 // 위아래 카드의 화면 가장자리 여백 px
@@ -59,24 +60,22 @@ const sidePlaceFor = (hole: Hole, width: number, height: number): Place => {
   return Math.max(above, below) >= CARD_SPACE || sideRoom < SIDE_SPACE ? vertical : side
 }
 
-// 직전 자리에 머무는 위아래 가운데 카드, 대상과 겹치면 반대쪽, 둘 다 겹치면 대상 옆
+// 아래 가운데 카드, 대상을 가리면 위 가운데, 둘 다 가리면 대상 옆
 // 대상이 여럿이면 옆 대신 sidePlaceFor 자리
 const placeFor = (
   holes: Hole[],
   width: number,
   height: number,
-  cardHeight: number,
-  previous: Place | undefined,
+  card: { width: number; height: number },
 ): Place => {
   const hole = spanOf(holes)
-  const fits = {
-    top: hole.top >= cardHeight + STEADY_SPACE,
-    bottom: hole.top + hole.height <= height - cardHeight - STEADY_SPACE,
-  }
-  const first = previous === 'top' ? 'top' : 'bottom'
-  const second = first === 'top' ? 'bottom' : 'top'
-  if (fits[first]) return first
-  if (fits[second]) return second
+  const beside = holes.every(
+    (h) =>
+      h.left >= (width + card.width) / 2 + GAP ||
+      h.left + h.width <= (width - card.width) / 2 - GAP,
+  )
+  if (beside || hole.top + hole.height <= height - card.height - STEADY_SPACE) return 'bottom'
+  if (hole.top >= card.height + STEADY_SPACE) return 'top'
   return holes.length === 1 ? 'beside' : sidePlaceFor(hole, width, height)
 }
 
@@ -235,20 +234,6 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
             height: cardRef.current.offsetHeight,
           }
         }
-        const size = `${base.width}x${base.height}`
-        const nextPlace =
-          placedFor === size && placeRef.current
-            ? placeRef.current
-            : placeFor(
-                next,
-                base.width,
-                base.height,
-                cardSize.current.height || CARD_SPACE,
-                placeRef.current,
-              )
-        // 카드 크기를 모르는 첫 단계는 카드가 그려질 때까지 다시 정함
-        placedFor = cardSize.current.height > 0 ? size : ''
-        placeRef.current = nextPlace
         const now = performance.now()
         const moved =
           anchor.length !== next.length ||
@@ -262,8 +247,23 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
           anchor = next
           changedAt = now
         }
-        stepReady ||= now - changedAt >= STILL
+        stepReady ||= now - changedAt >= STILL && !container.querySelector('[data-panning]')
         const nextReady = stepReady
+        const size = `${base.width}x${base.height}`
+        const nextPlace =
+          placedFor === size && placeRef.current
+            ? placeRef.current
+            : placeFor(
+                next,
+                base.width,
+                base.height,
+                cardSize.current.height > 0
+                  ? cardSize.current
+                  : { width: CARD_WIDTH, height: CARD_SPACE },
+              )
+        // 대상이 멈추고 카드 크기를 알 때까지 다시 정함
+        placedFor = stepReady && cardSize.current.height > 0 ? size : ''
+        placeRef.current = nextPlace
         const nextSpot =
           nextPlace === 'beside'
             ? besideSpot(

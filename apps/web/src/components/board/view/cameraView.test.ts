@@ -15,6 +15,7 @@ import {
   maxTile,
   middleTileFor,
   minTileFor,
+  panSeconds,
   viewBoxFor,
   viewBoxOfCam,
   zoneBox,
@@ -563,5 +564,13 @@ describe('homeBox', () => {
     expect(homeBox(small, small, zones, 0, { width: 0, height: 0 }, 48).box).toEqual(
       zoneBox(small, zones[0]),
     )
+  })
+})
+
+describe('panSeconds', () => {
+  it('멀수록 오래 옮기고 가장 먼 거리도 0.8초를 넘지 않는다', () => {
+    expect(panSeconds(TILE.width * 2)).toBeCloseTo(0.51)
+    expect(panSeconds(TILE.width * 8)).toBeCloseTo(0.69)
+    expect(panSeconds(TILE.width * 40)).toBe(0.8)
   })
 })

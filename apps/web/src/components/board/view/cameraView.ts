@@ -172,3 +172,6 @@ export const homeBox = (
   const tile = zoneTile(base, zones, view, minTile)
   return { box: tile ? zoneBox(heights, zones[index]) : zoneBox(heights), tile }
 }
+
+// 가이드 칸으로 카메라를 옮기는 초, 멀수록 길게
+export const panSeconds = (distance: number) => Math.min(0.8, 0.45 + (distance / TILE.width) * 0.03)
