@@ -92,6 +92,8 @@ export const zhHans: Partial<Texts> = {
   'guide.shadowFade': '黑暗散去时，影之桥就会消失',
   'guide.skull': '天黑时，骷髅会靠近',
   'guide.skullGrab': '被骷髅抓住后，天亮之前无法移动',
+  'guide.bossSkull': '天黑时，骷髅会走向终点',
+  'guide.bossSkullFirst': '骷髅先到的话，就无法进入终点',
   'guide.selectStage': '点击卡片就会开始关卡',
   'guide.selectLocked': '通关关卡，下一关就会打开',
   'guide.selectStars': '通关后，星星会被点亮',

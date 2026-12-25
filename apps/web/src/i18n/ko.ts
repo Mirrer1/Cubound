@@ -92,6 +92,8 @@ export const ko: Partial<Texts> = {
   'guide.shadowFade': '그림자 다리는 어둠이 걷히면 사라져요',
   'guide.skull': '어두워지면 해골이 다가와요',
   'guide.skullGrab': '해골에게 붙잡히면 밝아질 때까지 움직일 수 없어요',
+  'guide.bossSkull': '어두워지면 해골이 목표로 걸어가요',
+  'guide.bossSkullFirst': '해골이 먼저 도착하면 목표에 들어갈 수 없어요',
   'guide.selectStage': '카드를 누르면 스테이지를 시작해요',
   'guide.selectLocked': '스테이지를 클리어하면 다음 스테이지가 열려요',
   'guide.selectStars': '스테이지를 클리어하면 별이 채워져요',

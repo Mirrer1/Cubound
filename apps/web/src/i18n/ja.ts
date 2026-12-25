@@ -92,6 +92,8 @@ export const ja: Partial<Texts> = {
   'guide.shadowFade': '影の橋は闇が晴れると消えます',
   'guide.skull': '暗くなると骸骨が近づいてきます',
   'guide.skullGrab': '骸骨につかまると、明るくなるまで動けません',
+  'guide.bossSkull': '暗くなると骸骨がゴールへ歩いていきます',
+  'guide.bossSkullFirst': '骸骨が先に着くと、ゴールに入れません',
   'guide.selectStage': 'カードを押すとステージが始まります',
   'guide.selectLocked': 'ステージをクリアすると次のステージが開きます',
   'guide.selectStars': 'ステージをクリアすると星が埋まります',

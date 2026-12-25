@@ -92,6 +92,8 @@ export const es: Partial<Texts> = {
   'guide.shadowFade': 'Los puentes de sombra desaparecen cuando se va la oscuridad',
   'guide.skull': 'Cuando oscurece, las calaveras se acercan',
   'guide.skullGrab': 'Si una calavera te atrapa, no puedes moverte hasta que aclare',
+  'guide.bossSkull': 'Cuando oscurece, la calavera camina hacia la meta',
+  'guide.bossSkullFirst': 'Si la calavera llega primero, no puedes entrar en la meta',
   'guide.selectStage': 'Pulsa una tarjeta para empezar el nivel',
   'guide.selectLocked': 'Supera un nivel para abrir el siguiente',
   'guide.selectStars': 'Al superar un nivel, sus estrellas se llenan',

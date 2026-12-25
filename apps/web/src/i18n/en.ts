@@ -90,6 +90,8 @@ export const en = {
   'guide.shadowFade': 'Shadow bridges vanish when the dark lifts',
   'guide.skull': 'When it gets dark, skulls come closer',
   'guide.skullGrab': "If a skull grabs you, you can't move until it gets light",
+  'guide.bossSkull': 'When it gets dark, the skull walks to the goal',
+  'guide.bossSkullFirst': "If the skull gets there first, you can't enter the goal",
   'guide.selectStage': 'Press a card to start the stage',
   'guide.selectLocked': 'Clear a stage to open the next one',
   'guide.selectStars': 'Clear a stage and its stars fill in',
