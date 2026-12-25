@@ -130,6 +130,7 @@ export {
   stillBoxCover,
 } from './coverFrame'
 export { bridgeLooks, frontBoxCut, quietAmbient, sinkingNow } from './shadowFrame'
+export { isLateDawn } from './skullFrame'
 export {
   type BehindGoal,
   type ShadeLook,

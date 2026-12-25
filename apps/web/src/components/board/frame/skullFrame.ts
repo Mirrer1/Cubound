@@ -33,6 +33,8 @@ export const SKULL = {
   near: 0.15,
   lean: 0.08,
   tint: 0.3,
+  pause: 0.06, // 해골이 다 걸은 뒤 어둠이 걷히기 시작할 때까지 멈춘 몫
+  dawn: 0.24, // 그 어둠이 걷히는 몫
 }
 
 const GLOW = 0.85
@@ -115,6 +117,14 @@ export const isSkullMove = (events: GameEvent[]) =>
 export const nightfallAt = (events: GameEvent[], arrive: number) =>
   events.some((e) => e.type === 'grabbed' && e.nightfall) ? Math.max(arrive, SKULL.walk) : null
 
+// 어둠 마지막 수에 큐브가 연 문으로 해골이 드는 수
+export const isLateDawn = (events: GameEvent[]) =>
+  events.some((e) => e.type === 'skullWalked' && e.dawn)
+
+// 그 수에 해골이 다 걷고 어둠이 걷히기 시작하는 때
+export const dawnAt = (events: GameEvent[], arrive: number) =>
+  isLateDawn(events) ? Math.max(...motionsOf(events, arrive).map((m) => m.end)) + SKULL.pause : null
+
 // 붙잡기가 시작하는 때, 큐브가 다 오고 붙잡는 해골도 다 와서 고개를 돌린 뒤
 const grabFromOf = (events: GameEvent[], arrive: number) => {
   const grab = events.find((e) => e.type === 'grabbed')
@@ -129,9 +139,11 @@ const grabFromOf = (events: GameEvent[], arrive: number) => {
 export const skullEnd = (events: GameEvent[], arrive: number) => {
   if (!isSkullMove(events)) return 0
   const grab = grabFromOf(events, arrive)
+  const dawn = dawnAt(events, arrive)
   return Math.max(
     0,
     ...motionsOf(events, arrive).map((m) => m.end),
+    dawn === null ? 0 : dawn + SKULL.dawn,
     grab === null ? 0 : grab + SKULL.grab,
     ...events.map((e) =>
       e.type === 'wriggled'

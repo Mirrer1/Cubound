@@ -102,9 +102,11 @@ const walkEventOf =
   (before: GameState, start: GameState): WalkEvent =>
   (from, to, rise) => {
     if (!isClosedDoor(before, to)) return { type: 'skullWalked', from, to, rise }
-    return isClosedDoor(start, to)
-      ? { type: 'skullWalked', from, to, rise, opened: true, bySkull: true }
-      : { type: 'skullWalked', from, to, rise, opened: true }
+    if (isClosedDoor(start, to))
+      return { type: 'skullWalked', from, to, rise, opened: true, bySkull: true }
+    return isDark(start)
+      ? { type: 'skullWalked', from, to, rise, opened: true }
+      : { type: 'skullWalked', from, to, rise, opened: true, dawn: true }
   }
 
 // ends에 가까운 해골부터 한 칸, 길이가 같으면 큐브에 곧게 가까워지는 쪽, 그다음 좌우

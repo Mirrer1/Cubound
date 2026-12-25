@@ -23,7 +23,7 @@ import { type BridgeLook, sinkingNow } from './shadowFrame'
 import { skullGround } from './skullFrame'
 import { TILE } from '@/game/iso'
 import { isDark, rawHeight, standHeight, step } from '@/game/rules'
-import type { GameEvent, GameState, Point } from '@/game/types'
+import type { Entity, GameEvent, GameState, Point } from '@/game/types'
 
 type Cell = ReturnType<typeof boardCells>[number]
 type Scene = ReturnType<typeof sceneFrame>
@@ -255,11 +255,14 @@ const shadeOf = (veil: NightCell, look: Look['look'], inner: string, shut: strin
   deco: decorated(look),
 })
 
+// 옮겨 다니는 요소, 처음 놓인 칸도 보통 바닥
+const LOOSE = new Set<Entity['type']>(['box', 'ladder', 'seed', 'iceStone', 'keg', 'bar', 'skull'])
+
 // 빛 층을 그리는 이어진 바닥, 같은 높이의 땅이고 금 간 칸, 장치, 숯 더미, 화로가 없는 칸
 const bandedFloor = (game: GameState, q: Point, h: number) => {
   if ((game.heights[q.y]?.[q.x] ?? -1) !== h) return false
   if ((game.stage.cracks?.[q.y]?.[q.x] ?? '.') !== '.') return false
-  if (game.stage.entities.some((e) => same(e, q))) return false
+  if (game.stage.entities.some((e) => !LOOSE.has(e.type) && same(e, q))) return false
   const fire = game.stage.fire?.[q.y]?.[q.x] ?? '.'
   return fire !== '#' && fire !== '=' && fire !== '@'
 }

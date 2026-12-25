@@ -32,7 +32,8 @@ export const useNightFade = (beat: NightBeat | null) =>
       // 기다리는 동안은 처음 값만 두고 전환은 기다림이 끝난 때 검
       // 기다림까지 실은 전환을 바로 걸면 거는 순간 판 전체 스타일을 다시 셈, 큐브가 구르는 도중이라 폰에서 구르기가 끊겼음(21-3 24수)
       let fade: Animation | null = null
-      const start = () => {
+      // past는 전환이 시작할 때부터 지난 ms
+      const start = (past: number) => {
         fade = element.animate([{ '--veil': beat.from }, { '--veil': beat.to }], {
           duration: beat.seconds * 1000,
           easing: beat.ease,
@@ -41,12 +42,7 @@ export const useNightFade = (beat: NightBeat | null) =>
         const leader = leaders.get(beat)
         // 진행 위치를 바로 맞춤, 시작 시각만 맞추면 폰 브라우저는 첫 화면을 처음 값으로 그려 새 그림이 번쩍임
         // 기준 그림이 떼어졌으면 전환이 처음 시작한 시각으로 맞춤, 처음부터 다시 틀면 밝은 값으로 번쩍임
-        if (leader?.currentTime != null) fade.currentTime = leader.currentTime
-        else
-          fade.currentTime = Math.max(
-            0,
-            performance.now() - (began.get(beat) ?? now) - beat.delay * 1000,
-          )
+        fade.currentTime = leader?.currentTime ?? Math.max(0, past)
         if (!leader || leader.playState === 'idle') leaders.set(beat, fade)
         const own = fade
         own.finished
@@ -57,13 +53,19 @@ export const useNightFade = (beat: NightBeat | null) =>
           .catch(() => {})
       }
       const wait = beat.delay * 1000 - (now - (began.get(beat) ?? now))
-      let timer = 0
+      let clock: Animation | null = null
       if (wait > 0) {
         put(beat.from)
-        timer = window.setTimeout(start, wait)
-      } else start()
+        // 기다림을 재는 빈 전환, 타이머로 재면 바탕 CSS 전환보다 두세 프레임 늦어 판만 까맣게 비침
+        clock = element.animate(null, wait)
+        clock.finished.then(
+          ({ startTime }) =>
+            start(Number(document.timeline.currentTime) - Number(startTime) - wait),
+          () => {},
+        )
+      } else start(-wait)
       return () => {
-        window.clearTimeout(timer)
+        clock?.cancel()
         // 떼어진 첫 전환은 다음 요소가 이어받음, 개발 모드는 붙였다 떼었다 다시 붙임
         if (fade && leaders.get(beat) === fade) leaders.delete(beat)
         fade?.cancel()

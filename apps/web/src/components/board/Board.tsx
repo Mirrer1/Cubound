@@ -17,6 +17,7 @@ import {
   frontBoxCut,
   guideNearCube,
   guideNightOf,
+  isLateDawn,
   nightHold,
   nightVeils,
   quietAmbient,
@@ -100,7 +101,8 @@ const Board = ({
     turn,
     events,
     onAnimationEnd,
-    queued,
+    // 늦게 걷히는 어둠은 실제 시간이라 빨리 감기 제외, 덜 걷힌 채 잘리는 문제 방지
+    isLateDawn(events) ? 0 : queued,
     chained,
     restartSeconds,
     swampSeconds,

@@ -320,6 +320,24 @@ describe('slotOf 무너지는 칸', () => {
 })
 
 describe('slotOf 혼자인 칸', () => {
+  it('어둠에서 상자가 처음 놓인 칸 옆 대각선 칸은 맞닿은 변에서 그 칸과 같은 빛이다', () => {
+    const base = createState({
+      ...NIGHT,
+      heights: [
+        [0, 0, 0],
+        [-1, -1, 0],
+      ],
+      shadow: undefined,
+      start: { x: 1, y: 0 },
+      goal: { x: 0, y: 0 },
+      entities: [{ type: 'box', x: 2, y: 0 }],
+    })
+    const { slot } = slotsOf({ ...base, moves: 5 }, null, [], 1)
+    const grid = (key: string) => slot(key).shade!.veil.split(',').map(Number)
+
+    expect(grid('2-1').slice(0, 8)).toEqual(grid('2-0').slice(56))
+  })
+
   it('어둠에서 옆 숯 다리가 재가 되는 수의 혼자인 칸은 수 처음 빛에서 수 끝 빛으로만 바뀐다', () => {
     const base = createState({
       ...NIGHT,

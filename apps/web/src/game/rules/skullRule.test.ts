@@ -613,7 +613,7 @@ describe('move 해골 알림', () => {
     expect(joined.events).toContainEqual({ type: 'grabbed', at: [{ x: 0, y: 2 }] })
   })
 
-  it('이번 수에 열린 문으로 든 걸음을 알린다', () => {
+  it('이번 수에 열린 문으로 든 걸음과 그 수가 어둠 마지막 수인지 알린다', () => {
     const stage: Stage = {
       ...LANE,
       entities: [
@@ -623,13 +623,16 @@ describe('move 해골 알림', () => {
       ],
     }
 
-    expect(move(at(stage, DARK), 'right').events).toContainEqual({
+    const walked = {
       type: 'skullWalked',
       from: { x: 4, y: 0 },
       to: { x: 3, y: 0 },
       rise: 0,
       opened: true,
-    })
+    }
+
+    expect(move(at(stage, DARK), 'right').events).toContainEqual(walked)
+    expect(move(at(stage, { moves: 7 }), 'right').events).toContainEqual({ ...walked, dawn: true })
   })
 
   it('먼저 걸은 해골이 연 문으로 든 걸음은 해골이 연 문으로 알린다', () => {

@@ -3,7 +3,7 @@ import { clamp01, easeIn, easeOut } from './curveFrame'
 import { FIRE } from './fireFrame'
 import { totalSeconds } from './pathFrame'
 import { SHADOW_SECONDS, fallProgress, shadowProgress, shadowSeconds } from './shadowFrame'
-import { nightfallAt } from './skullFrame'
+import { SKULL, dawnAt, isLateDawn, nightfallAt } from './skullFrame'
 import { swampTime } from './swampFrame'
 import { type SwampTime, durationOf, moveSeconds, playerSegments } from './timeFrame'
 import { type Veil, cubeArrived, nightLights, snap, veilMap } from './veilFrame'
@@ -56,13 +56,15 @@ export const guideNightOf = (game: GameState, guideId: string | undefined): Game
     ? { ...game, moves: game.moves + ((DARK_FROM - nightBeat(game) + NIGHT_CYCLE) % NIGHT_CYCLE) }
     : null
 
-// 어둠이 바뀌는 초, 큐브가 닿는 때가 끝이고 큐브가 제자리인 수는 그 수 연출 전체
+// 어둠이 바뀌기 시작하는 때와 걸리는 초, 큐브가 닿는 때가 끝이고 큐브가 제자리인 수는 그 수 연출 전체
 // 닿은 뒤 이어지는 불 번짐과 무너짐은 안 기다림, 판 전체를 다시 칠하는 무거운 장면이 길어지는 문제 방지(21-9 36수)
-const shiftSeconds = (events: GameEvent[], swamp: SwampTime) => {
+const shiftOf = (events: GameEvent[], swamp: SwampTime) => {
   const all = durationOf(events, swamp)
   const arrive = swamp.lead + totalSeconds(playerSegments(events)) + swamp.tail
+  const dawn = dawnAt(events, arrive)
+  if (dawn !== null) return { delay: dawn, seconds: SKULL.dawn }
   const end = nightfallAt(events, arrive) ?? arrive
-  return end > 0 ? Math.min(all, end) : all
+  return { delay: 0, seconds: end > 0 ? Math.min(all, end) : all }
 }
 
 // 게임 화면 바탕색과 1수 전 막, 그 수의 움직임 동안 바뀌어 큐브 도착에 맞춰 끝남
@@ -73,12 +75,11 @@ export const nightVeils = (prev: GameState | null, game: GameState, events: Game
   const swamp = swampTime(prev, game)
   // 되돌림과 메움이 있는 수는 이동 뒤에 걷히는 칸 막과 같은 때
   const settle = shadowSeconds(events) > 0
-  const seconds = settle
-    ? SHADOW_SECONDS
+  const { delay, seconds } = settle
+    ? { delay: moveSeconds(events, swamp), seconds: SHADOW_SECONDS }
     : events.length > 0
-      ? shiftSeconds(events, swamp)
-      : GUIDE_FADE
-  const delay = settle ? moveSeconds(events, swamp) : 0
+      ? shiftOf(events, swamp)
+      : { delay: 0, seconds: GUIDE_FADE }
   // 어두워질 때도 처음에 확 바뀌고 끝에 잦아듦, 처음에 천천히 가다 끝에 확 바뀌면 끊겨 보임
   const ease = 'ease-out'
   const curve = `${seconds}s ${ease} ${delay}s`
@@ -149,18 +150,20 @@ export const nightScene = ({
   const swamp = swampTime(prev, game)
   const move = moveSeconds(events, swamp)
   const elapsed = t * durationOf(events, swamp)
-  const shift = events.length > 0 ? shiftSeconds(events, swamp) : 0
+  const shift = events.length > 0 ? shiftOf(events, swamp) : { delay: 0, seconds: 0 }
   const p =
     shadowSeconds(events) > 0
       ? shadowProgress(elapsed, move)
-      : shift > 0
-        ? clamp01(elapsed / shift)
+      : shift.seconds > 0
+        ? clamp01((elapsed - shift.delay) / shift.seconds)
         : t
   const e = to === 'pre' ? p : easeOut(p)
   const mix = (a: number, b: number) => a + (b - a) * e
   const fieldOf = (phase: NightPhase) => (phase === 'dark' ? 1 : 0)
 
   const lit = from === 'dark' || to === 'dark' || hold === 'lit'
+  // 해골을 기다려 늦게 걷히는 수는 떠난 칸 빛을 끄는 예외
+  const lifting = to === 'light' && !isLateDawn(events)
   // 어둠이 내리는 수는 떠난 칸 빛 없는 수 끝 빛 배치, 어두워진 뒤 떠난 칸 빛이 늦게 꺼지는 넓은 빛 방지
   // 수 첫 장면은 앞 빛 배치, 빛 지도 바꾸기와 어둠 전환 시작이 한 장면에 겹치는 무거운 장면 방지
   const endLights = from !== 'dark' && to === 'dark' && t > 0
@@ -179,7 +182,7 @@ export const nightScene = ({
   const veilFor = (all: NightLight[], edges?: [NightLight[], NightLight[]]) =>
     lit ? veilMap(game, all, edges) : () => ({ top: [1], sides: [1] })
   const edgeLights = (edge: number) =>
-    lit ? nightLights(prev, game, edge, cube, edge, dropping, to === 'light', warped) : []
+    lit ? nightLights(prev, game, edge, cube, edge, dropping, lifting, warped) : []
   // 도착 칸 큐브 빛과 새로 붙는 불빛의 세기는 큐브가 닿은 몫, 떠나는 칸 빛은 제외
   const arrivingLights = () => {
     const arrived = snap(cubeArrived(prev, game, cube, warped))
@@ -195,15 +198,13 @@ export const nightScene = ({
       lit
         ? endLights
           ? arrivingLights()
-          : nightLights(prev, game, t, cube, undefined, dropping, to === 'light', warped, lighting)
+          : nightLights(prev, game, t, cube, undefined, dropping, lifting, warped, lighting)
         : [],
       lit && !endLights && t > 0 && t < 1 ? [edgeLights(0), edgeLights(1)] : undefined,
     ),
     settledVeilOf: (settled) =>
       veilFor(
-        lit
-          ? nightLights(prev, game, t, cube, settled, dropping, to === 'light', warped, lighting)
-          : [],
+        lit ? nightLights(prev, game, t, cube, settled, dropping, lifting, warped, lighting) : [],
       ),
     edgeVeilOf: (edge) => veilFor(edgeLights(edge)),
     arrived: cubeArrived(prev, game, cube, warped),

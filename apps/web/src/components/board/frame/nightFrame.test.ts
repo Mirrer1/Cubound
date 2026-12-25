@@ -8,7 +8,7 @@ import {
   nightScene,
   nightVeils,
 } from './nightFrame'
-import { SKULL } from './skullFrame'
+import { SKULL, skullTouch } from './skullFrame'
 import { NIGHT_STAGE, nightAt as at } from './testStages'
 import { durationOf } from './timeFrame'
 import type { GameEvent, Stage } from '@/game/types'
@@ -343,6 +343,44 @@ describe('nightVeils 어둠 세기', () => {
 
     expect(nightVeils(at(3), at(4), [walk, grabbed])?.seconds).toBe(durationOf([walk]))
     expect(nightVeils(at(3), at(4), [placed, grabbed])?.seconds).toBe(SKULL.walk)
+  })
+})
+
+describe('밝아지는 수에 큐브가 연 문으로 드는 해골', () => {
+  const ROW = [0, 0, 0, 0, 0, 0, 0]
+  const stage: Stage = { ...NIGHT_STAGE, heights: [ROW, ROW, ROW], goal: { x: 6, y: 0 } }
+  const walk: GameEvent = { type: 'moved', from: { x: 1, y: 1 }, to: { x: 2, y: 1 } }
+  const to = { x: 5, y: 1 }
+  const events: GameEvent[] = [
+    walk,
+    { type: 'skullWalked', from: { x: 5, y: 0 }, to, rise: 0, opened: true, dawn: true },
+  ]
+  const entered = skullTouch(events, to, durationOf([walk])).arrive!
+
+  it('해골이 다 들고 멈춘 뒤 평소와 같은 빠르기로 어둠이 걷히고 수가 끝난다', () => {
+    const { seconds } = nightVeils(at(7), at(8), [walk])!
+    const veils = nightVeils(at(7), at(8), events)
+
+    expect(entered).toBeGreaterThan(seconds)
+    expect(veils?.field).toMatchObject({ from: 1, to: 0, seconds, delay: entered + SKULL.pause })
+    expect(durationOf(events)).toBeCloseTo(entered + SKULL.pause + seconds, 5)
+  })
+
+  it('해골이 멈출 때까지 어둠이 이어지고 떠난 칸 빛은 꺼진다', () => {
+    const scene = (t: number) =>
+      nightScene({
+        prev: { ...at(7, stage), player: { x: 1, y: 1 } },
+        game: { ...at(8, stage), player: { x: 2, y: 1 } },
+        events,
+        t,
+        cube: { x: 2, y: 1 },
+      })
+    const waiting = scene((entered + SKULL.pause) / durationOf(events))
+
+    expect(waiting?.field).toBe(1)
+    expect(waiting?.veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
+    expect(waiting?.veilOf({ x: 0, y: 1 }, 0).top).toEqual([1])
+    expect(scene(1)?.field).toBe(0)
   })
 })
 

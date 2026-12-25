@@ -274,6 +274,7 @@ export type GameEvent =
       rise: number // 오른 층 수, 내려가면 음수
       opened?: true // 이번 수에 열린 문으로 든 걸음
       bySkull?: true // 그 문을 먼저 걸은 해골이 연 경우
+      dawn?: true // 그 문을 큐브가 연 어둠 마지막 수
     }
   | { type: 'skullStuck'; at: Point } // 어둠에 사방이 막혀 제자리에서 움찔하는 해골
   | { type: 'wriggled'; direction: Direction } // 해골에게 붙잡혀 제자리에 선 수, direction은 누른 쪽
