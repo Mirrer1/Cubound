@@ -34,27 +34,44 @@ describe('hookTimes', () => {
 
   it('벽과 제자리에 남는 물건은 잠깐 박혔다 빠진다', () => {
     const wall = hookShot('up', {}, carved('up', { 3: 1 })).times
-    const still = hookShot('up', { boxes: [onLine('up', 1)] }).times
+    const pits = carved('up', { 1: -1, 2: -1 })
+    const still = hookShot('up', { skulls: [onLine('up', 3)] }, pits).times
 
-    expect(near([wall.free - wall.drag, wall.end - wall.free])).toEqual([0.1, 0.29])
-    expect(near([still.free - still.drag, still.end - still.free])).toEqual([0.1, 0.18])
+    expect(near([wall.free - wall.drag, wall.end - wall.free])).toEqual([0.1, 0.39])
+    expect(near([still.free - still.drag, still.end - still.free])).toEqual([0.1, 0.39])
   })
 
   it('빈손은 줄 끝에서 멈췄다 돌아온다', () => {
     const miss = hookShot('left').times
 
-    expect(near([miss.hit, miss.free - miss.hit, miss.end - miss.free])).toEqual([0.44, 0.1, 0.482])
+    expect(near([miss.hit, miss.free - miss.hit, miss.end - miss.free])).toEqual([0.495, 0.1, 0.75])
   })
 
-  it('바로 앞이 벽이나 판 끝이면 한 수만큼만 들썩인다', () => {
+  it.each([2, 5])('빈손으로 %i칸을 돌아오는 시간은 물건을 그만큼 끌고 올 때와 같다', (n) => {
+    const pits = Object.fromEntries([3, 4, 5, 6].filter((c) => c > n).map((c) => [c, -1]))
+    const miss = hookShot('left', {}, carved('left', pits)).times
+    const pull = hookShot('left', { boxes: [onLine('left', n + 1)] }).times
+
+    expect(miss.home - miss.free).toBeCloseTo(pull.down - pull.drag)
+  })
+
+  it('바로 앞이 벽, 판 끝, 끌 자리 없는 물건이면 한 수만큼만 들썩인다', () => {
     const wall = hookShot('up', {}, carved('up', { 1: 1 })).times
+    const box = hookShot('up', { boxes: [onLine('up', 1)] }).times
+    const row = hookShot(
+      'up',
+      { boxes: [1, 2, 3].map((n) => onLine('up', n)) },
+      { rules: { pierce: true } },
+    ).times
     const edge = hookShot(
       'right',
       { player: { x: 11, y: 6 } },
       { entities: [{ type: 'hook', x: 12, y: 6 }] },
     ).times
 
-    for (const t of [wall, edge]) expect(near([t.hit, t.free, t.end])).toEqual([0.12, 0.12, 0.24])
+    for (const t of [wall, box, row, edge]) {
+      expect(near([t.hit, t.free, t.end])).toEqual([0.12, 0.12, 0.24])
+    }
   })
 
   it('230은 가장 멀리 오는 물건 시간으로 함께 끌고 맨 끝 물건부터 차례로 앉힌다', () => {

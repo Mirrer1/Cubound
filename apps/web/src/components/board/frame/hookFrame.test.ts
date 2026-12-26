@@ -149,29 +149,33 @@ describe('hookScene', () => {
     expect(list).toEqual(back ? ['mark 2 over', 'hook 2 over'] : ['hook 2 over'])
   })
 
-  it.each(DIRECTIONS)('%s 바로 앞이 벽이나 판 끝이면 제자리에서 들썩이기만 한다', (direction) => {
-    const wall = hookShot(direction, {}, carved(direction, { 1: 1 }))
-    const { stage, heights } = wall.prev
-    const edge = { ...wall.event, reach: 0, end: 'miss' as const }
+  it.each(DIRECTIONS)(
+    '%s 바로 앞이 벽, 판 끝, 끌 자리 없는 물건이면 제자리에서 들썩이기만 한다',
+    (direction) => {
+      const wall = hookShot(direction, {}, carved(direction, { 1: 1 }))
+      const box = hookShot(direction, { boxes: [onLine(direction, 1)] })
+      const { stage, heights } = wall.prev
+      const edge = { ...wall.event, reach: 0, end: 'miss' as const }
 
-    for (const event of [wall.event, edge]) {
-      const times = hookTimes(event, 0)
-      const list = Array.from({ length: 25 }, (_, i) =>
-        hookScene({ shot: { event, times }, now: (times.end * i) / 25, stage, heights }),
-      )
-      const tops = list.map((scene) => {
-        const parts = placed(scene)
-        const [hook] = spots(scene, 'hook')
-        expect(parts.filter(({ p }) => p.x !== 6 || p.y !== 6)).toEqual([])
-        expect(hook).toMatchObject({ pose: { angle: -45, tilt: 0, fly: 0 } })
-        return hook.kind === 'hook' ? hook.at : []
-      })
+      for (const event of [wall.event, box.event, edge]) {
+        const times = hookTimes(event, 0)
+        const list = Array.from({ length: 25 }, (_, i) =>
+          hookScene({ shot: { event, times }, now: (times.end * i) / 25, stage, heights }),
+        )
+        const tops = list.map((scene) => {
+          const parts = placed(scene)
+          const [hook] = spots(scene, 'hook')
+          expect(parts.filter(({ p }) => p.x !== 6 || p.y !== 6)).toEqual([])
+          expect(hook).toMatchObject({ pose: { angle: -45, tilt: 0, fly: 0 } })
+          return hook.kind === 'hook' ? hook.at : []
+        })
 
-      expect(tops.every(([x, y]) => x === 0.345 && y === -0.345)).toBe(true)
-      expect(tops[0][2]).toBe(5.5)
-      expect(Math.max(...tops.map(([, , z]) => z))).toBeCloseTo(12.5, 1)
-    }
-  })
+        expect(tops.every(([x, y]) => x === 0.345 && y === -0.345)).toBe(true)
+        expect(tops[0][2]).toBe(5.5)
+        expect(Math.max(...tops.map(([, , z]) => z))).toBeCloseTo(12.5, 1)
+      }
+    },
+  )
 
   it.each(DIRECTIONS)('%s 230 사슬은 물건 속을 비우고 물건 사이마다 이어진다', (direction) => {
     const boxes = [2, 4, 6].map((n) => onLine(direction, n))
@@ -292,10 +296,14 @@ describe('hookScene', () => {
       const { at, times } = shot(
         direction,
         {
-          boxes:
-            end === 'box' ? [onLine(direction, 5)] : end === 'still' ? [onLine(direction, 1)] : [],
+          boxes: end === 'box' ? [onLine(direction, 5)] : [],
+          skulls: end === 'still' ? [onLine(direction, 3)] : [],
         },
-        end === 'wall' ? carved(direction, { 4: 1 }) : {},
+        end === 'wall'
+          ? carved(direction, { 4: 1 })
+          : end === 'still'
+            ? carved(direction, { 1: -1, 2: -1 })
+            : {},
       )
       const steps = Math.round((times.end - times.start) * 240)
       const list = Array.from({ length: steps }, (_, i) => {
@@ -329,7 +337,7 @@ describe('hookScene', () => {
     return hook
   }
 
-  const CELLS = DIRECTIONS.flatMap((d) => [1, 3, 5].map((n) => [d, n] as const))
+  const CELLS = DIRECTIONS.flatMap((d) => [2, 3, 5].map((n) => [d, n] as const))
 
   it.each(CELLS)('%s %i칸 앞까지 오가는 동안 돌고 닿기 전에 다 돈다', (direction, n) => {
     const { at, times } = shot(direction, { boxes: [onLine(direction, n)] })

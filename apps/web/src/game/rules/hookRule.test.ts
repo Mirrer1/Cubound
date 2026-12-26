@@ -206,6 +206,14 @@ describe('move 사슬이 지나는 길', () => {
     expect(hookedOf(seventh.events)).toMatchObject({ reach: 6, end: 'miss', pulls: [] })
   })
 
+  it.each<[string, string, number]>([
+    ['낮아지는 땅 앞', '111100000', 2],
+    ['구덩이 건너 같은 높이 땅', '111~~1000', 4],
+    ['같은 높이 땅이 없는 줄의 갈고리 칸', '11~~00000', 0],
+  ])('빈손은 %s까지만 간다', (_, top, reach) => {
+    expect(hookedOf(enter(lane(top)).events)).toMatchObject({ reach, end: 'miss', pulls: [] })
+  })
+
   it('판 끝까지 날아가고 바로 앞이 판 밖이면 한 칸도 안 간다', () => {
     const short = { ...lane('0000', '~~~0'), goal: { x: 3, y: 1 } }
     const edge = move(at(lane('000000000', '~0~~~~~~0'), { player: { x: 1, y: 1 } }), 'up')

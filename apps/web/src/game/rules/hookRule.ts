@@ -159,8 +159,13 @@ export const shoot = (before: GameState, state: GameState, direction: Direction)
 
   const last = hits.at(-1)
   const end = last ? 'caught' : wall < 0 ? 'miss' : 'wall'
-  const reach = last ? line.indexOf(last.cell) + 1 : wall < 0 ? line.length : wall + 1
-  return { state: next, events: [{ type: 'hooked', at, direction, reach, end, pulls }] }
+  // 사슬 끝이 닿는 칸, 빈손은 갈고리와 같은 높이의 마지막 땅
+  const tip = last
+    ? line.indexOf(last.cell)
+    : wall < 0
+      ? line.findLastIndex((p) => floorAt(state, p) === level)
+      : wall
+  return { state: next, events: [{ type: 'hooked', at, direction, reach: tip + 1, end, pulls }] }
 }
 
 // 끌려온 것이 새로 덮은 칸

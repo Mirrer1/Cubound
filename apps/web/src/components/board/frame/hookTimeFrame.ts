@@ -13,7 +13,7 @@ export const HOOK_SECONDS = {
   flyCell: 0.055,
   stick: 0.06,
   hold: 0.1, // 벽이나 빈손에서 멈춘 동안
-  drag: 0.21, // 끌림, 칸마다 dragCell
+  drag: 0.21, // 끌림과 빈손 돌아옴, 칸마다 dragCell
   dragCell: 0.09,
   settle: 0.09,
   fill: 0.17,
@@ -92,8 +92,11 @@ const landSeconds = (pull: HookPull) => {
 const sinks = (pull: HookPull) =>
   sinkOf(pull) > 0 || (pull.kind === 'bar' && (pull.bridge === true || pull.tip === true))
 
-// 바로 앞이 벽이나 판 끝이라 쏠 칸이 없는 갈고리
-export const hasNoRoom = ({ end, reach }: HookedEvent) => reach === (end === 'wall' ? 1 : 0)
+// 바로 앞이 벽이나 못 끄는 물건이거나 같은 높이 땅이 없어 쏠 칸이 없는 갈고리
+export const hasNoRoom = ({ at, end, reach, pulls }: HookedEvent) =>
+  end === 'caught'
+    ? apart(at, caughtAt(pulls[0])) === 1 && !pulls.some(isDragged)
+    : reach === (end === 'wall' ? 1 : 0)
 
 // 끌려온 물건의 사슬이 걸린 칸까지 칸 수
 const seatOf = ({ at }: HookedEvent, pull: HookPull) =>
@@ -131,8 +134,8 @@ export const hookTimes = (event: HookedEvent, start: number): HookTimes => {
       hit: top,
       drag: top,
       down: top,
-      lands: [],
-      seats: [],
+      lands: pulls.map(() => top),
+      seats: pulls.map(() => top),
       seated: top,
       free: top,
       home: top + hop,
@@ -142,14 +145,19 @@ export const hookTimes = (event: HookedEvent, start: number): HookTimes => {
   const miss = end === 'miss'
   const last = pulls.at(-1)
   const far = Math.max(0, ...pulls.map((pull) => apart(pull.from, pull.to)))
-  const hit = start + fly + flyCell * reach
+  // 물건 앞면보다 멀리 칸 가운데까지 가는 빈손의 한 칸 몫
+  const hit = start + fly + flyCell * (miss ? reach + 1 : reach)
   const pulling = hit + (miss ? 0 : stick)
   const down = pulling + (far > 0 ? drag + dragCell * far : 0)
   // 내려가는 물건과 꿰인 물건은 앉기 전에 빼는 갈고리
   const early = pulls.length > 1 || (last && sinks(last))
   const freeing = far === 0 ? pulling + hold : last && !early ? down + landSeconds(last) : down
-  const cells = miss ? reach - 0.5 : (last ? seatOf(event, last) : reach) - 1
-  const home = freeing + back + (pulls.length > 1 ? pierceCell : backCell) * cells
+  // 끌고 온 것이 없으면 물건을 끌고 올 때와 같은 빠르기
+  const home =
+    freeing +
+    (last && far > 0
+      ? back + (pulls.length > 1 ? pierceCell : backCell) * (seatOf(event, last) - 1)
+      : drag + dragCell * (miss ? reach : reach - 1))
   const lands = pulls.length > 1 ? landsOf(event, freeing, home) : pulls.map(() => down)
   const seats = pulls.map((pull, i) => (isDragged(pull) ? lands[i] + landSeconds(pull) : pulling))
   const seated = Math.max(pulling, ...seats)

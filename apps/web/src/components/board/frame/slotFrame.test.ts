@@ -10,7 +10,7 @@ import { sceneFrame } from './sceneFrame'
 import { bridgeLooks } from './shadowFrame'
 import { type Slot, sameSlot, slotFrame, slotOf } from './slotFrame'
 import { swampTime } from './swampFrame'
-import { hookShot, onLine } from './testStages'
+import { carved, hookShot, onLine } from './testStages'
 import { durationOf, hookShotOf } from './timeFrame'
 import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
@@ -651,6 +651,52 @@ describe('slotOf 큐브 앞 사다리', () => {
 
     expect(game.player).toEqual({ x: 4, y: 0 })
     expect(slotsOf(game, at, events, 0).slot('3-0').ladderOver).toBe('right:1')
+  })
+})
+
+describe('slotOf 메워지는 구덩이 옆 칸', () => {
+  const faces = (slot: Slot) => [slot.shade!.inner, slot.shade!.shut]
+
+  it('어둠에서 갈고리 칸 앞 옆면은 끌려온 상자가 앉을 때까지 구덩이를 본다', () => {
+    const { prev, game, events } = hookShot(
+      'right',
+      { boxes: [onLine('right', 3)], moves: 4 },
+      { ...carved('right', { 1: -1 }), id: '23-1' },
+    )
+    const { seated } = hookShotOf(events)!.times
+    const at = (now: number) =>
+      faces(slotsOf(game, prev, events, now / durationOf(events)).slot('6-6'))
+
+    expect(at(seated - 0.01)).toEqual(['L', 'L'])
+    expect(at(seated + 0.01)).toEqual(['LR', 'LR'])
+  })
+
+  it('어둠에서 상자를 민 칸 앞 옆면은 밀린 상자가 앉을 때까지 구덩이를 본다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[0, 0, 0, -1, 0, 0, 0, 0]],
+      shadow: undefined,
+      entities: [{ type: 'box', x: 2, y: 0 }],
+    }
+    const { prev, game, events } = after(stage, ['right', 'right'])
+    const shift = (s: GameState) => ({ ...s, moves: s.moves + 3 })
+    const at = (t: number) => faces(slotsOf(shift(game), shift(prev), events, t).slot('2-0'))
+
+    expect(game.heights[0][3]).toBe(0)
+    expect(at(0.5)).toEqual(['', ''])
+    expect(at(1)).toEqual(['R', 'R'])
+  })
+
+  it.each<[string, Partial<Stage>]>([
+    ['메운 구덩이', { heights: [[1, 1, 1, -1, 1, 1, 1, 1]] }],
+    ['메운 무너진 칸', { cracks: ['...0....'] }],
+    ['숯 다리', { fire: ['...=....'] }],
+  ])('어둠에서 높은 데의 %s 밑으로 보이는 옆 칸 벽은 바깥 면이다', (_, patch) => {
+    const heights = [[1, 1, 1, 1, 1, 1, 1, 1]]
+    const made = createState({ ...NIGHT, heights, shadow: undefined, ...patch })
+    const game = { ...made, heights, cracks: [], player: { x: 2, y: 0 }, moves: 5 }
+
+    expect(faces(slotsOf(game, null, [], 1).slot('2-0'))).toEqual(['', ''])
   })
 })
 

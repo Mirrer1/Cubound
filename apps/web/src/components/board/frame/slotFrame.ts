@@ -17,6 +17,7 @@ import {
   tramCover,
 } from './coverFrame'
 import { lerp, smooth } from './curveFrame'
+import { type FillView, heightNow, landingCellKey } from './fillFrame'
 import {
   type NightBeat,
   type NightHold,
@@ -88,6 +89,7 @@ export interface SlotFrame {
   climbFrom: Point | null // 이 수에 큐브가 사다리를 타고 떠나는 칸
   pushedTo: Point | null // 이 수에 상자가 밀려 오는 칸
   walkedTo: Point[] // 이 수에 해골이 걸어 오는 칸
+  floor: FillView // 상자가 앉기 전의 메우는 칸을 구덩이로 두는 땅 높이
 }
 
 export interface Slot extends Look {
@@ -191,6 +193,11 @@ export const slotFrame = ({
     climbFrom: climb?.type === 'climbed' ? climb.from : null,
     pushedTo: push?.type === 'pushed' ? push.to : null,
     walkedTo: events.flatMap((e) => (e.type === 'skullWalked' ? [e.to] : [])),
+    floor: {
+      heights: game.heights,
+      before: scene.before,
+      fillingKeys: [landingCellKey(scene.box, events), scene.hook?.filling].join(' '),
+    },
     guideShift: guideFrom !== null,
     game,
     beat,
@@ -255,17 +262,19 @@ const decorated = ({ fire, trail, brazier }: Look['look']) =>
   trail.flame > 0 ||
   brazier.on
 
-// 앞 옆면이 보는 칸이 판 안의 땅이면 안쪽, 구덩이나 판 밖이면 바깥, 무너지는 칸은 작게 내려앉아 그려 테두리가 드러나 바깥
-const innerFaces = (game: GameState, p: Point) => {
-  const ground = (x: number, y: number) =>
-    (game.heights[y]?.[x] ?? -1) >= 0 && !game.cracks.some((c) => c.x === x && c.y === y)
-  return (ground(p.x, p.y + 1) ? 'L' : '') + (ground(p.x + 1, p.y) ? 'R' : '')
-}
+// 높은 데서 메운 칸과 숯 다리, 밑으로 옆 칸 벽이 보이는 판 하나 두께
+const isSlab = ({ heights, stage }: GameState, x: number, y: number) =>
+  heights[y][x] > 0 &&
+  (stage.heights[y][x] < 0 ||
+    (stage.cracks?.[y]?.[x] ?? '.') !== '.' ||
+    stage.fire?.[y]?.[x] === '=')
 
-// 같거나 높은 옆 칸에 가려지는 앞 옆면, 무너지는 칸은 작게 그려 틈으로 보여 뺌
-const shutFaces = (game: GameState, p: Point, h: number) => {
+// h층 이상 꽉 찬 땅과 맞닿은 앞 옆면, 작게 내려앉아 그리는 무너지는 칸과 판은 틈이 보여 제외
+const shutFaces = ({ game, floor }: SlotFrame, p: Point, h: number) => {
   const covers = (x: number, y: number) =>
-    (game.heights[y]?.[x] ?? -1) >= h && !game.cracks.some((c) => c.x === x && c.y === y)
+    (heightNow(floor, x, y) ?? -1) >= h &&
+    !game.cracks.some((c) => c.x === x && c.y === y) &&
+    !isSlab(game, x, y)
   return (covers(p.x, p.y + 1) ? 'L' : '') + (covers(p.x + 1, p.y) ? 'R' : '')
 }
 
@@ -403,8 +412,8 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
       ? shadeOf(
           nightVeil,
           drawn.look,
-          innerFaces(game, cell.p),
-          shutFaces(game, cell.p, drawn.look.h),
+          shutFaces(frame, cell.p, 0),
+          shutFaces(frame, cell.p, drawn.look.h),
         )
       : null
   const { before } = frame.scene
