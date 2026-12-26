@@ -1,6 +1,8 @@
+import { AnimatePresence } from 'motion/react'
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 
 import { DarkBoard } from './BoardFire'
+import BoardGlimpse from './BoardGlimpse'
 import BoardSlot, { type SlotScene } from './BoardSlot'
 import BoardTether from './BoardTether'
 import {
@@ -16,7 +18,7 @@ import {
   fillingCellKey,
   frontBoxCut,
   guideNearCube,
-  guideNightOf,
+  hiddenGuide,
   isLateDawn,
   nightHold,
   nightVeils,
@@ -24,6 +26,7 @@ import {
   railDirsOf,
   railsUnder,
   restartDuration,
+  same,
   sceneFrame,
   slotFrame,
   slotOf,
@@ -41,7 +44,7 @@ import {
   pullLanes,
 } from './view'
 import { TILE, blockFaces } from '@/game/iso'
-import type { GameEvent, GameState, Point } from '@/game/types'
+import type { GameEvent, GameState, Guide, Point } from '@/game/types'
 import { useAmbient } from '@/hooks/useAmbient'
 import { useBoardAnimation } from '@/hooks/useBoardAnimation'
 import { useBoardCamera } from '@/hooks/useBoardCamera'
@@ -70,7 +73,9 @@ interface BoardProps {
   chained: boolean // 앞 이동에서 바로 이어지는 이동
   restarting: boolean // 처음 자리로 내려앉는 연출 중
   guideCell?: Point // 가이드가 비추는 칸
-  guideId?: string // 지금 가이드 단계
+  guide?: Guide // 지금 가이드 단계
+  guideNight: GameState | null // 가이드가 지금 박자 대신 보여 주는 장면
+  guideFrom: GameState | null // 가이드로 박자가 바뀌기 전 장면
   overview: boolean // 판 전체를 한 화면에 담는 보기
   middle: boolean // 폰 세로에서 확대와 전체 사이 중간 보기
   onShowsAll: (showsAll: boolean) => void // 평소 화면에 판 전체가 들어오는지 알림
@@ -88,7 +93,9 @@ const Board = ({
   chained,
   restarting,
   guideCell,
-  guideId,
+  guide,
+  guideNight,
+  guideFrom,
   overview,
   middle,
   onShowsAll,
@@ -135,7 +142,8 @@ const Board = ({
     filled,
     lanes,
     guideCell,
-    guideId,
+    guide,
+    guideNight,
   })
   const lookCell = guideCell && !guideNearCube(game, guideCell, scene.cube) ? guideCell : undefined
   // 카메라가 따라가는 지금 그려지는 자리, 순간이동은 나온 뒤
@@ -160,23 +168,13 @@ const Board = ({
   )
 
   const bridges = useMemo(() => bridgeLooks(stage), [stage])
-  const guideNight = useMemo(() => guideNightOf(game, guideId), [game, guideId])
-  // 가이드가 어둠 장면을 열거나 닫을 때 바뀌기 전 장면, 수를 두면 비움. 없으면 어둠이 바뀌는 과정 없이 툭 바뀜
-  const [guideShift, setGuideShift] = useState({
-    game,
-    shown: guideNight,
-    from: null as GameState | null,
-  })
-  let guideFrom = guideShift.from
-  if (guideShift.game !== game || guideShift.shown !== guideNight) {
-    guideFrom = guideShift.game === game ? (guideShift.shown ?? game) : null
-    setGuideShift({ game, shown: guideNight, from: guideFrom })
-  }
   // 멈춘 판에서 정한 어둠 그림 상태, 붙인 그림은 다음 멈춤까지 유지
   const [rest, setRest] = useState<{ game: GameState; hold: NightHold } | null>(null)
   const guided = guideNight !== null || guideFrom !== null
   const kept = rest && rest.hold !== 'drop' ? 'keep' : undefined
-  const hold = guided ? undefined : rest?.game === game ? rest.hold : kept
+  const still = rest?.game === game ? rest.hold : kept
+  // 가이드로 걷히던 어둠이 툭 사라지지 않게 떼기만 제외, 1수 전에 미리 그린 빛 지도는 유지
+  const hold = guided && still === 'drop' ? undefined : still
   // 판 칸 어둠 세기의 수 처음과 끝, 바탕 전환과 같은 시간
   const moveBeat = useMemo(
     () =>
@@ -197,7 +195,7 @@ const Board = ({
 
   const plan = useMemo(() => ambientPlan(stage, cycleOf(parseStageId(stage.id).world)), [stage])
   const pickAmbient = (kind: AmbientKind, round: number, slot: number, last: Point[]) =>
-    quietAmbient(guideNight ?? game, kind)
+    [game, guideNight ?? game].some((g) => quietAmbient(g, kind))
       ? []
       : ambientCells(game, kind, round, slot, last, viewBox.split(' ').map(Number) as ViewBox)
   const ambient = useAmbient(stage.id, plan, pickAmbient)
@@ -233,7 +231,7 @@ const Board = ({
   const settle =
     t >= 1 &&
     !turning &&
-    !guided &&
+    guideNight === null &&
     rest?.game !== game &&
     (want === 'lit' || (want !== null && (want === 'keep') === (frame.night === null)))
   const view: SlotScene = { ...frame, leanLoop, turning }
@@ -288,6 +286,8 @@ const Board = ({
     bridgesOnTop ? frontBoxCut(game, slot.cell.p, frame.boxCover) : '',
   )
   const boxClip = (i: number) => (boxCuts[i] ? `url(#box-cut-${drawOrder[i].key})` : undefined)
+  const hidden = hiddenGuide(guideNight ?? game, guide)
+  const hiddenSlot = hidden && slots.find((slot) => same(slot.cell.p, hidden))
 
   // 그리기 전 알림, 판에 들어온 첫 화면에 보기 버튼이 한 프레임 비치는 문제 방지
   useLayoutEffect(() => onShowsAll(showsAll), [showsAll, onShowsAll])
@@ -343,6 +343,12 @@ const Board = ({
                 </g>
               ) : null,
             )}
+          {/* 닫자마자 두는 수에 꺼지던 그림이 남지 않게 수마다 새로 */}
+          <AnimatePresence key={turn}>
+            {hiddenSlot && (
+              <BoardGlimpse key={hiddenSlot.cell.key} slot={hiddenSlot} frame={view} />
+            )}
+          </AnimatePresence>
         </g>
       </DarkBoard>
       <defs>
@@ -373,9 +379,9 @@ const Board = ({
           fill="none"
         />
       )}
-      {[scene.guide, scene.pairGuide].map(
-        (rect, i) => rect && <rect key={i} data-guide="cell" {...rect} fill="none" />,
-      )}
+      {scene.guides.map((rect, i) => (
+        <rect key={i} data-guide="cell" {...rect} fill="none" />
+      ))}
     </svg>
   )
 }

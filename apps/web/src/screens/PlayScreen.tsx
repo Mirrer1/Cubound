@@ -12,13 +12,7 @@ import {
 } from 'react'
 
 import Board from '@/components/board/Board'
-import {
-  cameraGuideStep,
-  followGuide,
-  guideNightOf,
-  lockFocus,
-  nightVeils,
-} from '@/components/board/frame'
+import { cameraGuideStep, followGuide, lockFocus, nightVeils } from '@/components/board/frame'
 import GuideOverlay from '@/components/guide/GuideOverlay'
 import Button from '@/components/ui/Button'
 import ClearCard from '@/components/ui/ClearCard'
@@ -30,6 +24,7 @@ import MenuIcon from '@/components/ui/icons/MenuIcon'
 import RestartIcon from '@/components/ui/icons/RestartIcon'
 import ShrinkIcon from '@/components/ui/icons/ShrinkIcon'
 import { FLAME, movesLeft } from '@/game/rules'
+import { useGuideNight } from '@/hooks/useNightFade'
 import { useText } from '@/hooks/useText'
 import { stageTextKey } from '@/i18n'
 import { directionFromKey, directionFromSwipe, isOverviewKey, isRestartKey } from '@/platform/input'
@@ -110,10 +105,14 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
         : undefined
   const left = game ? movesLeft(game) : null
   const outOfMoves = left === 0 && !game?.cleared
-  const guideId = guideStep !== null ? guides[guideStep]?.id : undefined
-  const guideNight = game ? guideNightOf(game, guideId) : null
+  const guide = guideStep !== null ? guides[guideStep] : undefined
+  const { shown: guideNight, from: guideFrom } = useGuideNight(game, guide?.id)
   const night = game
-    ? nightVeils(guideNight ?? prevGame, guideNight ?? game, guideNight ? [] : events)
+    ? nightVeils(
+        guideFrom ?? guideNight ?? prevGame,
+        guideNight ?? game,
+        guideNight || guideFrom ? [] : events,
+      )
     : null
 
   const handleNext = () => {
@@ -300,7 +299,9 @@ const PlayScreen = ({ stageId: currentId }: PlayScreenProps) => {
               chained={chained}
               restarting={restarting}
               guideCell={guideCell}
-              guideId={guideId}
+              guide={guide}
+              guideNight={guideNight}
+              guideFrom={guideFrom}
               overview={overview && !showsAll}
               middle={level === 'middle' && !showsAll}
               onShowsAll={setShowsAll}

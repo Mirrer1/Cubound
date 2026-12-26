@@ -18,9 +18,12 @@ import {
   worldUnlockStageId,
   worldsOf,
 } from '.'
+import { followGuide, has, same, stepRects } from '@/components/board/frame'
+import { toScreen } from '@/game/iso'
 import { EMPTY_PROGRESS, type Progress } from '@/game/progress'
+import { barCells, createState, move, rawHeight } from '@/game/rules'
 import { solve } from '@/game/solver'
-import type { Stage } from '@/game/types'
+import type { Direction, GameState, Guide, Point, Stage } from '@/game/types'
 import { validateStage } from '@/game/validate'
 import { stageTextKey, worldTextKey } from '@/i18n'
 import { en } from '@/i18n/en'
@@ -36,11 +39,58 @@ const isHeavy = (stage: Stage) => cycleOf(parseStageId(stage.id).world) >= 5
 const LIGHT_STAGES = STAGES.filter(([, stage]) => !isHeavy(stage))
 const HEAVY_STAGES = process.env.CUBOUND_HEAVY ? STAGES.filter(([, stage]) => isHeavy(stage)) : []
 
+type Spot = Point & { fuse?: boolean; boss?: boolean }
+
+const isSpot = (value: unknown): value is Spot =>
+  typeof value === 'object' && value !== null && 'x' in value && 'y' in value
+
+// 판 상태의 그 이름에 든 자리, 새 요소 목록도 저절로 포함
+const spotsIn = (game: GameState, key: keyof GameState): Spot[] =>
+  key === 'bars' ? game.bars.flatMap(barCells) : [game[key]].flat().filter(isSpot)
+
+// 놓으면 다른 목록이나 솟은 땅이 되는 것
+const PLACED = new Set<keyof GameState>(['ladders', 'seeds'])
+
+// 다시 연 가이드가 처음 그 칸에 있던 종류가 남았는데 다른 칸을 비추거나, 사각형이 그 칸 윗면을 벗어난 경우
+const isLost = (start: GameState, game: GameState, guide: Guide) => {
+  const { target } = guide
+  if (typeof target !== 'object') return false
+  const left = (Object.keys(start) as (keyof GameState)[]).flatMap((key) => {
+    const first = PLACED.has(key) ? undefined : spotsIn(start, key).find((q) => same(q, target))
+    const now = first
+      ? spotsIn(game, key).filter((q) => q.fuse === first.fuse && q.boss === first.boss)
+      : []
+    return now.length > 0 ? [now] : []
+  })
+  const cell = followGuide(game, guide)!
+  if (left.length === 0) return false
+  if (!left.some((spots) => has(spots, cell))) return true
+  const height = rawHeight(game, cell) ?? -1
+  const top = toScreen(cell, height)
+  return (
+    height >= 0 &&
+    !stepRects(game, guide, cell, top).some(
+      (r) => top.x > r.x && top.x < r.x + r.width && top.y > r.y && top.y < r.y + r.height,
+    )
+  )
+}
+
+const lostGuides = (stage: Stage, path: Direction[]) => {
+  const states = [createState(stage)]
+  for (const direction of path) states.push(move(states[states.length - 1], direction).state)
+  return (stage.guides ?? []).flatMap((guide) =>
+    states.flatMap((game, moves) =>
+      isLost(states[0], game, guide) ? [`${guide.id} ${moves}수`] : [],
+    ),
+  )
+}
+
 const expectSolved = (stage: Stage) => {
   const result = solve(stage)
 
   expect(result.status).toBe('solved')
   expect(stage.best).toBe(result.status === 'solved' ? result.moves : undefined)
+  expect(lostGuides(stage, result.status === 'solved' ? result.path : [])).toEqual([])
 }
 
 describe('스테이지 데이터', () => {
@@ -52,13 +102,13 @@ describe('스테이지 데이터', () => {
 
   // 혼자 35초, 전체 테스트 안에서 45초 안팎인 190에 맞춘 넉넉한 시간 제한
   it.each(LIGHT_STAGES)(
-    '%s는 풀 수 있고 best가 최소 이동 수와 같다',
+    '%s는 풀 수 있고 best가 최소 이동 수와 같고 다시 연 가이드가 맞는 곳을 비춘다',
     (_, stage) => expectSolved(stage),
     60000,
   )
 
   it.each(HEAVY_STAGES)(
-    '%s는 풀 수 있고 best가 최소 이동 수와 같다 (묶음3)',
+    '%s는 풀 수 있고 best가 최소 이동 수와 같고 다시 연 가이드가 맞는 곳을 비춘다 (묶음3)',
     (_, stage) => expectSolved(stage),
     600000,
   )

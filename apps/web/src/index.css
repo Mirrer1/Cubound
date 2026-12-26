@@ -744,7 +744,7 @@ section[data-night-stage] header button {
 section[data-night='dark'] {
   border-color: var(--color-night);
   --guide-scrim: transparent;
-  --guide-wash: transparent;
+  --guide-wash: color-mix(in srgb, var(--color-base-bg) 18%, transparent);
 }
 
 section[data-night='dark'] header {

@@ -4,7 +4,7 @@ import { pullLanes } from '../view'
 import { movingBox } from './boxFrame'
 import { playerFrame } from './cubeFrame'
 import { NO_CHAIN } from './curveFrame'
-import { guideRect } from './guideFrame'
+import { guideRect, stepRects } from './guideFrame'
 import { SECONDS, same } from './pathFrame'
 import { restartDrop } from './restartFrame'
 import { sceneFrame } from './sceneFrame'
@@ -14,7 +14,7 @@ import { LOCK_STAGE, PLUG_STAGE, SLUICE_STAGE, WHIRL_STAGE, lastMove } from './t
 import { tetherFrames } from './tetherFrame'
 import { SLUICE, durationOf, sluiceStart } from './timeFrame'
 import { createState, move } from '@/game/rules'
-import type { GameEvent, GameState, Point, Stage } from '@/game/types'
+import type { GameEvent, GameState, Guide, Point, Stage } from '@/game/types'
 
 // (1,0) 상자를 오른쪽으로 미는 판
 const BOX_STAGE: Stage = {
@@ -31,7 +31,7 @@ const sceneOf = (
   prevGame: GameState | null,
   events: GameEvent[],
   t: number,
-  more: { restarting?: boolean; guideCell?: Point } = {},
+  more: { restarting?: boolean; guideCell?: Point; guide?: Guide } = {},
 ) =>
   sceneFrame({
     game,
@@ -46,6 +46,7 @@ const sceneOf = (
     filled: [],
     lanes: pullLanes(game.stage),
     guideCell: more.guideCell,
+    guide: more.guide,
   })
 
 describe('sceneFrame', () => {
@@ -92,11 +93,25 @@ describe('sceneFrame', () => {
     expect(scene.cubeDrop).toBeNull()
   })
 
-  it('가이드 칸이 있으면 그 칸의 사각형, 없으면 null을 낸다', () => {
+  it('가이드 단계가 있으면 그 단계가 비추는 사각형, 없으면 빈 목록을 낸다', () => {
     const game = createState(BOX_STAGE)
-    const scene = sceneOf(game, null, [], 1, { guideCell: { x: 1, y: 0 } })
-    expect(scene.guide).toEqual(guideRect(game, { x: 1, y: 0 }))
-    expect(sceneOf(game, null, [], 1).guide).toBeNull()
+    const cell = { x: 1, y: 0 }
+    const guide = { id: 'box', target: cell }
+    const scene = sceneOf(game, null, [], 1, { guideCell: cell, guide })
+
+    expect(scene.guides).toEqual(stepRects(game, guide, cell, { x: 0, y: 0 }))
+    expect(scene.guides).toHaveLength(1)
+    expect(sceneOf(game, null, [], 1).guides).toEqual([])
+  })
+
+  it('큐브를 비추는 가이드는 굴러가는 큐브를 따라간다', () => {
+    const { prev, game, events } = lastMove({ ...BOX_STAGE, entities: [] }, ['right'])
+    const guide = { id: 'move', target: { x: 0, y: 0 } }
+    const leftAt = (t: number) =>
+      sceneOf(game, prev, events, t, { guideCell: game.player, guide }).guides[0].x
+
+    expect(leftAt(0)).toBeLessThan(leftAt(0.5))
+    expect(leftAt(0.5)).toBeLessThan(leftAt(1))
   })
 })
 

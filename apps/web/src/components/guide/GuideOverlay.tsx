@@ -361,7 +361,10 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
               holeRects.map((rect, i) => (
                 <motion.rect
                   key={`wash-${run}-${i}`}
-                  style={{ fill: 'var(--guide-wash, transparent)' }}
+                  style={{
+                    fill: 'var(--guide-wash, transparent)',
+                    transition: 'fill var(--night-seconds, 0.3s) ease-out',
+                  }}
                   initial={{ ...rect, opacity: 0 }}
                   animate={{ ...rect, opacity: 1 }}
                   exit={{ opacity: 0, transition: { duration: EXIT * speed } }}

@@ -282,12 +282,40 @@ describe('nightVeils', () => {
 })
 
 describe('guideNightOf', () => {
-  it('다리가 사라지는 가이드 단계에만 첫 어둠 박자를 보여 준다', () => {
-    const shown = guideNightOf(at(0), 'shadowFade')
+  const BEATS = [0, 1, 2, 3, 4, 5, 6, 7]
+  const phaseOf = (beat: number, guideId: string | undefined) => {
+    const shown = guideNightOf(at(beat), guideId)
+    return shown && nightDisplay(shown)?.phase
+  }
 
-    expect(shown && nightDisplay(shown)?.phase).toBe('dark')
-    expect(guideNightOf(at(0), 'shadow')).toBeNull()
-    expect(guideNightOf(at(0), undefined)).toBeNull()
+  it('어둠 1수 전에 가이드를 열면 밝은 판을 보여 주고 밝을 때와 어두울 때는 그대로 둔다', () => {
+    expect(BEATS.map((beat) => phaseOf(beat, 'nightLight'))).toEqual([
+      null,
+      null,
+      null,
+      'light',
+      null,
+      null,
+      null,
+      null,
+    ])
+  })
+
+  it('다리가 사라지는 단계는 밝을 때 열면 첫 어둠 박자를 보여 주고 어두울 때는 그대로 둔다', () => {
+    expect(BEATS.map((beat) => phaseOf(beat, 'shadowFade'))).toEqual([
+      'dark',
+      'dark',
+      'dark',
+      'dark',
+      null,
+      null,
+      null,
+      null,
+    ])
+  })
+
+  it('가이드를 닫으면 지금 박자 그대로', () => {
+    expect(BEATS.map((beat) => phaseOf(beat, undefined))).toEqual(BEATS.map(() => null))
   })
 })
 

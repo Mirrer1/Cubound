@@ -21,8 +21,9 @@ import { WATER, leanShift, leaningOf } from './view'
 import { TILE } from '@/game/iso'
 import type { Point } from '@/game/types'
 
-// 가이드로 어둠이 바뀌는 동안 그림자 다리는 칸 어둠 세기만큼 보임
-const BRIDGE_FADE = { opacity: 'var(--veil)' }
+// 가이드로 어둠이 바뀌는 동안 그림자 다리는 칸 어둠 세기만큼 보임, 지금 박자의 진하기가 최소
+const bridgeFade = (floor: number | null) =>
+  floor === null ? undefined : { opacity: `max(${floor}, var(--veil))` }
 
 // 다시 그리는 칸에만 넘기는 그 순간 판 전체 값
 export interface SlotScene extends SlotFrame {
@@ -65,7 +66,7 @@ const BoardSlot = ({
   return cell.bare ? (
     <g>
       {showBridge && bridge && shownBridge > 0 && (
-        <g style={slot.bridgeFade ? BRIDGE_FADE : undefined}>
+        <g style={bridgeFade(slot.bridgeFloor)}>
           <BoardShadow
             x={cell.x}
             y={cell.y - bridge.level * TILE.layer}
@@ -106,7 +107,7 @@ const BoardSlot = ({
   ) : (
     <Fragment>
       {showBridge && sinkingBox && bridge && shownBridge > 0 && (
-        <g style={slot.bridgeFade ? BRIDGE_FADE : undefined}>
+        <g style={bridgeFade(slot.bridgeFloor)}>
           <BoardShadow
             x={cell.x}
             y={cell.y - bridge.level * TILE.layer}

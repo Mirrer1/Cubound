@@ -5,7 +5,7 @@ import { barKeys } from './barFrame'
 import { boardCells } from './cellFrame'
 import { cellLook } from './cellLookFrame'
 import { NO_CHAIN } from './curveFrame'
-import { type NightHold } from './nightFrame'
+import { type NightHold, guideNightOf } from './nightFrame'
 import { sceneFrame } from './sceneFrame'
 import { bridgeLooks } from './shadowFrame'
 import { type Slot, sameSlot, slotFrame, slotOf } from './slotFrame'
@@ -21,10 +21,19 @@ const slotsOf = (
   events: GameEvent[],
   t: number,
   hold?: NightHold,
+  guide: { night: GameState | null; from: GameState | null } = { night: null, from: null },
 ) => {
   const { stage } = game
   const swampSeconds = swampTime(prevGame, game)
-  const base = { game, prevGame, events, prevEvents: [], restarting: false, swampSeconds }
+  const base = {
+    game,
+    prevGame,
+    events,
+    prevEvents: [],
+    restarting: false,
+    swampSeconds,
+    guideNight: guide.night,
+  }
   const scene = sceneFrame({
     ...base,
     t,
@@ -52,8 +61,8 @@ const slotsOf = (
     game,
     prevGame,
     events,
-    guideNight: null,
-    guideFrom: null,
+    guideNight: guide.night,
+    guideFrom: guide.from,
     hold,
     beat: null,
     bridges,
@@ -241,6 +250,25 @@ describe('slotOf 엘리베이터', () => {
   })
 })
 
+describe('slotOf 가이드가 바꾼 어둠', () => {
+  const floorAt = (moves: number) => {
+    const game = { ...createState(NIGHT), moves }
+    const guide = { night: guideNightOf(game, 'shadow'), from: game }
+    return slotsOf(game, null, [], 1, undefined, guide).slot('2-0').bridgeFloor
+  }
+
+  it('밝게 보여 주는 동안에도 그림자 다리는 지금 박자의 진하기보다 옅어지지 않는다', () => {
+    expect([3, 4, 7].map(floorAt)).toEqual([0.5, 1, 1])
+  })
+
+  it('밝은 박자는 어둠 세기만큼만, 가이드가 없으면 섞지 않는다', () => {
+    const game = createState(NIGHT)
+
+    expect(floorAt(0)).toBe(0)
+    expect(slotsOf(game, null, [], 1).slot('2-0').bridgeFloor).toBeNull()
+  })
+})
+
 describe('sameSlot', () => {
   const cell = { key: '1-1' }
   const base = (over: Partial<Slot> = {}) =>
@@ -250,7 +278,7 @@ describe('sameSlot', () => {
       content: false,
       sinkingBox: false,
       shownBridge: 0,
-      bridgeFade: false,
+      bridgeFloor: null,
       bridgeLit: 0,
       bridge: undefined,
       bridgeBox: null,

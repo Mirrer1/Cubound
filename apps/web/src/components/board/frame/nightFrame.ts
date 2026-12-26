@@ -7,7 +7,7 @@ import { SKULL, dawnAt, isLateDawn, nightfallAt } from './skullFrame'
 import { swampTime } from './swampFrame'
 import { type SwampTime, durationOf, moveSeconds, playerSegments } from './timeFrame'
 import { type Veil, cubeArrived, nightLights, snap, veilMap } from './veilFrame'
-import { DARK_FROM, NIGHT_CYCLE, isNightStage, nightBeat, same } from '@/game/rules'
+import { DARK_FROM, NIGHT_CYCLE, isDark, isNightStage, nightBeat, same } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
 
 export type NightPhase = 'light' | 'pre' | 'dark'
@@ -50,11 +50,13 @@ export interface NightBeat {
   ease: string
 }
 
-// 다리가 사라지는 가이드 단계에 보여 줄 어둠 장면, 박자만 첫 어둠 수로 옮긴 판
-export const guideNightOf = (game: GameState, guideId: string | undefined): GameState | null =>
-  guideId === 'shadowFade' && isNightStage(game.stage)
-    ? { ...game, moves: game.moves + ((DARK_FROM - nightBeat(game) + NIGHT_CYCLE) % NIGHT_CYCLE) }
-    : null
+// 가이드가 보여 줄 박자로 옮긴 판, 어둠 1수 전은 밝은 첫 수, 다리가 사라지는 단계는 첫 어둠 수, 어두운 판처럼 지금 그대로면 null
+export const guideNightOf = (game: GameState, guideId: string | undefined): GameState | null => {
+  if (guideId === undefined || !isNightStage(game.stage) || isDark(game)) return null
+  const beat = nightBeat(game)
+  if (guideId === 'shadowFade') return { ...game, moves: game.moves + DARK_FROM - beat }
+  return beat === DARK_FROM - 1 ? { ...game, moves: game.moves + NIGHT_CYCLE - beat } : null
+}
 
 // 어둠이 바뀌기 시작하는 때와 걸리는 초, 큐브가 닿는 때가 끝이고 큐브가 제자리인 수는 그 수 연출 전체
 // 닿은 뒤 이어지는 불 번짐과 무너짐은 안 기다림, 판 전체를 다시 칠하는 무거운 장면이 길어지는 문제 방지(21-9 36수)
@@ -110,6 +112,8 @@ export const nightVeils = (prev: GameState | null, game: GameState, events: Game
 
 // 그림자 다리 진하기, 1수 전은 반
 const BRIDGE: Record<NightPhase, number> = { light: 0, pre: 0.5, dark: 1 }
+
+export const bridgeShown = (game: GameState) => BRIDGE[nightPhase(game)]
 
 interface NightInput {
   prev: GameState | null

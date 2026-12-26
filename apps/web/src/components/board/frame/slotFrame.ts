@@ -16,7 +16,13 @@ import {
   tramCover,
 } from './coverFrame'
 import { lerp, smooth } from './curveFrame'
-import { type NightBeat, type NightHold, type NightScene, nightScene } from './nightFrame'
+import {
+  type NightBeat,
+  type NightHold,
+  type NightScene,
+  bridgeShown,
+  nightScene,
+} from './nightFrame'
 import { same } from './pathFrame'
 import { type sceneFrame } from './sceneFrame'
 import { type BridgeLook, sinkingNow } from './shadowFrame'
@@ -34,7 +40,7 @@ interface SlotView {
   game: GameState
   prevGame: GameState | null
   events: GameEvent[]
-  guideNight: GameState | null // 가이드가 보여 주는 어둠 장면
+  guideNight: GameState | null // 가이드가 지금 박자 대신 보여 주는 장면
   guideFrom: GameState | null // 가이드가 열리거나 닫혀 어둠이 바뀌기 전 장면, 수 없이 이어 바꿈
   hold?: NightHold // 멈춘 판에서 정한 어둠 그림 상태
   beat: NightBeat | null
@@ -88,7 +94,7 @@ export interface Slot extends Look {
   sinkingBox: boolean
   bridge: BridgeLook | undefined
   shownBridge: number
-  bridgeFade: boolean // 가이드가 열리고 닫힐 때 그림자 다리를 칸 어둠과 같은 박자로 나타내고 지움
+  bridgeFloor: number | null // 가이드가 열리고 닫힐 때 칸 어둠과 같은 박자로 바뀌는 그림자 다리의 가장 옅은 진하기, 가이드가 아니면 null
   bridgeLit: number
   bridgeBox: ReturnType<typeof stillBoxCover> | null
   bareSkull: { y: number; opacity: number | null; ground: number } | null // 다리 위에 멈춘 해골의 윗면 자리, 어둠 값, 그림자 진하기
@@ -501,7 +507,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     sinkingBox,
     bridge,
     shownBridge: bridge ? (frame.guideShift ? 1 : (night?.bridge ?? 0)) : 0,
-    bridgeFade: frame.guideShift,
+    bridgeFloor: frame.guideShift ? bridgeShown(game) : null,
     bridgeLit: bridge ? bridgeLight(night, cell.p, bridge.level) : 0,
     bridgeBox,
     bareSkull,
@@ -528,7 +534,7 @@ export const sameSlot = (a: Slot, b: Slot) =>
   a.cell === b.cell &&
   a.sinkingBox === b.sinkingBox &&
   a.shownBridge === b.shownBridge &&
-  a.bridgeFade === b.bridgeFade &&
+  a.bridgeFloor === b.bridgeFloor &&
   a.bridgeLit === b.bridgeLit &&
   sameOrBundle(a.bridge, b.bridge) &&
   sameOrBundle(a.bridgeBox, b.bridgeBox) &&

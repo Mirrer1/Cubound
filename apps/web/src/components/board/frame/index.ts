@@ -70,7 +70,14 @@ export {
   standSink,
 } from './crackFrame'
 export { type DropFrame, restartDrop, restartDuration } from './restartFrame'
-export { cameraGuideStep, followGuide, guideNearCube, lockFocus } from './guideFrame'
+export {
+  cameraGuideStep,
+  followGuide,
+  guideNearCube,
+  hiddenGuide,
+  lockFocus,
+  stepRects,
+} from './guideFrame'
 export { flameDisplay } from './brazierFrame'
 export { type SluiceLook, waterAtOf } from './sluiceFrame'
 export {

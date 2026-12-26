@@ -9,23 +9,27 @@ import {
   PLATE,
   POST,
   SKULL_SIZE,
+  barPieces,
   pileReach,
 } from '../view'
 import { TAP } from '../view'
+import { restPose } from './barFrame'
 import {
   burnRect,
   cameraGuideStep,
   followGuide,
   guideNearCube,
   guideRect,
+  hiddenGuide,
   lockFocus,
   lockRect,
   pairRect,
+  stepRects,
 } from './guideFrame'
-import { LOCK_STAGE, SLUICE_STAGE, WHIRL_STAGE } from './testStages'
+import { LOCK_STAGE, NIGHT_STAGE, SKULL_STAGE, SLUICE_STAGE, WHIRL_STAGE } from './testStages'
 import { TILE, toScreen } from '@/game/iso'
 import { createState } from '@/game/rules'
-import type { GameState, Point, Stage } from '@/game/types'
+import type { GameState, Guide, Point, Stage } from '@/game/types'
 
 const FLAT: Stage = {
   version: 1,
@@ -599,30 +603,441 @@ describe('guideNearCube', () => {
   })
 })
 
+describe('hiddenGuide', () => {
+  const at = (stage: Stage, moves: number): GameState => ({ ...createState(stage), moves })
+  const hidden = (game: GameState, target: Guide['target']) =>
+    hiddenGuide(game, { id: 'test', target })
+  const { start, goal } = SKULL_STAGE
+  const skull = { x: 4, y: 1 }
+
+  it('어두운 동안 안 보이는 대상은 그 칸', () => {
+    const cells = [0, 3, 4, 7, 8, 12].map((moves) => hidden(at(SKULL_STAGE, moves), goal))
+
+    expect(cells).toEqual([null, null, goal, goal, null, goal])
+  })
+
+  it('어둠에서 스스로 보이는 큐브와 해골은 옮겨 간 자리에서도 null', () => {
+    const game = at(SKULL_STAGE, 5)
+    const walked = { ...game, player: { x: 1, y: 1 }, skulls: [{ x: 3, y: 1 }] }
+
+    expect([start, skull].map((target) => hidden(game, target))).toEqual([null, null])
+    expect([start, skull].map((target) => hidden(walked, target))).toEqual([null, null])
+  })
+
+  it('그림자 다리 칸은 null', () => {
+    const stage = { ...NIGHT_STAGE, heights: [[0, -1, 0]], shadow: ['.0.'] }
+
+    expect(hidden(at(stage, 4), { x: 1, y: 0 })).toBeNull()
+  })
+
+  it('밀려 간 물건은 지금 있는 칸', () => {
+    const [box, pushed] = [2, 3].map((x) => ({ x, y: 0 }))
+    const game = at({ ...SKULL_STAGE, entities: [{ type: 'box', ...box }] }, 4)
+
+    expect(hidden(game, box)).toEqual(box)
+    expect(hidden({ ...game, boxes: [pushed] }, box)).toEqual(pushed)
+  })
+
+  it('화면 숫자를 비추는 단계와 단계가 없을 때는 null', () => {
+    const game = at(SKULL_STAGE, 5)
+
+    expect([hidden(game, 'night'), hiddenGuide(game, undefined)]).toEqual([null, null])
+  })
+})
+
 describe('followGuide', () => {
   const BOXED: Stage = { ...FLAT, entities: [{ type: 'box', x: 1, y: 1 }] }
+  const follow = (game: GameState, target: Point = MID) => followGuide(game, { id: 'test', target })
 
-  it('큐브 가이드는 지금 큐브 자리, 물건 가이드는 옮겨진 물건 자리를 비춘다', () => {
+  it('출발 칸을 비추는 단계는 문구와 상관없이 지금 큐브 자리', () => {
+    const game: GameState = { ...createState(BOXED), player: { x: 1, y: 0 } }
+
+    expect(follow(game, { x: 0, y: 0 })).toEqual({ x: 1, y: 0 })
+  })
+
+  it('밀려서 목록 차례가 바뀐 상자도 처음 그 상자 자리', () => {
+    const stage: Stage = {
+      ...BOXED,
+      entities: [...BOXED.entities, { type: 'box', x: 0, y: 2 }],
+    }
     const game: GameState = {
-      ...createState(BOXED),
-      player: { x: 1, y: 0 },
-      boxes: [{ x: 2, y: 1 }],
+      ...createState(stage),
+      boxes: [
+        { x: 0, y: 2 },
+        { x: 2, y: 1 },
+      ],
     }
 
-    expect(followGuide(game, { id: 'move', target: { x: 0, y: 0 } })).toEqual({ x: 1, y: 0 })
-    expect(followGuide(game, { id: 'box', target: { x: 1, y: 1 } })).toEqual({ x: 2, y: 1 })
+    expect(follow(game)).toEqual({ x: 2, y: 1 })
+  })
+
+  it('제자리에 그대로 있는 다른 상자가 더 가까워도 밀린 상자 자리', () => {
+    const stage: Stage = {
+      ...BOXED,
+      entities: [...BOXED.entities, { type: 'box', x: 1, y: 0 }],
+    }
+    const game: GameState = {
+      ...createState(stage),
+      boxes: [
+        { x: 1, y: 0 },
+        { x: 2, y: 2 },
+      ],
+    }
+
+    expect(follow(game)).toEqual({ x: 2, y: 2 })
+  })
+
+  it('물건이 줄면 남은 같은 종류 중 처음 칸에서 가장 가까운 것, 다 사라지면 처음 칸', () => {
+    const stage: Stage = {
+      ...BOXED,
+      entities: [...BOXED.entities, { type: 'box', x: 0, y: 0 }, { type: 'box', x: 1, y: 2 }],
+    }
+    const game: GameState = {
+      ...createState(stage),
+      boxes: [
+        { x: 0, y: 0 },
+        { x: 1, y: 2 },
+      ],
+    }
+
+    expect(follow(game)).toEqual({ x: 1, y: 2 })
+    expect(follow({ ...game, boxes: [] })).toEqual(MID)
+  })
+
+  it('하나도 안 남은 상자는 메운 바닥이나 탄 자국 중 처음 칸에서 가까운 곳', () => {
+    const filled: Stage = {
+      ...BOXED,
+      heights: [
+        [0, 0, -1],
+        [0, 0, 0],
+        [0, 0, 0],
+      ],
+    }
+    const heights = filled.heights.map((row) => row.map((h) => Math.max(h, 0)))
+    const game: GameState = { ...createState(filled), heights, boxes: [] }
+
+    expect(follow(game)).toEqual({ x: 2, y: 0 })
+    expect(follow({ ...game, charred: [{ x: 1, y: 2 }] })).toEqual({ x: 1, y: 2 })
+    expect(follow({ ...game, boxes: [{ x: 0, y: 2 }] })).toEqual({ x: 0, y: 2 })
+  })
+
+  it('하나도 안 남은 화약통은 터진 자국', () => {
+    const stage: Stage = { ...FLAT, entities: [{ type: 'keg', ...MID }] }
+    const game: GameState = { ...createState(stage), kegs: [], scorched: [{ x: 2, y: 1 }] }
+
+    expect(follow(game)).toEqual({ x: 2, y: 1 })
   })
 
   it('해골 가이드는 걸어간 해골 자리를 비춘다', () => {
     const stage: Stage = { ...FLAT, entities: [{ type: 'skull', x: 1, y: 1 }] }
     const game: GameState = { ...createState(stage), skulls: [{ x: 2, y: 1 }] }
 
-    expect(followGuide(game, { id: 'skull', target: { x: 1, y: 1 } })).toEqual({ x: 2, y: 1 })
+    expect(follow(game)).toEqual({ x: 2, y: 1 })
   })
 
-  it('물건이 사라져 찾을 수 없으면 처음 칸', () => {
-    const game: GameState = { ...createState(BOXED), boxes: [] }
+  it('보스 해골은 더 가까운 보통 해골 대신 보스 해골 자리', () => {
+    const stage: Stage = {
+      ...FLAT,
+      entities: [
+        { type: 'skull', x: 1, y: 1, boss: true },
+        { type: 'skull', x: 0, y: 2 },
+        { type: 'skull', x: 2, y: 0 },
+      ],
+    }
+    const game: GameState = {
+      ...createState(stage),
+      skulls: [
+        { x: 2, y: 2, boss: true },
+        { x: 1, y: 1 },
+      ],
+    }
 
-    expect(followGuide(game, { id: 'box', target: { x: 1, y: 1 } })).toEqual({ x: 1, y: 1 })
+    expect(follow(game)).toEqual({ x: 2, y: 2 })
+  })
+
+  it('심지 화약통이 터지면 보통 화약통 대신 남은 심지 화약통 자리', () => {
+    const stage: Stage = {
+      ...FLAT,
+      entities: [
+        { type: 'keg', x: 1, y: 1, fuse: true },
+        { type: 'keg', x: 1, y: 0 },
+        { type: 'keg', x: 0, y: 2, fuse: true },
+      ],
+    }
+    const start = createState(stage)
+
+    expect(follow({ ...start, kegs: start.kegs.slice(1) })).toEqual({ x: 0, y: 2 })
+    expect(follow({ ...start, kegs: [start.kegs[1]], scorched: [{ x: 2, y: 2 }] })).toEqual({
+      x: 2,
+      y: 2,
+    })
+  })
+
+  it('사다리는 들면 큐브, 기대 놓으면 놓은 칸', () => {
+    const stage: Stage = { ...FLAT, entities: [{ type: 'ladder', ...MID }] }
+    const game: GameState = { ...createState(stage), player: { x: 2, y: 0 }, ladders: [] }
+
+    expect(follow({ ...game, carrying: 'ladder' })).toEqual({ x: 2, y: 0 })
+    expect(follow({ ...game, leaningLadders: [{ x: 2, y: 1, direction: 'up' }] })).toEqual({
+      x: 2,
+      y: 1,
+    })
+  })
+
+  it('씨앗은 들면 큐브, 심으면 심은 칸, 다 솟으면 솟은 칸', () => {
+    const stage: Stage = { ...FLAT, entities: [{ type: 'seed', ...MID }] }
+    const game: GameState = { ...createState(stage), player: { x: 2, y: 0 }, seeds: [] }
+    const risen = FLAT.heights.map((row) => [...row])
+    risen[1][2] = 1
+
+    expect(follow({ ...game, carrying: 'seed' })).toEqual({ x: 2, y: 0 })
+    expect(follow({ ...game, planted: [{ x: 0, y: 1, left: 3, rises: 0 }] })).toEqual({
+      x: 0,
+      y: 1,
+    })
+    expect(follow({ ...game, heights: risen })).toEqual({ x: 2, y: 1 })
+  })
+
+  it('씨앗이 여럿이면 든 씨앗은 제자리 씨앗보다 먼저, 처음 칸에서 솟은 씨앗보다는 나중', () => {
+    const stage: Stage = {
+      ...FLAT,
+      entities: [
+        { type: 'seed', ...MID },
+        { type: 'seed', x: 1, y: 0 },
+      ],
+    }
+    const held: GameState = {
+      ...createState(stage),
+      player: { x: 2, y: 2 },
+      carrying: 'seed',
+      seeds: [{ x: 1, y: 0 }],
+    }
+    const risen = FLAT.heights.map((row) => [...row])
+    risen[1][1] = 1
+
+    expect(follow(held)).toEqual({ x: 2, y: 2 })
+    expect(follow({ ...held, seeds: [], heights: risen })).toEqual(MID)
+  })
+
+  it('쇠막대는 막대가 차지한 칸, 움직이는 발판은 지금 선 칸', () => {
+    const bar: Stage = { ...FLAT, entities: [{ type: 'bar', x: 0, y: 1, axis: 'x' }] }
+    const start = createState(bar)
+    const turned: GameState = { ...start, bars: [{ ...start.bars[0], x: 2, y: 1, dir: 'down' }] }
+    const cells = [MID, { x: 2, y: 1 }]
+    const tram: Stage = {
+      ...FLAT,
+      heights: [
+        [0, 0, 0],
+        [0, -1, -1],
+        [0, 0, 0],
+      ],
+      entities: [{ type: 'tram', id: 'a', ...MID, level: 0, cells, dir: 1 }],
+    }
+    const moved: GameState = { ...createState(tram), trams: [{ id: 'a', at: 1, dir: 1 }] }
+
+    expect(follow(turned)).toEqual({ x: 2, y: 2 })
+    expect(follow(moved)).toEqual({ x: 2, y: 1 })
+  })
+
+  it('무너진 칸과 탄 숯과 켜진 불씨는 남은 같은 종류 중 가장 가까운 칸', () => {
+    const cracked = createState({ ...FLAT, cracks: ['...', '.11', '...'] })
+    const cracks = cracked.cracks.map((c, i) => (i === 0 ? { ...c, left: -1 } : c))
+    const burnt = createState({ ...FLAT, fire: ['.*.', '.##', '...'] })
+
+    expect(follow(cracked)).toEqual(MID)
+    expect(follow({ ...cracked, cracks })).toEqual({ x: 2, y: 1 })
+    expect(follow({ ...burnt, ashes: [MID] })).toEqual({ x: 2, y: 1 })
+    expect(follow({ ...burnt, sparks: [] }, { x: 1, y: 0 })).toEqual({ x: 1, y: 0 })
+  })
+
+  it('문과 빈 칸 같은 제자리 칸은 무엇이 올라와도 그대로', () => {
+    const stage: Stage = {
+      ...FLAT,
+      entities: [
+        { type: 'door', id: 'a', ...MID },
+        { type: 'switch', target: 'a', x: 2, y: 2 },
+        { type: 'box', x: 0, y: 1 },
+      ],
+    }
+    const game: GameState = { ...createState(stage), player: MID, boxes: [{ x: 2, y: 0 }] }
+
+    expect(follow(game)).toEqual(MID)
+    expect(follow(game, { x: 2, y: 0 })).toEqual({ x: 2, y: 0 })
+  })
+})
+
+describe('stepRects', () => {
+  const NOWHERE = { x: 0, y: 0 }
+  const rectsAt = (game: GameState, guide: Guide, cube = NOWHERE) =>
+    stepRects(game, guide, followGuide(game, guide)!, cube)
+
+  it('큐브를 비추는 단계는 그려진 큐브 자리를 감싼 사각형 하나', () => {
+    const stage: Stage = {
+      ...FLAT,
+      entities: [
+        { type: 'door', id: 'a', ...MID },
+        { type: 'switch', target: 'a', x: 2, y: 0 },
+      ],
+    }
+    const game: GameState = { ...createState(stage), player: MID }
+    const drawn = { x: 40, y: 75 }
+    const rects = rectsAt(game, { id: 'move', target: { x: 0, y: 0 } }, drawn)
+    const cube = TILE.width * CUBE
+
+    expect(rects).toHaveLength(1)
+    expect(rects[0].x + rects[0].width / 2).toBeCloseTo(drawn.x)
+    expect(rects[0].y).toBeCloseTo(drawn.y - TILE.layer - cube / 4 - 12)
+    expect(rects[0].y + rects[0].height).toBeCloseTo(drawn.y + cube / 4 + 12)
+  })
+
+  it('큐브가 선 칸을 비추는 단계는 옆면이 드러난 높은 칸에 서도 처음 크기 그대로', () => {
+    const stage: Stage = {
+      ...FLAT,
+      heights: [
+        [0, 0, 0],
+        [0, 2, 0],
+        [0, 0, 0],
+      ],
+    }
+    const guide = { id: 'trail', target: { x: 0, y: 0 } }
+    const [first] = rectsAt(createState(stage), guide)
+    const [high] = rectsAt({ ...createState(stage), player: MID }, guide)
+
+    expect(high.height).toBeCloseTo(first.height)
+    expect(high.y).toBeCloseTo(first.y + toScreen(MID, 2).y - toScreen({ x: 0, y: 0 }, 0).y)
+  })
+
+  it('화면 요소 단계는 사각형이 없다', () => {
+    expect(stepRects(createState(FLAT), { id: 'moves', target: 'moves' }, MID, NOWHERE)).toEqual([])
+  })
+
+  it('문은 여는 스위치까지 두 칸을 비추고 스위치에 상자가 올라와도 칸 전체를 감싼다', () => {
+    const lever = { x: 2, y: 2 }
+    const stage: Stage = {
+      ...FLAT,
+      entities: [
+        { type: 'door', id: 'a', ...MID },
+        { type: 'switch', target: 'a', ...lever },
+        { type: 'box', x: 0, y: 1 },
+      ],
+    }
+    const guide = { id: 'door', target: MID }
+    const pressed: GameState = { ...createState(stage), boxes: [lever] }
+
+    expect(rectsAt(createState(stage), guide)).toHaveLength(2)
+    expect(rectsAt(pressed, guide)[1].width).toBe(rectsAt(createState(stage), guide)[1].width)
+    expect(rectsAt(pressed, guide)[1].y).toBeLessThan(rectsAt(createState(stage), guide)[1].y)
+  })
+
+  it('올라간 발판에 선 해골은 발판과 스위치 대신 한 층 위 해골만 감싼다', () => {
+    const stage: Stage = {
+      ...FLAT,
+      entities: [
+        { type: 'skull', x: 0, y: 1 },
+        { type: 'lift', id: 'a', ...MID },
+        { type: 'switch', target: 'a', x: 1, y: 0 },
+      ],
+    }
+    const guide = { id: 'skull', target: { x: 0, y: 1 } }
+    const still = rectsAt(createState(stage), guide)
+    const raised = rectsAt({ ...createState(stage), player: { x: 1, y: 0 }, skulls: [MID] }, guide)
+    const away = toScreen(MID, 1).y - toScreen({ x: 0, y: 1 }, 0).y
+
+    expect(raised).toHaveLength(1)
+    expect(raised[0].width).toBe(still[0].width)
+    expect(raised[0].y).toBeCloseTo(still[0].y + away)
+  })
+
+  it('상자가 올라선 불씨 칸은 화덕 대신 상자까지 칸 전체를 감싼다', () => {
+    const stage: Stage = { ...FLAT, fire: ['...', '.*.', '...'] }
+    const guide = { id: 'spark', target: MID }
+    const covered = rectsAt({ ...createState(stage), boxes: [MID] }, guide)[0]
+
+    expect(covered.width).toBe(TILE.width + 24)
+    expect(covered.y).toBeLessThan(toScreen(MID, 0).y - TILE.layer - 12)
+  })
+})
+
+describe('stepRects 막대와 다리', () => {
+  // 가운데 두 칸이 구덩이인 높이 1 길
+  const PIT_STAGE: Stage = {
+    ...FLAT,
+    heights: [
+      [1, 1, 1, 1, 1],
+      [1, 1, -1, -1, 1],
+      [1, 1, 1, 1, 1],
+    ],
+    entities: [{ type: 'bar', x: 0, y: 1, axis: 'x' }],
+  }
+  const guide = { id: 'bar', target: { x: 0, y: 1 } }
+  const NOWHERE = { x: 0, y: 0 }
+
+  // 그려진 막대 꼭짓점과 사각형 사이 여백, 왼쪽, 오른쪽, 위, 아래
+  const marginsOf = (x: number) => {
+    const start = createState(PIT_STAGE)
+    const bar = { ...start.bars[0], x }
+    const game: GameState = { ...start, bars: [bar] }
+    const [rect] = stepRects(game, guide, followGuide(game, guide)!, NOWHERE)
+    const points = barPieces(restPose(game, bar))
+      .flatMap((piece) => piece.faces.flatMap((face) => face.points.split(' ')))
+      .map((point) => point.split(',').map(Number))
+    const xs = points.map(([px]) => px)
+    const ys = points.map(([, py]) => py)
+    return [
+      Math.min(...xs) - rect.x,
+      rect.x + rect.width - Math.max(...xs),
+      Math.min(...ys) - rect.y,
+      rect.y + rect.height - Math.max(...ys),
+    ]
+  }
+
+  it.each([
+    ['땅 위', 0],
+    ['한쪽이 구덩이로 기운', 1],
+    ['구덩이 위 다리가 된', 2],
+  ])('%s 막대는 사방 여백을 두고 감싼다', (_, x) => {
+    for (const margin of marginsOf(x)) {
+      expect(margin).toBeGreaterThan(10)
+      expect(margin).toBeLessThan(30)
+    }
+  })
+
+  it('다리가 된 막대 위의 해골은 다리 높이에서 해골만 감싼다', () => {
+    const stage: Stage = {
+      ...PIT_STAGE,
+      entities: [...PIT_STAGE.entities, { type: 'skull', x: 4, y: 1 }],
+    }
+    const start = createState(stage)
+    const skull = { id: 'skull', target: { x: 4, y: 1 } }
+    const game: GameState = {
+      ...start,
+      bars: [{ ...start.bars[0], x: 2 }],
+      skulls: [{ x: 3, y: 1 }],
+    }
+    const [still] = stepRects(start, skull, { x: 4, y: 1 }, NOWHERE)
+    const [crossing] = stepRects(game, skull, { x: 3, y: 1 }, NOWHERE)
+
+    expect(crossing.width).toBe(still.width)
+    expect(crossing.y - still.y).toBeCloseTo(
+      toScreen({ x: 3, y: 1 }, 1).y - toScreen({ x: 4, y: 1 }, 1).y,
+    )
+  })
+
+  it('그림자 다리는 다리에 선 큐브 머리까지 감싼다', () => {
+    const stage: Stage = {
+      ...NIGHT_STAGE,
+      heights: [[2, -1, -1, 2]],
+      shadow: ['.22.'],
+      start: { x: 0, y: 0 },
+      goal: { x: 3, y: 0 },
+      entities: [],
+    }
+    const shadow = { id: 'shadow', target: { x: 1, y: 0 } }
+    const game: GameState = { ...createState(stage), moves: 4, player: { x: 1, y: 0 } }
+    const [rect] = stepRects(game, shadow, { x: 1, y: 0 }, NOWHERE)
+
+    expect(rect.y).toBeCloseTo(
+      toScreen({ x: 1, y: 0 }, 2).y - TILE.layer - (TILE.width * CUBE) / 4 - 12,
+    )
   })
 })

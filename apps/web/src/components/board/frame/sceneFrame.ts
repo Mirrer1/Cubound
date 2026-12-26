@@ -14,7 +14,7 @@ import { barClip, crackClip, crackPhases, crackProgress, standSink } from './cra
 import { SLIDE_DEG, playerFrame, squashTransform } from './cubeFrame'
 import { type Chain, easeOut, smooth } from './curveFrame'
 import { fireScene } from './fireFrame'
-import { burnRect, cubeRect, guideRect, isCubeGuide, lockRect, pairRect } from './guideFrame'
+import { lockRect, stepRects } from './guideFrame'
 import { slideChain } from './iceFrame'
 import {
   iceCovers,
@@ -55,7 +55,7 @@ import { ownProgress } from './windFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { fadedCells, occludingCells } from '@/game/occlusion'
 import { isDark, standHeight } from '@/game/rules'
-import type { GameEvent, GameState, Point, Tram } from '@/game/types'
+import type { GameEvent, GameState, Guide, Point, Tram } from '@/game/types'
 
 interface SceneView {
   game: GameState
@@ -70,7 +70,8 @@ interface SceneView {
   filled: Point[]
   lanes: Map<string, Lane>
   guideCell?: Point
-  guideId?: string
+  guide?: Guide
+  guideNight?: GameState | null
 }
 
 // 그 순간 판 전체의 연출 값
@@ -92,7 +93,8 @@ export const sceneFrame = ({
   filled,
   lanes,
   guideCell,
-  guideId,
+  guide,
+  guideNight,
 }: SceneView) => {
   const moving = t < 1 && prevGame !== null
   const before = moving ? prevGame : game
@@ -434,12 +436,13 @@ export const sceneFrame = ({
   const boxShown = box ? floatShownAt(stage, box, sluice.waterAt) : null
   const tethers = tetherFrames({ prev: moving ? prevGame : null, game, box, t, dropping })
   const moor = moorLooks(stage, tethers)
-  // 큐브를 비추는 가이드는 큐브가 그 칸에 있을 때 큐브 중심으로
-  const cubeGuide = guideCell && isCubeGuide(guideId) && same(game.player, guideCell)
-  const guide = guideCell
-    ? (cubeGuide ? cubeRect : stage.rules?.burnBox ? burnRect : guideRect)(game, guideCell)
-    : null
-  const pairGuide = guideCell ? pairRect(game, guideCell) : null
+  const guides =
+    guide && guideCell
+      ? stepRects(game, guide, guideCell, {
+          x: cubeScreen.x,
+          y: cubeScreen.y + cubeSink - cube.lift,
+        })
+      : []
   const lockGuide = guideCell && stage.rules?.lock ? lockRect(game) : null
   const still = (list: Point[], moved: Point[]) =>
     list.filter((p) => !has(moved, p)).map((p) => ({ ...p, cell: p }))
@@ -532,7 +535,7 @@ export const sceneFrame = ({
     seedFrame,
     // 어둠에서는 큐브 아랫부분만 가리는 앞 칸은 반투명하게 하지 않음, 빛이 안 닿아 까만 벽이 반투명해지면 짙은 유리 상자가 떠 보였음(21-3 36수)
     // 큐브를 통째로 가리는 높은 칸(두 층 이상 위)만 반투명으로 남겨 큐브를 놓치지 않음
-    faded: isDark(game)
+    faded: isDark(guideNight ?? game)
       ? faded.filter(
           (c) =>
             c.x >= cubeCell.x &&
@@ -545,8 +548,7 @@ export const sceneFrame = ({
     tramFrames,
     nextRails,
     caps,
-    guide,
-    pairGuide,
+    guides,
     lockGuide,
     taps,
   }

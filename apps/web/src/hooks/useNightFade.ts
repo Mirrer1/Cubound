@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
-import type { NightBeat } from '@/components/board/frame'
+import { type NightBeat, guideNightOf } from '@/components/board/frame'
+import type { GameState } from '@/game/types'
 
 // 같은 수의 첫 전환, 판 바탕 CSS 전환처럼 그 화면이 그려지는 프레임에 시작
 // 뒤에 생긴 요소는 그 시작 시각을 따라 진행도에서 이어짐
@@ -108,4 +109,18 @@ export const useSteadyBeat = (beat: NightBeat | null) => {
   const same = kept !== null && kept !== beat && steady(beat) && kept.to === beat.to
   if (kept !== beat && !same) setKept(beat)
   return same ? kept : beat
+}
+
+// 가이드가 지금 박자 대신 보여 주는 장면과 그 전 장면, 그 전 장면은 어둠이 바뀌는 연출의 출발점이고 수를 두면 null
+// 단계를 넘겨도 같은 박자면 앞 장면 객체 유지, 새 객체는 밝아지던 연출이 끊기는 원인
+export const useGuideNight = (game: GameState | null, guideId: string | undefined) => {
+  const next = game && guideNightOf(game, guideId)
+  const [shift, setShift] = useState({ game, shown: next, from: null as GameState | null })
+  let { shown, from } = shift
+  if (shift.game !== game || shift.shown?.moves !== next?.moves) {
+    from = shift.game === game ? (shift.shown ?? game) : null
+    shown = next
+    setShift({ game, shown, from })
+  }
+  return { shown, from }
 }
