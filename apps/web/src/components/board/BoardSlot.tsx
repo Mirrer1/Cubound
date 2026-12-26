@@ -6,6 +6,7 @@ import BoardBrazier from './BoardBrazier'
 import BoardCell from './BoardCell'
 import BoardClear from './BoardClear'
 import BoardCube from './BoardCube'
+import BoardHook from './BoardHook'
 import BoardIceStone from './BoardIceStone'
 import BoardKeg from './BoardKeg'
 import BoardLadder from './BoardLadder'
@@ -16,8 +17,16 @@ import BoardSluice from './BoardSluice'
 import BoardTram from './BoardTram'
 import BoardWater from './BoardWater'
 import BoardWhirlpool from './BoardWhirlpool'
-import { type Slot, type SlotFrame, barVeils, same, sameSlot } from './frame'
-import { WATER, leanShift, leaningOf } from './view'
+import {
+  type HookPart,
+  type Slot,
+  type SlotFrame,
+  barVeils,
+  litBetween,
+  same,
+  sameSlot,
+} from './frame'
+import { HOOK_POST, WATER, hookPaint, leanShift, leaningOf } from './view'
 import { TILE } from '@/game/iso'
 import type { Point } from '@/game/types'
 
@@ -163,6 +172,22 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
   const { brazier } = scene
   const burnOf = (to: Point) =>
     brazier.burning && same(brazier.burning.at, to) ? brazier.burning.q : -1
+  const draggedDim = (to: Point) =>
+    frame.dragCovers.find((cover) => same(cover.to, to))?.opacity ?? null
+  const { hook } = scene
+  const hookDim = (at: Point) => (night && hook ? litBetween(night.veilOf, at, hook.level) : null)
+  const drawHook = (parts: HookPart[] = []) =>
+    hook &&
+    parts.map((piece, i) => (
+      <BoardHook
+        key={i}
+        x={hook.x}
+        y={hook.y}
+        paints={hookPaint(piece)}
+        dim={hookDim(piece.lit)}
+        opacity={'opacity' in piece ? piece.opacity : 1}
+      />
+    ))
 
   return (
     <>
@@ -178,6 +203,10 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
           />
         </g>
       )}
+      {hook && look.hook.out && (
+        <BoardHook x={hook.x} y={hook.y} paints={HOOK_POST} dim={hookDim(hook.at)} />
+      )}
+      {drawHook(over.hook?.under)}
       {over.barClip && (
         <clipPath id={`crack-bar-clip-${cell.p.x}-${cell.p.y}`}>
           <polygon points={over.barClip} />
@@ -243,7 +272,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
               <BoardBox x={box.x} y={box.y} dim={boxCover.opacity} />
             </g>
           ) : (
-            <BoardBox x={box.x} y={box.y} />
+            <BoardBox x={box.x} y={box.y} dim={draggedDim(box.to)} />
           )}
           {dark && boxCover && same(box.to, boxCover.to) && brazier.boss && (
             <path
@@ -258,9 +287,12 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
         </g>
       ))}
       {over.kegs.map((keg) => (
-        <g key={`${keg.to.x}-${keg.to.y}`} clipPath={keg.clip ? 'url(#crack-keg-clip)' : undefined}>
+        <g
+          key={`${keg.to.x}-${keg.to.y}`}
+          clipPath={keg.clip ? `url(#crack-keg-clip-${keg.to.x}-${keg.to.y})` : undefined}
+        >
           {keg.clip && (
-            <clipPath id="crack-keg-clip">
+            <clipPath id={`crack-keg-clip-${keg.to.x}-${keg.to.y}`}>
               <polygon points={keg.clip} />
             </clipPath>
           )}
@@ -278,7 +310,11 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
               ash={keg.look.ash}
               trailU={keg.look.trail.u}
               trailV={keg.look.trail.v}
-              night={dark && kegCover && same(keg.to, kegCover.to) ? kegCover.opacity : null}
+              night={
+                dark && kegCover && same(keg.to, kegCover.to)
+                  ? kegCover.opacity
+                  : draggedDim(keg.to)
+              }
             />
           </g>
         </g>
@@ -303,7 +339,8 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
             ground={skull.ground}
             night={
               dark
-                ? (frame.skullCovers.find((cover) => same(cover.to, skull.to))?.opacity ?? null)
+                ? (frame.skullCovers.find((cover) => same(cover.to, skull.to))?.opacity ??
+                  draggedDim(skull.to))
                 : null
             }
           />
@@ -373,6 +410,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
           </g>
         </g>
       )}
+      {drawHook(over.hook?.over)}
       {leaningOf(slot.ladderOver).map(({ direction, opacity }) => (
         <g key={`ladder-${direction}`} opacity={opacity}>
           <BoardLadder x={look.x} y={look.y} direction={direction} dim={slot.ladderDim} />

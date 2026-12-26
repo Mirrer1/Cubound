@@ -1,3 +1,5 @@
+import type { sceneFrame } from './sceneFrame'
+import { railsUnder, underWall } from './tramFrame'
 import type { VineLook } from './vineFrame'
 import { toScreen } from '@/game/iso'
 import type { Point } from '@/game/types'
@@ -10,7 +12,7 @@ export const boardCells = (
   beforeHeights: number[][],
   railDirs: Map<string, string>,
   vines: Map<string, VineLook>,
-  fillingKey: string | null,
+  fillingKeys = '', // 상자가 메우는 중인 구덩이 칸 키를 띄어 이은 값
   bareKeys = '',
 ) =>
   heights
@@ -18,7 +20,7 @@ export const boardCells = (
       row.map((_, x) => {
         const key = `${x}-${y}`
         const rail = railDirs.get(key) ?? ''
-        const now = key === fillingKey ? beforeHeights[y][x] : heights[y][x]
+        const now = fillingKeys.split(' ').includes(key) ? beforeHeights[y][x] : heights[y][x]
         const pit = rail !== '' || (vines.has(key) && now < 0)
         const raw = pit ? 0 : Math.max(now, beforeHeights[y][x])
         const bare = raw < 0 && bareKeys.split(' ').includes(key)
@@ -42,3 +44,35 @@ export const cubeFirst = <T extends { p: Point }>(cells: T[], cube: Point, last 
   moved.splice(at, 0, cell)
   return moved
 }
+
+type OrderScene = Pick<
+  ReturnType<typeof sceneFrame>,
+  'box' | 'kegFrames' | 'iceStone' | 'skullFrames' | 'hook' | 'hooks' | 'tramFrames' | 'cube'
+>
+
+// 칸을 그리는 차례, 움직이는 것이 있는 칸은 같은 깊이 칸 중 맨 앞
+export const drawOrderOf = <T extends { p: Point }>(
+  cells: T[],
+  scene: OrderScene,
+  heights: number[][],
+) =>
+  railsUnder(
+    cubeFirst(
+      underWall(scene.tramFrames, heights).reduce(
+        (ordered, p) => cubeFirst(ordered, p),
+        [
+          // 옆 칸 모서리를 넘는 갈고리 끝이 큐브가 오가도 같은 차례
+          ...scene.hooks,
+          scene.box?.cell,
+          ...scene.kegFrames.map((keg) => keg.cell),
+          ...scene.iceStone.stones.map((stone) => stone.cell),
+          // 같은 깊이 맨 앞으로 옮기는 차례라 화면 앞쪽 해골 칸부터, 뒤쪽 해골 칸이 먼저 그려지는 순서
+          ...scene.skullFrames.map((skull) => skull.cell).reverse(),
+          ...(scene.hook?.cells ?? []),
+        ].reduce((ordered, p) => (p ? cubeFirst(ordered, p) : ordered), cells),
+      ),
+      scene.cube.cell,
+      scene.cube.last,
+    ),
+    scene.tramFrames,
+  )

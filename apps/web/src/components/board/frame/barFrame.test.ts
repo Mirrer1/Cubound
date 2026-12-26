@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { BAR, BAR_HEIGHT } from '../view'
+import { AIM, BAR, BAR_HEIGHT } from '../view'
 import {
   FORGE,
   SINK_SECONDS,
@@ -16,11 +16,13 @@ import {
   shoveSegments,
 } from './barFrame'
 import { NO_CHAIN } from './curveFrame'
+import type { HookShot } from './hookTimeFrame'
 import { kegScene } from './kegFrame'
 import { SECONDS } from './pathFrame'
+import { carved, hookShot, onLine } from './testStages'
 import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
-import type { Entity, GameEvent, GameState, Point, Stage } from '@/game/types'
+import type { Bar, Direction, Entity, GameEvent, GameState, Point, Stage } from '@/game/types'
 
 const FLAT: Stage = {
   version: 1,
@@ -51,6 +53,7 @@ interface More {
   dropping?: boolean
   ride?: number
   sinkAt?: (x: number, y: number) => number
+  hook?: HookShot
 }
 
 const sceneAt = (
@@ -86,6 +89,7 @@ const sceneAt = (
     ride: () => more.ride ?? 0.5,
     cube: more.cube ?? game.player,
     sinkAt: more.sinkAt,
+    hook: more.hook,
   })
 
 // 막대 면 중 화면에서 가장 높은 점
@@ -531,5 +535,150 @@ describe('barScene 화약통', () => {
     const slopes = Array.from({ length: 40 }, (_, i) => slopeAt(i * 0.05))
     expect(slopes.some((s) => s < flat - 1)).toBe(true)
     expect(slopes[slopes.length - 1]).toBeCloseTo(flat)
+  })
+})
+
+describe('barScene 갈고리에 끌려오는 막대', () => {
+  const DIRECTIONS: Direction[] = ['right', 'down', 'left', 'up']
+  // 줄 위 cells칸이 가운데나 가까운 끝인 막대
+  const across = (direction: Direction, cells: number): Bar => {
+    const flat = direction === 'right' || direction === 'left'
+    const p = onLine(direction, cells)
+    return {
+      ...(flat ? { x: p.x, y: p.y - 1 } : { x: p.x - 1, y: p.y }),
+      dir: flat ? 'down' : 'right',
+      length: 3,
+      level: 0,
+      heat: null,
+    }
+  }
+  const along = (direction: Direction, cells: number): Bar => ({
+    ...onLine(direction, cells),
+    dir: direction,
+    length: 2,
+    level: 0,
+    heat: null,
+  })
+
+  const pulled = (
+    direction: Direction,
+    bar: Bar,
+    stage: Partial<Stage> = {},
+    boxes: Point[] = [],
+  ) => {
+    const { prev, game, events, event, times } = hookShot(direction, { bars: [bar], boxes }, stage)
+    const at = (now: number, sinkAt?: More['sinkAt']) =>
+      sceneAt(prev, game, events, now, { hook: { event, times }, sinkAt }).draws[0]
+    return { game, times, at, still: restPose(game, game.bars[0]) }
+  }
+  const cellsOf = (draw: ReturnType<ReturnType<typeof pulled>['at']>) =>
+    draw.pieces.map((piece) => `${piece.cell.x}-${piece.cell.y}`).sort()
+
+  it.each(DIRECTIONS)(
+    '%s 가로 막대는 줄마다 걸친 두 칸 중 앞 칸에 그리며 끌려온다',
+    (direction) => {
+      const { times, at } = pulled(direction, across(direction, 4))
+      const rows = (n: number) => {
+        const bar = across(direction, n)
+        return [0, 1, 2].map((i) =>
+          bar.dir === 'down' ? `${bar.x}-${bar.y + i}` : `${bar.x + i}-${bar.y}`,
+        )
+      }
+
+      expect(cellsOf(at(0))).toEqual(rows(4).sort())
+      expect(cellsOf(at(times.down))).toEqual(rows(1).sort())
+      const front = direction === 'right' || direction === 'down'
+      expect(cellsOf(at(times.drag + 0.04))).toEqual(rows(front ? 4 : 3).sort())
+    },
+  )
+
+  it.each(DIRECTIONS)(
+    '%s 끝이 꽂힌 막대는 꽂힌 칸을 축으로 기울어 오다 나란히 앉는다',
+    (direction) => {
+      // 꼬리는 줄 옆 칸, 머리는 꽂힌 칸
+      const { times, at } = pulled(direction, { ...across(direction, 4), length: 2 })
+      const { u, v } = AIM[direction]
+      const [start, middle, down] = [0, (times.drag + times.down) / 2, times.down].map((now) => {
+        const [tail, head] = at(now).ends.from
+        return {
+          late: (tail.x - head.x) * u + (tail.y - head.y) * v,
+          line: head.x * Math.abs(v) + head.y * Math.abs(u),
+        }
+      })
+
+      expect(start.late).toBeCloseTo(0, 5)
+      expect(middle.late).toBeGreaterThan(0.3)
+      expect(middle.late).toBeLessThan(0.45)
+      expect(down.late).toBeCloseTo(0, 5)
+      for (const { line } of [start, middle, down]) expect(line).toBeCloseTo(6, 5)
+    },
+  )
+
+  it.each(DIRECTIONS)('%s 길게 누운 막대는 칸마다 나누어 그리며 끌려온다', (direction) => {
+    const { times, at } = pulled(direction, along(direction, 4))
+    const cells = (list: number[]) =>
+      list.map((n) => `${onLine(direction, n).x}-${onLine(direction, n).y}`).sort()
+
+    expect(cellsOf(at(0))).toEqual(cells([4, 5]))
+    expect(cellsOf(at(times.end))).toEqual(cells([1, 2]))
+  })
+
+  // 막대 면 중 화면에서 가장 낮은 점
+  const lowOf = (draw: ReturnType<ReturnType<typeof pulled>['at']>) =>
+    Math.max(
+      ...draw.pieces.flatMap((p) =>
+        p.faces.flatMap((f) => f.points.split(' ').map((q) => Number(q.split(',')[1]))),
+      ),
+    )
+
+  it('떠서 오다가 앉으면 멈춘 막대와 같은 자리다', () => {
+    const { times, at, game } = pulled('left', across('left', 4))
+
+    expect(lowOf(at(times.down))).toBeCloseTo(lowOf(at(times.seated)) - 8)
+    expect(at(times.seated).pieces).toEqual(sceneAt(game, game, [], 1).draws[0].pieces)
+  })
+
+  it('230에서 꿰인 막대는 갈고리가 빠질 때까지 뜬 채로 있다', () => {
+    const { times, at } = pulled('left', across('left', 3), { rules: { pierce: true } }, [
+      onLine('left', 5),
+    ])
+    const [land] = times.lands
+
+    expect(land).toBeGreaterThan(times.down)
+    expect(at(land).pieces).toEqual(at(times.down).pieces)
+    expect(lowOf(at(times.seats[0]))).toBeCloseTo(lowOf(at(land)) + 8)
+  })
+
+  it('구덩이에 걸친 자리에 앉은 막대는 앉은 뒤에 다리로 내려앉는다', () => {
+    const { times, at, game } = pulled(
+      'right',
+      { ...along('right', 3), length: 3 },
+      carved('right', { 1: -1, 2: -1, 3: -1 }),
+    )
+
+    expect(game.bars[0]).toMatchObject({ x: 7, y: 6 })
+    expect(lowOf(at(times.seated + SINK_SECONDS))).toBeCloseTo(lowOf(at(times.seated)) + BAR_HEIGHT)
+    expect(at(times.seated + SINK_SECONDS).pieces).toEqual(
+      sceneAt(game, game, [], 1).draws[0].pieces,
+    )
+  })
+
+  it('금 간 칸에 누운 막대도 갈고리가 박힌 동안은 한 덩이로 그리지 않는다', () => {
+    const sinkAt = (x: number, y: number) => (x === 2 && y === 6 ? 4 : 0)
+    const { times, at } = pulled('left', along('left', 4))
+
+    expect(at(0, sinkAt).pieces).toHaveLength(2)
+    expect(at(times.hit, sinkAt).pieces).toHaveLength(2)
+    expect(at(times.hit, sinkAt).pieces).not.toEqual(at(times.hit).pieces)
+    expect(at(times.down, sinkAt).pieces).toEqual(at(times.down).pieces)
+  })
+
+  it('어둠 값은 끌려온 만큼 그 자리 빛이다', () => {
+    const { times, at, still } = pulled('left', across('left', 4))
+    const { from, to } = at(times.seated).ends
+
+    expect(from).toEqual(to)
+    expect(from[1].x).toBeCloseTo(still.x)
+    expect(at(0).ends.from[1].x).toBeCloseTo(2)
   })
 })

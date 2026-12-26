@@ -1,6 +1,7 @@
-import { barEnd, barTouchAt, turnSegments } from './barFrame'
+import { barEnd, barTouchAt, pulledBarEnd, turnSegments } from './barFrame'
 import { brazierEnd, brazierLightEnd } from './brazierFrame'
 import { fireEnd, trailCatchEnd } from './fireFrame'
+import { type HookShot, type HookedEvent, hookTimes, hookTouch, isDragged } from './hookTimeFrame'
 import { kegEnd, kegPath } from './kegFrame'
 import {
   type PathEvent,
@@ -112,6 +113,29 @@ export const playerSegments = (events: GameEvent[]): Segment[] => {
   return [...approach.map((s) => ({ ...s, seconds: s.seconds * slower })), ...segmentsOf([tile])]
 }
 
+const shots = new WeakMap<GameEvent[], HookShot | null>()
+
+// 이 수에 나가는 갈고리와 그 시간, 큐브가 다 올라서고 같은 수에 민 것도 멈춘 뒤 출발
+export const hookShotOf = (events: GameEvent[]): HookShot | null => {
+  const known = shots.get(events)
+  if (known !== undefined) return known
+  const event = events.find((e): e is HookedEvent => e.type === 'hooked')
+  const start = () =>
+    Math.max(
+      ...[playerSegments(events), segmentsOf(boxPath(events)), segmentsOf(kegPath(events))].map(
+        totalSeconds,
+      ),
+      barEnd(events),
+      skullEnd(
+        events.filter((e) => e.type === 'skullPushed'),
+        0,
+      ),
+    )
+  const shot = event ? { event, times: hookTimes(event, start()) } : null
+  shots.set(events, shot)
+  return shot
+}
+
 // 닳기 시작한 뒤 무너지는 칸이 무너지는 시간과 한 단계 닳는 시간
 const CRUMBLE_SECONDS = 0.44
 
@@ -119,13 +143,18 @@ const WEAR_SECONDS = 0.38
 
 type Cracked = Extract<GameEvent, { type: 'cracked' }>
 
-// 무너지는 칸이 닳기 시작하는 때, at이 없으면 이 수의 첫 무너지는 칸
-// 올라서는 칸은 닿는 때, 한 칸 걷기만 경계를 넘는 걸음 절반, 무너지는 칸은 떠나며 경계를 넘는 때
-export const crackLeave = (events: GameEvent[], at?: Point) => {
-  const player = playerSegments(events)
-  const crack = events.find((e): e is Cracked => e.type === 'cracked' && (!at || same(e.at, at)))
-  if (!crack) return totalSeconds(player) / 2
+const cracksAt = (events: GameEvent[], at?: Point) =>
+  events.filter((e): e is Cracked => e.type === 'cracked' && (!at || same(e.at, at)))
 
+// 무너지는 칸이 닳기 시작하는 때, at이 없으면 이 수의 첫 무너지는 칸
+export const crackLeave = (events: GameEvent[], at?: Point) => {
+  const crack = cracksAt(events, at).at(0)
+  return crack ? crackStart(events, crack) : totalSeconds(playerSegments(events)) / 2
+}
+
+// 올라서는 칸은 닿는 때, 한 칸 걷기만 경계를 넘는 걸음 절반, 무너지는 칸은 떠나며 경계를 넘는 때
+const crackStart = (events: GameEvent[], crack: Cracked) => {
+  const player = playerSegments(events)
   const bar = barTouchAt(events, crack.at)
   const barAt = crack.gone ? bar.leave : bar.arrive
   if (barAt !== null) return barAt
@@ -142,9 +171,40 @@ export const crackLeave = (events: GameEvent[], at?: Point) => {
       start += seconds
     }
   }
-  const skull = skullTouch(events, crack.at, totalSeconds(player))
-  const skullAt = crack.gone ? skull.leave : skull.arrive
-  return skullAt ?? totalSeconds(player) / 2
+  const hook = hookShotOf(events)
+  const skull = skullTouch(events, crack.at, totalSeconds(player), hook)
+  const pulled = hook ? hookTouch(hook, crack.at) : { arrive: null, leave: null }
+  // 끌려와 앉은 칸에서 먼저 나는 이벤트는 앉으며 닳는 몫
+  const seated = cracksAt(events, crack.at)[0] === crack ? pulled.arrive : null
+  const at = crack.gone ? (skull.leave ?? pulled.leave) : (seated ?? skull.arrive)
+  return at ?? totalSeconds(player) / 2
+}
+
+interface Span {
+  from: number
+  to: number
+}
+
+// 갈고리가 나가는 수에 그 칸이 닳는 구간과 무너지는 구간, 앉자마자 걸어 나간 칸은 떠나는 때가 닳는 끝
+export const crackSpans = (events: GameEvent[], at: Point) => {
+  const startOf = (gone: boolean) => {
+    const crack = cracksAt(events, at).find((e) => !e.worn && e.gone === gone)
+    return crack ? crackStart(events, crack) : null
+  }
+  const [wear, gone] = [startOf(false), startOf(true)]
+  const span = (from: number | null, seconds: number, end = Infinity): Span | null =>
+    from === null ? null : { from, to: Math.min(from + seconds, end) }
+  return {
+    wear: span(wear, WEAR_SECONDS, gone ?? Infinity),
+    gone: span(gone, CRUMBLE_SECONDS),
+  }
+}
+
+// 다 닳은 칸이 흔들리기 시작하는 때, 끌려오거나 그 뒤에 걸어온 것이 선 칸은 그것이 닿는 때
+export const shakeStart = (events: GameEvent[], at?: Point) => {
+  const arrive = totalSeconds(playerSegments(events))
+  const crack = cracksAt(events, at).find((e) => e.worn)
+  return crack && hookShotOf(events) ? Math.max(arrive, crackStart(events, crack)) : arrive
 }
 
 // 미끄러져 지나온 칸에 남는 서리 자국이 옅어지는 시간
@@ -201,20 +261,22 @@ export const touchAt = (events: GameEvent[], p: Point) => {
     }
   }
   const bar = barTouchAt(events, p)
+  const hook = hookShotOf(events)
   const skull = isSkullMove(events)
-    ? skullTouch(events, p, totalSeconds(playerSegments(events)))
+    ? skullTouch(events, p, totalSeconds(playerSegments(events)), hook)
     : { arrive: null, leave: null }
+  const pulled = hook ? hookTouch(hook, p) : { arrive: null, leave: null }
   return {
-    arrive: arrive ?? bar.arrive ?? skull.arrive,
-    leave: leave ?? bar.leave ?? skull.leave,
+    arrive: arrive ?? bar.arrive ?? skull.arrive ?? pulled.arrive,
+    leave: leave ?? bar.leave ?? skull.leave ?? pulled.leave,
   }
 }
 
 // 스위치가 눌리거나 풀린 뒤 문과 발판이 따라 움직이는 시간
 export const SWITCH_SECONDS = 0.3
 
-// 연출할 시간을 남기는 가장 늦은 때, 눌림은 구간 끝, 풀림은 구간 시작
-const switchEnd = (events: GameEvent[]) => {
+// 연출할 시간을 남기는 가장 늦은 때, 눌림은 구간 끝, 풀림은 구간 시작, 끌려온 것이 바꾼 것은 다 앉은 때
+const switchEnd = (events: GameEvent[], hook: HookShot | null = null) => {
   const linked = events.filter(
     (e): e is Extract<GameEvent, { type: 'door' | 'lift' }> =>
       e.type === 'door' || e.type === 'lift',
@@ -233,15 +295,19 @@ const switchEnd = (events: GameEvent[]) => {
       (e.type === 'skullWalked' && !(pressed && e.opened)) || e.type === 'skullPushed'
         ? [
             (pressed
-              ? skullTouch(events, e.to, arrive).arrive
-              : skullTouch(events, e.from, arrive).leave) ?? 0,
+              ? skullTouch(events, e.to, arrive, hook).arrive
+              : skullTouch(events, e.from, arrive, hook).leave) ?? 0,
           ]
         : [],
     ),
   )
   return (
-    Math.max(latest(playerSegments(events)), latest(segmentsOf(boxPath(events))), skullAt) +
-    SWITCH_SECONDS
+    Math.max(
+      latest(playerSegments(events)),
+      latest(segmentsOf(boxPath(events))),
+      skullAt,
+      hook?.event.pulls.some(isDragged) ? hook.times.seated : 0,
+    ) + SWITCH_SECONDS
   )
 }
 
@@ -500,14 +566,25 @@ const crackEnd = (events: GameEvent[]) =>
     ...events.map((e) =>
       e.type === 'cracked'
         ? e.worn
-          ? totalSeconds(playerSegments(events)) + SHAKE_SECONDS
-          : crackLeave(events, e.at) + (e.gone ? CRUMBLE_SECONDS : WEAR_SECONDS)
+          ? shakeStart(events, e.at) + SHAKE_SECONDS
+          : (hookShotOf(events) ? crackStart(events, e) : crackLeave(events, e.at)) +
+            (e.gone ? CRUMBLE_SECONDS : WEAR_SECONDS)
         : 0,
     ),
   )
 
 // 다 닳은 칸에 올라선 수에 칸이 흔들리는 시간, 큐브가 닿은 뒤부터
 export const SHAKE_SECONDS = 0.5
+
+// 갈고리가 받침에 꽂히고 끌려온 것이 바꾼 문까지 다 움직이는 때
+const hookEnd = (events: GameEvent[]) => {
+  const hook = hookShotOf(events)
+  return hook ? Math.max(hook.times.end, pulledBarEnd(hook), switchEnd(events, hook)) : 0
+}
+
+// 화약통이 터지기를 기다리는 이동 몫, 갈고리가 나가는 수는 받침에 꽂히고 모두 앉은 뒤
+export const blastMove = (events: GameEvent[], swamp: SwampTime) =>
+  Math.max(moveSeconds(events, swamp), hookShotOf(events)?.times.end ?? 0)
 
 export const durationOf = (events: GameEvent[], swamp: SwampTime = NO_SWAMP) =>
   Math.max(
@@ -519,8 +596,11 @@ export const durationOf = (events: GameEvent[], swamp: SwampTime = NO_SWAMP) =>
     crackEnd(events),
     brazierLightEnd(events),
     brazierEnd(events),
-    kegEnd(events, moveSeconds(events, swamp)),
+    kegEnd(events, blastMove(events, swamp)),
     barEnd(events),
     trailCatchEnd(events),
-    isSkullMove(events) ? skullEnd(events, totalSeconds(playerSegments(events))) : 0,
+    isSkullMove(events)
+      ? skullEnd(events, totalSeconds(playerSegments(events)), hookShotOf(events))
+      : 0,
+    hookEnd(events),
   )

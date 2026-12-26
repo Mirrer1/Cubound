@@ -5,6 +5,7 @@ import BoardBox from './BoardBox'
 import BoardBrazier from './BoardBrazier'
 import BoardFire from './BoardFire'
 import BoardFloor from './BoardFloor'
+import BoardHook from './BoardHook'
 import BoardIceStone from './BoardIceStone'
 import BoardKeg from './BoardKeg'
 import BoardLadder from './BoardLadder'
@@ -19,6 +20,8 @@ import { type BehindGoal, type CellLook, type ShadeLook, sameCellLook, swampSink
 import {
   ASH_MARK,
   CUBE,
+  HOOK_PLATE,
+  HOOK_STAND,
   ICE,
   LEAN_LOOP,
   MUD,
@@ -149,6 +152,7 @@ const BoardCell = ({
   fire,
   trail,
   brazier,
+  hook,
   keg,
   skull,
   vine,
@@ -257,6 +261,10 @@ const BoardCell = ({
       doorDepth={device.doorDepth}
       dim={shade?.door ?? cellVeil}
     />
+  )
+
+  const standing = hook.on && !hook.out && (
+    <BoardHook x={x} y={y} paints={HOOK_STAND} dim={cellVeil} />
   )
 
   return (
@@ -394,6 +402,8 @@ const BoardCell = ({
         </g>
       )}
       {device.entity && !device.overCube && <g>{switchShape}</g>}
+      {hook.on && <BoardHook x={x} y={y} paints={HOOK_PLATE} dim={cellVeil} />}
+      {hook.behind && standing}
       {sluice.device && (
         <BoardSluice part="plate" x={x} y={y} depth={sluice.plate} open={sluice.open} />
       )}
@@ -573,6 +583,7 @@ const BoardCell = ({
       ) : (
         children
       )}
+      {!hook.behind && standing}
       {device.overCube && (
         <>
           <clipPath id={`door-hole-${x}-${y}`}>

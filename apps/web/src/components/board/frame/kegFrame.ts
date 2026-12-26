@@ -1,4 +1,5 @@
 import { type Chain, clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
+import type { Drag } from './hookTimeFrame'
 import {
   type PathEvent,
   SECONDS,
@@ -170,6 +171,7 @@ interface KegView {
   elapsed: number // 이동이 시작한 뒤로 흐른 초
   move: number // 이동 몫 초
   stepT: number
+  drags?: Drag[] // 갈고리에 걸린 것
 }
 
 // 그 순간 판 전체의 화약통 값
@@ -183,6 +185,7 @@ export const kegScene = ({
   elapsed,
   move,
   stepT,
+  drags = [],
 }: KegView) => {
   const live = moving && !dropping
   const start = kegStart(events, move)
@@ -208,6 +211,7 @@ export const kegScene = ({
         ? { p: pushed.from, from: cubeAt + WIND.slide / 2 }
         : null,
     path: live ? kegPath(events) : [],
+    pulled: drags.filter((drag) => drag.pull.kind === 'keg'),
   }
 }
 
@@ -247,9 +251,11 @@ export const NO_KEG: KegLook = {
 
 const kegAt = (state: GameState, p: Point) => state.kegs.find((k) => same(k, p))
 
-// 이 수에 밀려 p에 온 화약통의 떠나기 전 자리
-const originOf = (path: PathEvent[], p: Point) =>
-  path.length > 0 && same(path[path.length - 1].to, p) ? path[0].from : p
+// 이 수에 밀리거나 끌려 p에 온 화약통의 떠나기 전 자리
+const originOf = ({ path, pulled }: KegScene, p: Point): Point => {
+  const from = pulled.find(({ pull }) => same(pull.to, p))?.pull.from ?? p
+  return path.length > 0 && same(path[path.length - 1].to, from) ? path[0].from : from
+}
 
 // 터진 자리 재 자국 진하기, 통이 사라지는 동안 차오르고 재시작에 깎인 칸과 같은 박자로 옅어짐
 const markOf = (scene: KegScene, p: Point, s: number) => {
@@ -265,7 +271,7 @@ export const kegLookOf = (scene: KegScene, p: Point): KegLook => {
   const blast = scene.blasts.find((e) => same(e.at, p))
   const s = blast ? elapsed - blast.from : -Infinity
   const mark = markOf(scene, p, s)
-  const was = kegAt(before, originOf(path, p))
+  const was = kegAt(before, originOf(scene, p))
   const now = kegAt(game, p)
   if (dropping) {
     // 건드린 화약통만 마지막 상자와 같은 차례로 처음 자리 위에서 내려앉는 재시작
@@ -291,11 +297,12 @@ export const kegLookOf = (scene: KegScene, p: Point): KegLook => {
   const gone = clamp01((s - KEG.swell) / (KEG.flash - KEG.swell))
   return {
     ...NO_KEG,
-    on: !(
-      path.length > 0 &&
-      same(path[path.length - 1].to, p) &&
-      elapsed < totalSeconds(segmentsOf(path))
-    ),
+    on:
+      !(
+        path.length > 0 &&
+        same(path[path.length - 1].to, p) &&
+        elapsed < totalSeconds(segmentsOf(path))
+      ) && !scene.pulled.some(({ pull, until }) => same(pull.to, p) && elapsed < until),
     fuse: keg.fuse,
     cords,
     ember:

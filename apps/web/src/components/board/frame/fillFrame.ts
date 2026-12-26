@@ -46,11 +46,11 @@ export const landingCellKey = (box: Point | null, events: GameEvent[]) => {
 export interface FillView {
   heights: number[][]
   before: Pick<GameState, 'heights'>
-  fillingKey: string | null // 아직 구덩이로 그리는 메우는 칸
+  fillingKeys: string // 아직 구덩이로 그리는 메우는 칸들, 칸 키를 띄어 이은 값
 }
 
-export const heightNow = ({ heights, before, fillingKey }: FillView, x: number, y: number) =>
-  `${x}-${y}` === fillingKey ? before.heights[y][x] : heights[y]?.[x]
+export const heightNow = ({ heights, before, fillingKeys }: FillView, x: number, y: number) =>
+  fillingKeys.split(' ').includes(`${x}-${y}`) ? before.heights[y][x] : heights[y]?.[x]
 
 // 옆 칸이 바닥일 때의 구덩이 벽, 발판 길이나 판이 덜 차오른 덩굴 길 옆은 이어진 구덩이
 export const wallHeight = (

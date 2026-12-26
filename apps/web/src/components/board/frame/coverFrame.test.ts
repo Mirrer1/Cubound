@@ -5,6 +5,8 @@ import {
   barVeils,
   bridgeLight,
   cubeCover,
+  draggedCover,
+  litBetween,
   movingBoxCover,
   movingSkullCover,
   nightCellOf,
@@ -14,7 +16,7 @@ import {
 import { nightScene } from './nightFrame'
 import { NIGHT_STAGE, SKULL_STAGE, nightAt as at } from './testStages'
 import { TILE } from '@/game/iso'
-import type { GameEvent, Stage } from '@/game/types'
+import type { GameEvent, Point, Stage } from '@/game/types'
 
 describe('nightCellOf', () => {
   it('큐브 칸은 칸 덮개 없이 옆면 빛을 따로 넘기고, 큐브 덮개는 큐브 그림이 따라간다', () => {
@@ -140,6 +142,20 @@ describe('movingSkullCover', () => {
     expect(Math.min(...between)).toBeGreaterThanOrEqual(Math.min(start, end) - 0.001)
   })
 
+  it('갈고리를 기다려 늦게 걷는 해골은 출발 칸의 지금 빛에서 걷기 시작한다', () => {
+    const cube = { x: 1, y: 1 }
+    const prev = { ...at(5, SKULL_STAGE), player: { x: 5, y: 1 }, skulls: [from] }
+    const game = { ...at(6, SKULL_STAGE), player: cube, skulls: [to] }
+    const night = nightScene({ prev, game, events: [], t: 0.9, cube })!
+    const now = veilMiddle(night.veilOf(from, 0).top)
+
+    expect(now).toBeGreaterThan(veilMiddle(night.edgeVeilOf(0)(from, 0).top))
+    expect(movingSkullCover(night, frameAt(0, false), true).opacity).toBeCloseTo(now)
+    expect(movingSkullCover(night, frameAt(1, false), true).opacity).toBeCloseTo(
+      veilMiddle(night.edgeVeilOf(1)(to, 0).top),
+    )
+  })
+
   it('밀리는 해골은 출발 칸의 수 처음 빛에서 도착 칸의 수 끝 빛으로 간다', () => {
     const prev = { ...at(4, SKULL_STAGE), player: { x: 5, y: 1 }, skulls: [from] }
     const game = { ...at(5, SKULL_STAGE), player: from, skulls: [to] }
@@ -150,6 +166,43 @@ describe('movingSkullCover', () => {
     )
     expect(movingSkullCover(night, frameAt(1, true)).opacity).toBeCloseTo(
       veilMiddle(night.settledVeilOf(1)(to, 0).top),
+    )
+  })
+})
+
+describe('litBetween', () => {
+  it('두 칸 사이에서는 두 칸 빛을 거리만큼 섞는다', () => {
+    const veilOf = (p: Point) => ({ top: [p.x === 2 ? 0.2 : 0.8] })
+
+    expect(litBetween(veilOf, { x: 2, y: 0 }, 0)).toBe(0.2)
+    expect(litBetween(veilOf, { x: 2.5, y: 0 }, 0)).toBeCloseTo(0.5)
+    expect(litBetween(veilOf, { x: 3, y: 0 }, 0)).toBe(0.8)
+  })
+})
+
+describe('draggedCover', () => {
+  it('갈고리에 끌려오는 것은 지금 걸친 두 칸의 빛을 간 만큼 섞은 세기다', () => {
+    const cube = { x: 2, y: 1 }
+    const game = { ...at(5, SKULL_STAGE), player: cube }
+    const night = nightScene({ prev: game, game, events: [], t: 1, cube })!
+    const [near, far] = [3, 4].map((x) => veilMiddle(night.veilOf({ x, y: 1 }, 0).top))
+    const dim = (x: number) => draggedCover(night, { x: 3, y: 1 }, { x, y: 1, level: 0 }).opacity
+
+    expect(near).toBeLessThan(far)
+    expect(dim(4)).toBe(far)
+    expect(dim(3.25)).toBeCloseTo(near + (far - near) / 4)
+    expect(dim(3)).toBe(near)
+  })
+
+  it('낮은 칸으로 떨어지는 동안은 위아래 두 층 빛을 내려간 만큼 섞은 세기다', () => {
+    const cube = { x: 2, y: 1 }
+    const game = { ...at(5, SKULL_STAGE), player: cube }
+    const night = nightScene({ prev: game, game, events: [], t: 1, cube })!
+    const to = { x: 4, y: 1 }
+    const [low, high] = [0, 1].map((h) => veilMiddle(night.veilOf(to, h).top))
+
+    expect(draggedCover(night, to, { ...to, level: 0.25 }).opacity).toBeCloseTo(
+      low + (high - low) / 4,
     )
   })
 })

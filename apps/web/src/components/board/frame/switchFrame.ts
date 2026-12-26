@@ -1,5 +1,6 @@
 import { CUBE, type CubeRoll, cubeAbove } from '../view'
 import { lerp, smooth } from './curveFrame'
+import { hookTouch } from './hookTimeFrame'
 import { kegGoneAt } from './kegFrame'
 import { boxPath, cellsOf, has, same, segmentsOf } from './pathFrame'
 import { elapsedAt, sluicePhase } from './progressFrame'
@@ -7,7 +8,8 @@ import {
   NO_SWAMP,
   SWITCH_SECONDS,
   type SwampTime,
-  moveSeconds,
+  blastMove,
+  hookShotOf,
   playerSegments,
   sluiceStart,
   touchAt,
@@ -28,14 +30,22 @@ const barCellsOf = (state: GameState) => {
 }
 
 const releasedAt = (events: GameEvent[], p: Point, swamp: SwampTime) =>
-  touchAt(events, p).leave ?? kegGoneAt(events, p, moveSeconds(events, swamp) - swamp.lead)
+  touchAt(events, p).leave ?? kegGoneAt(events, p, blastMove(events, swamp) - swamp.lead)
 
 const pressedAt = (events: GameEvent[], cells: Point[], pressed: boolean, swamp: SwampTime) => {
+  const hook = hookShotOf(events)
   const times = cells
-    .map((p) => (pressed ? touchAt(events, p).arrive : releasedAt(events, p, swamp)))
+    .map((p) => {
+      const at = pressed ? touchAt(events, p).arrive : releasedAt(events, p, swamp)
+      const pulled = hook && hookTouch(hook, p)[pressed ? 'arrive' : 'leave']
+      // 끌려온 것이 바꾼 문은 모두 앉은 때
+      return hook && at !== null && at === pulled ? hook.times.seated : at
+    })
     .filter((at): at is number => at !== null)
 
-  return times.length === 0 ? null : Math.min(...times)
+  if (times.length === 0) return null
+  // 끌려간 것이 스위치를 늦게 놓는 수는 마지막에 놓인 때
+  return hook && !pressed ? Math.max(...times) : Math.min(...times)
 }
 
 // 스위치와 엮인 문과 발판의 진행도 0~1, 눌림이 바뀌지 않는 이동은 이동 전체

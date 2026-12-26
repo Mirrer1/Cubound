@@ -5,6 +5,7 @@ import { burnFlame, torch } from './brazierRule'
 import { barAt, hasBox, hasKeg, hasSkull, hasStone, isOpenWater, isWater, step } from './cellRule'
 import { crumble } from './crackRule'
 import { burnFire, isFireBlocked } from './fireRule'
+import { landings, shoot } from './hookRule'
 import { meltStones, pushStone, settleIce } from './iceStoneRule'
 import { blastKegs, pushKeg, torchKeg } from './kegRule'
 import { climbOrPlaceLadder } from './ladderRule'
@@ -109,11 +110,19 @@ const moveOnce = (state: GameState, direction: Direction): MoveResult => {
 const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveResult => {
   const { state: walked, events: skullEvents } = walkSkulls(before, acted)
   const { state: after, events: windEvents } = blow(walked)
+  const landed = landings(events)
+  // 끌려와 앉은 칸을 따로 보는 이유, 앉자마자 걸어 떠난 해골의 칸도 닳는 규칙
+  const { state: seated, events: seatEvents } =
+    landed.length === 0 ? { state: after, events: [] } : crumble(before, acted, after, landed)
   // 내 이동과 바람을 따로 보는 이유, 밟고 바로 바람에 밀려 떠난 칸도 닳는 규칙
-  const { state: stepped, events: stepEvents } = crumble(before, walked, after)
+  const { state: stepped, events: stepEvents } = crumble(
+    landed.length === 0 ? before : acted,
+    walked,
+    seated,
+  )
   const { state: crumbled, events: windCrackEvents } =
     after === walked ? { state: stepped, events: [] } : crumble(walked, after, stepped)
-  const crackEvents = [...stepEvents, ...windCrackEvents]
+  const crackEvents = [...seatEvents, ...stepEvents, ...windCrackEvents]
   const { state: rode, events: tramEvents } = rideTrams(crumbled)
   const { state: grown, events: vineEvents } = growVines(rode)
   const { state: seeded, events: seedEvents } = riseSeeds(before, grown)
@@ -226,7 +235,8 @@ export const move = (state: GameState, direction: Direction): MoveResult => {
     ? { ...acted.state, dirUses: acted.state.dirUses + 1 }
     : acted.state
 
-  const ticked = tick(state, spent, acted.events)
+  const { state: shot, events: hookEvents } = shoot(state, spent, direction)
+  const ticked = tick(state, shot, [...acted.events, ...hookEvents])
   if (!floodsPlayer(state, ticked.state)) return ticked
   return state.stage.rules?.tide
     ? limitBlocked(state, direction, 'tide')

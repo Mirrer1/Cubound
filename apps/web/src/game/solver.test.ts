@@ -4,7 +4,7 @@ import { createState, move } from './rules'
 import { DEVOUR_STAGE, LURE_STAGE } from './rules/testStages'
 import { deadEnds } from './searchStats'
 import { eachMove, forSearch, minPushes, moveLimit, solve, stars } from './solver'
-import type { Stage } from './types'
+import type { Entity, Stage } from './types'
 
 const STAGE: Stage = {
   version: 1,
@@ -912,5 +912,98 @@ describe('solve 해골', () => {
     const result = deadEnds(apart)
 
     expect(result.status === 'ok' && result.states).toBe(8)
+  })
+})
+
+describe('solve 갈고리', () => {
+  // 갈고리 (2,2)로 상자 하나는 구덩이 (3,2)에, 하나는 스위치 옆에 끌어와 문 (6,2)를 여는 판
+  const HOOK: Stage = {
+    version: 1,
+    id: 'test-solver-hook',
+    heights: [
+      [2, 2, 0, 2, 2, 2, 2],
+      [0, 0, 0, 0, 2, 2, 2],
+      [0, 0, 0, -1, 0, 0, 0],
+      [2, 0, 0, 2, 2, 2, 0],
+    ],
+    start: { x: 0, y: 2 },
+    goal: { x: 6, y: 3 },
+    entities: [
+      { type: 'hook', x: 2, y: 2 },
+      { type: 'box', x: 2, y: 0 },
+      { type: 'box', x: 5, y: 2 },
+      { type: 'switch', x: 1, y: 1, target: 'd' },
+      { type: 'door', x: 6, y: 2, id: 'd' },
+    ],
+  }
+
+  // 쏘기 전에 상자 (5,1)을 갈고리 (1,1) 줄 밖으로 치워 두어야 하는 판
+  const PIERCE: Stage = {
+    version: 1,
+    id: 'test-solver-pierce',
+    heights: [
+      [0, 0, 0, 0, 0, 0, 2, 2],
+      [0, 0, 0, -1, 0, 0, 2, 2],
+      [2, 2, 0, 2, 2, -1, 0, 0],
+    ],
+    start: { x: 0, y: 1 },
+    goal: { x: 7, y: 2 },
+    entities: [
+      { type: 'hook', x: 1, y: 1 },
+      { type: 'box', x: 4, y: 1 },
+      { type: 'box', x: 5, y: 1 },
+      { type: 'switch', x: 2, y: 2, target: 'd' },
+      { type: 'door', x: 6, y: 2, id: 'd' },
+    ],
+    rules: { pierce: true },
+  }
+
+  // 갈고리 (4,1)로 구덩이 (3,1)을 한 층 높이로 메워야 집에 닿는 판, 상자를 밀어 메우면 바닥 높이
+  const DEPTH: Stage = {
+    version: 1,
+    id: 'test-solver-depth',
+    heights: [
+      [0, 1, -1, 1, -1, -1],
+      [0, 1, 0, -1, 1, 1],
+      [0, 0, 0, 0, 0, 0],
+      [-1, -1, 0, 0, -1, -1],
+    ],
+    start: { x: 1, y: 0 },
+    goal: { x: 3, y: 0 },
+    entities: [
+      { type: 'hook', x: 4, y: 1 },
+      { type: 'box', x: 1, y: 1 },
+      { type: 'box', x: 5, y: 2 },
+    ],
+  }
+
+  const withoutHook = (stage: Stage): Stage => ({
+    ...stage,
+    entities: stage.entities.filter((e) => e.type !== 'hook'),
+  })
+
+  it('상자를 끌어와야 하는 판의 최소 이동 수를 구한다', () => {
+    expect(solve(HOOK)).toMatchObject({ status: 'solved', moves: 13 })
+    expect(solve(withoutHook(HOOK)).status).toBe('unsolvable')
+  })
+
+  it('같은 구덩이라도 메운 높이가 다르면 다른 상태로 본다', () => {
+    expect(solve(DEPTH)).toMatchObject({ status: 'solved', moves: 12 })
+  })
+
+  it('이동 제한을 빼도 꿰뚫는 규칙을 남긴다', () => {
+    const limited: Stage = { ...PIERCE, rules: { pierce: true, moveLimit: 5 } }
+
+    expect(solve(limited)).toMatchObject({ status: 'solved', moves: 26 })
+    expect(solve({ ...PIERCE, rules: undefined })).toMatchObject({ status: 'solved', moves: 12 })
+    expect(solve(withoutHook(PIERCE)).status).toBe('unsolvable')
+  })
+
+  it('꿰뚫는 판은 첫 수에 바로 쏘면 못 푼다', () => {
+    const { player, heights, boxes } = move(createState(PIERCE), 'right').state
+    const fixed = PIERCE.entities.filter((e) => e.type !== 'box')
+    const entities = [...fixed, ...boxes.map((p): Entity => ({ type: 'box', ...p }))]
+
+    expect(solve({ ...PIERCE, heights, start: player, entities }).status).toBe('unsolvable')
   })
 })

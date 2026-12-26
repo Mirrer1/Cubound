@@ -16,7 +16,7 @@ const SIDES: Direction[] = ['up', 'right', 'down', 'left']
 const has = (list: Point[], p: Point) => list.some((q) => same(q, p))
 
 // 화약통이 설 자리, 구덩이와 숯과 화로와 발판 길은 제외
-const kegLanding = (state: GameState, p: Point, level: number): number | null => {
+export const kegLanding = (state: GameState, p: Point, level: number): number | null => {
   const floor = rawHeight(state, p)
   if (floor === undefined || floor < 0 || floor > level) return null
   const c = fireAt(state.stage, p)

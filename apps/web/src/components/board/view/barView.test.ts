@@ -80,6 +80,16 @@ describe('barPieces', () => {
   })
 })
 
+describe('barPieces 옆으로 끌려오는 막대', () => {
+  it('두 줄에 걸친 동안 줄마다 앞줄 칸에 그린다', () => {
+    const across = { ...REST, y: 0.3 }
+
+    expect(keys(across)).toEqual(['0-0', '1-0'])
+    expect(keys({ ...across, front: 'y' })).toEqual(['0-1', '1-1'])
+    expect(keys({ ...across, y: 0, front: 'y' })).toEqual(['0-0', '1-0'])
+  })
+})
+
 describe('frontCell', () => {
   it('받침이 닿는 칸 중 가장 앞 칸, 같은 깊이면 아래 줄', () => {
     expect(frontCell(footprintCells(REST))).toEqual({ x: 1, y: 0 })

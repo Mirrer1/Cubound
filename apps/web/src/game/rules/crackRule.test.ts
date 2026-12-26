@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { GameState, Point, Stage } from '../types'
+import type { Bar, Direction, GameState, Point, Stage } from '../types'
 import { move } from './moveRule'
 import { createState } from './stateRule'
 import { play } from './testStages'
@@ -326,5 +326,77 @@ describe('move 무너지는 칸', () => {
       { type: 'limit', limit: 'climbs' },
     ])
     expect(leftAt(state, CRACK)).toBe(0)
+  })
+})
+
+describe('move 갈고리와 무너지는 칸', () => {
+  // 갈고리 (1,0)이 줄에 선 것을 모두 꿰어 끄는 평지, (3,0)이 무너지는 칸
+  const HOOK_STAGE: Stage = {
+    ...CRACK_STAGE,
+    heights: [
+      [0, 0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0, 0],
+    ],
+    start: { x: 0, y: 0 },
+    goal: { x: 5, y: 1 },
+    entities: [{ type: 'hook', x: 1, y: 0 }],
+    cracks: ['...2..', '......'],
+    rules: { pierce: true },
+  }
+  const SPOT: Point = { x: 3, y: 0 }
+  const BEHIND: Point = { x: 4, y: 0 }
+
+  const pull = (state: Partial<GameState>) =>
+    move({ ...createState(HOOK_STAGE), ...state }, 'right')
+
+  const barAt = (p: Point, dir: Direction): Bar => ({ ...p, dir, length: 2, level: 0, heat: null })
+
+  it.each<[string, Partial<GameState>]>([
+    ['상자 뒤 상자', { boxes: [SPOT, BEHIND] }],
+    ['상자 뒤 화약통', { boxes: [SPOT], kegs: [{ ...BEHIND, fuse: false, lit: 0 }] }],
+    ['상자 뒤 막대', { boxes: [SPOT], bars: [barAt(BEHIND, 'right')] }],
+    ['막대 뒤 상자', { bars: [barAt(SPOT, 'down')], boxes: [BEHIND] }],
+  ])('끌려간 것의 자리에 다른 것이 앉으면 한 번 준다 (%s)', (_, line) => {
+    const { state, events } = pull(line)
+
+    expect(leftAt(state, SPOT)).toBe(1)
+    expect(events).toContainEqual({ type: 'cracked', at: SPOT, left: 1, gone: false })
+  })
+
+  it('다 닳은 칸에 다른 것이 이어 앉으면 무너지지 않고 닳음 이벤트만 낸다', () => {
+    const { state, events } = pull({ boxes: [SPOT, BEHIND], cracks: [{ ...SPOT, left: 0 }] })
+
+    expect(leftAt(state, SPOT)).toBe(0)
+    expect(state.heights[0][3]).toBe(0)
+    expect(events).toContainEqual({ type: 'cracked', at: SPOT, left: 0, gone: false, worn: true })
+  })
+
+  it.each<[number, number, number]>([
+    [2, 1, 0],
+    [1, -1, -1],
+  ])('어둠에 끌려와 앉자마자 걸어 떠난 해골도 칸을 닳게 한다 (남은 %i)', (left, after, height) => {
+    // (2,0)의 구덩이를 못 메워 무너지는 칸에 앉고 아랫줄로 걸어 나가는 해골
+    const stage: Stage = {
+      ...HOOK_STAGE,
+      id: '23-1',
+      heights: [[0, 0, -1, 0, 0, 0], HOOK_STAGE.heights[1]],
+    }
+    const skulls = [{ x: 5, y: 0 }]
+    const { state } = move(
+      { ...createState(stage), moves: 4, skulls, cracks: [{ ...SPOT, left }] },
+      'right',
+    )
+
+    expect(state.skulls).toEqual([{ x: 3, y: 1 }])
+    expect(leftAt(state, SPOT)).toBe(after)
+    expect(state.heights[0][3]).toBe(height)
+  })
+
+  it('끌려온 막대가 계속 덮은 칸은 줄지 않는다', () => {
+    const { state, events } = pull({ bars: [barAt(SPOT, 'right')] })
+
+    expect(state.bars[0].x).toBe(2)
+    expect(leftAt(state, SPOT)).toBe(2)
+    expect(events.some((e) => e.type === 'cracked')).toBe(false)
   })
 })

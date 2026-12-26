@@ -1,5 +1,7 @@
+import { AIM } from '../view'
+import { type HookedEvent, hookTimes } from './hookTimeFrame'
 import { createState, move } from '@/game/rules'
-import type { Direction, Point, Stage } from '@/game/types'
+import type { Direction, GameState, Point, Stage } from '@/game/types'
 
 export const STAGE: Stage = {
   version: 1,
@@ -433,4 +435,60 @@ export const SKULL_STAGE: Stage = {
   start: { x: 0, y: 1 },
   goal: { x: 0, y: 0 },
   entities: [{ type: 'skull', x: 4, y: 1 }],
+}
+
+// 가운데 (6, 6)에 갈고리가 놓인 넓은 판, 스테이지 번호가 없어 어둠 제외
+export const HOOK_STAGE: Stage = {
+  version: 1,
+  id: 'test-hook',
+  name: '갈고리',
+  heights: Array.from({ length: 13 }, () => Array<number>(13).fill(0)),
+  start: { x: 0, y: 0 },
+  goal: { x: 0, y: 12 },
+  entities: [{ type: 'hook', x: 6, y: 6 }],
+}
+
+// 갈고리 칸에서 direction 쪽으로 cells칸, side는 그 줄에서 옆으로 비킨 칸
+export const onLine = (direction: Direction, cells: number, side = 0): Point => {
+  const { u, v } = AIM[direction]
+  return { x: 6 + u * cells + v * side, y: 6 + v * cells + u * side }
+}
+
+// 큐브가 direction 쪽으로 갈고리 칸에 들어서는 수
+export const shootHook = (
+  direction: Direction,
+  state: Partial<GameState> = {},
+  stage: Partial<Stage> = {},
+) => {
+  const prev = {
+    ...createState({ ...HOOK_STAGE, ...stage }),
+    player: onLine(direction, -1),
+    ...state,
+  }
+  const { state: game, events } = move(prev, direction)
+  return { prev, game, events }
+}
+
+// 줄 위 cells칸 높이를 바꾼 판
+export const carved = (
+  direction: Direction,
+  cells: Record<number, number>,
+): Pick<Stage, 'heights'> => ({
+  heights: HOOK_STAGE.heights.map((row, y) =>
+    row.map((h, x) => {
+      const found = Object.entries(cells).find(([n]) => {
+        const p = onLine(direction, Number(n))
+        return p.x === x && p.y === y
+      })
+      return found ? found[1] : h
+    }),
+  ),
+})
+
+// 수가 시작되자마자 갈고리가 나가는 것으로 잰 시간
+export const hookShot = (...given: Parameters<typeof shootHook>) => {
+  const shot = shootHook(...given)
+  const event = shot.events.find((e): e is HookedEvent => e.type === 'hooked')
+  if (!event) throw new Error('갈고리가 나가지 않는 수')
+  return { ...shot, event, times: hookTimes(event, 0) }
 }

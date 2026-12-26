@@ -13,10 +13,11 @@ import { barsAt } from './barFrame'
 import { type BrazierLook, brazierLookOf } from './brazierFrame'
 import { type LadderLook, ladderLookOf } from './carryFrame'
 import type { boardCells } from './cellFrame'
-import { crackFrame, crackLeft, crumbleShown, phaseOf, sinkAt } from './crackFrame'
+import { crackAt, crackLeft, crumbleShown, sinkAt } from './crackFrame'
 import { clamp01, lerp, smooth } from './curveFrame'
 import { landingCellKey, wallHeight } from './fillFrame'
 import { type FireLook, NO_FIRE, fireLookOf } from './fireFrame'
+import { type HookLook, NO_HOOK, hookLookOf } from './hookFrame'
 import { frostAt } from './iceFrame'
 import { frostGround, frostPatches } from './iceStoneFrame'
 import { type KegLook, caughtHeat, dustOf, kegDrop, kegLookOf } from './kegFrame'
@@ -126,6 +127,7 @@ export interface CellLook {
   fire: FireLook
   trail: TrailLook
   brazier: BrazierLook
+  hook: HookLook
   keg: KegLook & {
     dust: number // 깎이는 칸 흙먼지가 인 뒤 흐른 초, -1이면 없음
     dustU: number // 화약통 반대쪽
@@ -150,7 +152,7 @@ interface CellLookView {
   events: GameEvent[]
   t: number
   swampSeconds: SwampTime
-  fillingKey: string | null
+  fillingKeys: string
   railDirs: Map<string, string>
   scene: ReturnType<typeof sceneFrame>
   ambient: { kind: AmbientKind; cells: Point[]; at: number; cycle: number } | null
@@ -163,7 +165,7 @@ export const cellLook = ({
   events,
   t,
   swampSeconds,
-  fillingKey,
+  fillingKeys,
   railDirs,
   scene,
   ambient,
@@ -172,7 +174,7 @@ export const cellLook = ({
   const walls = {
     heights,
     before: scene.before,
-    fillingKey: fillingKey ?? landingCellKey(scene.box, events),
+    fillingKeys: [fillingKeys, landingCellKey(scene.box, events)].join(' '),
     vineFrame: scene.vineFrame,
     railDirs,
   }
@@ -185,6 +187,9 @@ export const cellLook = ({
   const patches = scene.moving ? frostPatches(scene.before, game, events, t, swampSeconds) : null
   const cycle = rippleCycle(ripples.size)
   const scale = tierScale(stage)
+  // 막힌 큐브가 좌우로 기울며 오른쪽으로 나온 정도, 다 구른 각도는 0
+  const { direction, angle } = scene.cube
+  const tipped = direction === 'right' || direction === 'left' ? Math.sin(2 * angle) : 0
   // 씨앗 칸 앞 칸 순서로 그리는 큐브 다음에 옮겨 그리는 그 씨앗 칸 말뚝
   const staked = stakesOver(scene.cube.cell, scene.before.player, game.player, scene.seedFrame)
   const stakedFrame = staked ? scene.seedFrame.get(`${staked.x}-${staked.y}`) : undefined
@@ -224,7 +229,7 @@ export const cellLook = ({
       (stage.heights[cell.p.y][cell.p.x] < 0 ||
         (wasCrack && left < 0) ||
         (fire.kind === 'bridge' && has(game.ashes, cell.p)))
-    const crumble = crackFrame(was, left, phaseOf(scene.crackView, cell.p))
+    const crumble = crackAt(scene.crackView, cell.p)
     const { raised, device } = deviceAt(cell)
     const crackFall = crumble.fall * TILE.layer
     // 솟거나 재시작으로 내려가는 씨앗 칸은 그 순간 높이
@@ -250,12 +255,21 @@ export const cellLook = ({
     const pitShown = cell.pit || (vine?.kind === 'grown' && vine.rise < 1)
 
     const dust = dustOf(scene.keg, cell.p)
-    const kegs = scene.kegFrame && same(scene.kegFrame.cell, cell.p) ? [scene.kegFrame] : []
+    const kegs = scene.kegFrames.filter((frame) => same(frame.cell, cell.p))
     const skulls = scene.skullFrames.filter((frame) => same(frame.cell, cell.p))
     const bars = barsAt(scene.bar, cell.p)
     const barClip = bars.length > 0 ? scene.barClipAt(cell.p) : null
     const tram = scene.tramFrames.find((frame) => same(frame.cell, cell.p)) ?? null
     const drawCube = same(scene.cube.cell, cell.p) && !scene.home
+    const hook = has(scene.hooks, cell.p)
+      ? hookLookOf(scene.hook, cell.p, [
+          ...(drawCube ? [{ x: scene.cube.x + tipped, y: scene.cube.y }] : []),
+          ...(scene.box && same(scene.box.cell, cell.p) ? [scene.box] : []),
+          ...[...kegs, ...skulls].map((frame) => frame.grid),
+        ])
+      : NO_HOOK
+    const hookLayers = scene.hook?.layers.get(cell.key)
+    const hookHere = hook.out || hookLayers ? { under: [], over: [], ...hookLayers } : null
     const drawBoxes = scene.boxFrames.filter((frame) => same(frame.cell, cell.p))
     const whirlBoxes = scene.whirl.boxes.filter((frame) => same(frame.cell, cell.p))
     const stones = scene.iceStone.stones.filter((frame) => same(frame.cell, cell.p))
@@ -285,6 +299,7 @@ export const cellLook = ({
       stones.length > 0 ||
       thawBoxes.length > 0 ||
       drawCube ||
+      hookHere !== null ||
       goalEffect ||
       boxDrop !== null ||
       kegs.length > 0 ||
@@ -398,6 +413,7 @@ export const cellLook = ({
         boxHere: stillBox,
         p: cell.p,
       }),
+      hook,
       keg: {
         ...kegLookOf(scene.keg, cell.p),
         dust: dust?.s ?? -1,
@@ -463,6 +479,7 @@ export const cellLook = ({
         skulls,
         bars,
         barClip,
+        hook: hookHere,
         goalEffect,
         overlay,
         waterDepth: water.depth,

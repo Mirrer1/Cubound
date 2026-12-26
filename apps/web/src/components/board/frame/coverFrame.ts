@@ -10,7 +10,8 @@ import {
   veilMiddle,
   veilPoint,
 } from '../view'
-import { clamp01 } from './curveFrame'
+import { clamp01, lerp } from './curveFrame'
+import { dragCell } from './hookTimeFrame'
 import { type NightScene } from './nightFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { same, standHeight } from '@/game/rules'
@@ -231,6 +232,27 @@ const SKULL_BLOCK: VeilBlock = {
   height: SKULL_SIZE.height,
 }
 
+type VeilOf = (p: Point, h: number) => { top: number[] }
+
+// 두 칸에 걸친 자리의 빛, 칸 가운데 값끼리 거리만큼 섞은 값
+export const litBetween = (veilOf: VeilOf, { x, y }: Point, level: number) => {
+  const back = { x: Math.floor(x + 1e-6), y: Math.floor(y + 1e-6) }
+  const [a, b] = [back, dragCell({ x, y })].map((p) => veilMiddle(veilOf(p, level).top))
+  return a === b ? a : lerp(a, b, clamp01(x - back.x + (y - back.y)))
+}
+
+// 갈고리에 끌려오는 것의 어둠 값, 지금 걸친 두 칸의 빛이라 앉은 뒤 멈춘 그림과 같은 값
+// 갈고리 판은 모든 바닥이 제 색을 직접 어둡게 해 잘라 낼 막 제외
+export const draggedCover = (
+  night: NightScene,
+  to: Point,
+  { level, ...at }: Point & { level: number },
+): MovingCover => {
+  const low = Math.floor(level + 1e-6)
+  const [below, above] = [low, low + 1].map((h) => litBetween(night.veilOf, at, h))
+  return { to, cells: [], d: '', opacity: lerp(below, above, clamp01(level - low)) }
+}
+
 // 걸어가거나 밀려 가는 해골을 따라가는 덮개, 세기는 출발 칸 값에서 도착 칸 값으로 간 몫만큼
 // 걷기는 상자처럼 출발 칸 수 처음 빛과 도착 칸 수 끝 빛 사이, 밀리기는 화약통처럼 큐브 빛만 출발 칸과 도착 칸에 둔 빛 사이
 export const movingSkullCover = (
@@ -246,6 +268,7 @@ export const movingSkullCover = (
     toLevel: number
     pushed: boolean
   },
+  late = false, // 갈고리를 기다려 늦게 걷는 해골, 출발 칸 지금 빛에서 시작
 ): MovingCover => {
   const span = Math.hypot(frame.to.x - frame.from.x, frame.to.y - frame.from.y)
   const gone =
@@ -254,7 +277,7 @@ export const movingSkullCover = (
       : clamp01(Math.hypot(frame.grid.x - frame.from.x, frame.grid.y - frame.from.y) / span)
   const [startOf, endOf] = frame.pushed
     ? [night.settledVeilOf(0), night.settledVeilOf(1)]
-    : [night.edgeVeilOf(0), night.edgeVeilOf(1)]
+    : [late ? night.veilOf : night.edgeVeilOf(0), night.edgeVeilOf(1)]
   const start = veilMiddle(startOf(frame.from, frame.fromLevel).top)
   const end = veilMiddle(endOf(frame.to, frame.toLevel).top)
   return {

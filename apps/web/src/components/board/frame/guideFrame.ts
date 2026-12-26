@@ -4,6 +4,7 @@ import {
   BRAZIER,
   BRIDGE,
   CUBE,
+  HOOK,
   KEG_SHAPE,
   LADDER_TIP,
   PIT_FLOOR,
@@ -15,6 +16,7 @@ import {
   WATER,
   bridgeAxis,
   channelCells,
+  hookBounds,
   pileLumps,
   pileReach,
   stoneSteps,
@@ -87,6 +89,7 @@ const SPOTS: Record<Kind, ((game: GameState) => Spot[]) | null> = {
   post: null,
   whirlpool: null,
   sluice: null,
+  hook: null,
 }
 
 const filledOf = ({ stage, heights, vines }: GameState) =>
@@ -161,6 +164,7 @@ const reachOf = (game: GameState, p: Point, floating: boolean) => {
   if (entity?.type === 'door' && !isDoorOpen(game, entity.id)) {
     reaches.push(TILE.layer + PLATE.rise + halfTop(TILE.width * PLATE.scale))
   }
+  if (entity?.type === 'hook') reaches.push(HOOK.post.top + hookBounds(0, 0).height[1])
   // 뒤쪽 벽에 기댄 사다리 끝은 칸 중심보다 위, 앞쪽 벽이면 아래
   for (const ladder of game.leaningLadders.filter((l) => same(l, p))) {
     const back = ladder.direction === 'up' || ladder.direction === 'left'

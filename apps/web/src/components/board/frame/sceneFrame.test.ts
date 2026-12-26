@@ -3,18 +3,27 @@ import { describe, expect, it } from 'vitest'
 import { pullLanes } from '../view'
 import { movingBox } from './boxFrame'
 import { playerFrame } from './cubeFrame'
-import { NO_CHAIN } from './curveFrame'
+import { type Chain, NO_CHAIN } from './curveFrame'
 import { guideRect, stepRects } from './guideFrame'
 import { SECONDS, same } from './pathFrame'
 import { restartDrop } from './restartFrame'
 import { sceneFrame } from './sceneFrame'
 import { SKULL, skullTouch } from './skullFrame'
 import { swampTime } from './swampFrame'
-import { LOCK_STAGE, PLUG_STAGE, SLUICE_STAGE, WHIRL_STAGE, lastMove } from './testStages'
+import {
+  HOOK_STAGE,
+  LOCK_STAGE,
+  PLUG_STAGE,
+  SLUICE_STAGE,
+  WHIRL_STAGE,
+  hookShot,
+  lastMove,
+  onLine,
+} from './testStages'
 import { tetherFrames } from './tetherFrame'
-import { SLUICE, durationOf, sluiceStart } from './timeFrame'
+import { SLUICE, durationOf, hookShotOf, sluiceStart } from './timeFrame'
 import { createState, move } from '@/game/rules'
-import type { GameEvent, GameState, Guide, Point, Stage } from '@/game/types'
+import type { Direction, GameEvent, GameState, Guide, Point, Stage } from '@/game/types'
 
 // (1,0) 상자를 오른쪽으로 미는 판
 const BOX_STAGE: Stage = {
@@ -31,15 +40,22 @@ const sceneOf = (
   prevGame: GameState | null,
   events: GameEvent[],
   t: number,
-  more: { restarting?: boolean; guideCell?: Point; guide?: Guide } = {},
+  more: {
+    restarting?: boolean
+    guideCell?: Point
+    guide?: Guide
+    guideNight?: GameState
+    prevEvents?: GameEvent[]
+    chain?: Chain
+  } = {},
 ) =>
   sceneFrame({
     game,
     prevGame,
     events,
-    prevEvents: [],
+    prevEvents: more.prevEvents ?? [],
     t,
-    chain: NO_CHAIN,
+    chain: more.chain ?? NO_CHAIN,
     restarting: more.restarting ?? false,
     swampSeconds: swampTime(prevGame, game),
     trams: [],
@@ -47,6 +63,7 @@ const sceneOf = (
     lanes: pullLanes(game.stage),
     guideCell: more.guideCell,
     guide: more.guide,
+    guideNight: more.guideNight ?? null,
   })
 
 describe('sceneFrame', () => {
@@ -400,4 +417,102 @@ describe('sceneFrame 화로', () => {
     expect(y(lifted, 0.5) - y(flat, 0.5)).toBeLessThan(-1)
     expect(y(lifted, 0.5) - y(flat, 0.5)).toBeGreaterThan(-8)
   })
+})
+
+describe('sceneFrame 갈고리가 나가는 수', () => {
+  const LINKED = { in: true, out: true }
+
+  it('다음 입력이 기다려도 큐브는 갈고리 칸에 부드럽게 멈춘다', () => {
+    const { prev, game, events } = hookShot('right')
+    const at = (s: number, chain: Chain) =>
+      sceneOf(game, prev, events, s / durationOf(events), { chain }).cube.x
+
+    expect(at(0.2, LINKED)).toBeCloseTo(at(0.2, { in: true, out: false }))
+    expect(at(0.2, LINKED)).toBeGreaterThan(5.9)
+  })
+
+  it('갈고리가 나간 다음 수는 이어 달리지 않고 멈춘 데서 출발한다', () => {
+    const { game: prev, events: prevEvents } = hookShot('right')
+    const { state: game, events } = move(prev, 'right')
+    const at = (more: Parameters<typeof sceneOf>[4]) =>
+      sceneOf(game, prev, events, 0.1, { chain: LINKED, ...more }).cube.x
+
+    expect(at({ prevEvents })).toBeLessThan(at({}))
+    expect(at({ prevEvents })).toBeCloseTo(at({ chain: { in: false, out: true } }))
+  })
+
+  it.each<Direction>(['right', 'down', 'left', 'up'])(
+    '%s 한꺼번에 끌려오는 상자와 해골과 화약통은 저마다 걸친 앞 칸에서 따로 움직인다',
+    (direction) => {
+      const [box, skull, spot] = [2, 4, 6].map((n) => onLine(direction, n))
+      const keg = { ...spot, fuse: false, lit: 0 }
+      const { prev, game, events } = hookShot(
+        direction,
+        { boxes: [box], skulls: [skull], kegs: [keg] },
+        { rules: { pierce: true } },
+      )
+      const { drag, down, end } = hookShotOf(events)!.times
+      const at = (s: number) => {
+        const { boxFrames, skullFrames, kegFrames } = sceneOf(
+          game,
+          prev,
+          events,
+          s / durationOf(events),
+        )
+        return [boxFrames, skullFrames, kegFrames]
+      }
+      const seats = [1, 2, 3].map((n) => onLine(direction, n))
+
+      for (const s of [0, (drag + down) / 2, down, end - 0.001]) {
+        expect(at(s).map((frames) => frames.length)).toEqual([1, 1, 1])
+        expect(at(s).map(([frame]) => frame.to)).toEqual(seats)
+      }
+      expect(at(0).map(([frame]) => frame.cell)).toEqual([box, skull, spot])
+      expect(at(down).map(([frame]) => frame.cell)).toEqual(seats)
+      expect(at(durationOf(events)).map((frames) => frames.length)).toEqual([0, 0, 0])
+    },
+  )
+
+  it('끌려오는 상자는 다 앉은 뒤에야 떠난 자리 대신 앉은 자리 앞 벽을 흐린다', () => {
+    const heights = HOOK_STAGE.heights.map((row, y) =>
+      row.map((h, x) => (x === 7 ? ([0, 0, 0, 3, 0, 2, 1][y] ?? h) : h)),
+    )
+    const { prev, game, events } = hookShot('up', { boxes: [onLine('up', 4)] }, { heights })
+    const { drag, down, seated } = hookShotOf(events)!.times
+    const walls = [drag, down, seated - 0.001, seated + 0.001].map((s) => {
+      const { faded } = sceneOf(game, prev, events, s / durationOf(events))
+      return [3, 5].map((y) => faded.some((p) => same(p, { x: 7, y })))
+    })
+
+    expect(walls).toEqual([
+      [true, false],
+      [true, false],
+      [true, false],
+      [false, true],
+    ])
+  })
+
+  it('갈고리 칸에서 민 상자가 바로 앞에서 걸리면 미는 그림과 걸린 그림이 겹치지 않는다', () => {
+    const { prev, game, events } = hookShot('right', { boxes: [onLine('right', 0)] })
+
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['pushed', 'hooked']))
+    for (let i = 0; i <= 20; i++) {
+      const { boxFrames, hook } = sceneOf(game, prev, events, (i / 20) * 0.99)
+      const moving = hook !== null && hook.now < hookShotOf(events)!.times.end
+      expect(boxFrames).toHaveLength(moving ? 1 : 0)
+    }
+  })
+
+  it.each<Direction>(['right', 'down', 'left', 'up'])(
+    '%s 큐브는 다 올라선 때부터 갈고리 칸에 그린다',
+    (direction) => {
+      const { prev, game, events } = hookShot(direction, { boxes: [onLine(direction, 4)] })
+      const { start, end } = hookShotOf(events)!.times
+
+      for (let s = start; s < end; s += 0.02) {
+        const { cube } = sceneOf(game, prev, events, s / durationOf(events))
+        expect(cube.cell).toEqual({ x: 6, y: 6 })
+      }
+    },
+  )
 })

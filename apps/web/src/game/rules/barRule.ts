@@ -3,7 +3,7 @@ import { shoveBox } from './boxRule'
 import { barAt, barCells, hasBar, hasBox, hasKeg, hasSkull, hasStone, same, step } from './cellRule'
 import { crumble } from './crackRule'
 import { fireAt, isFireBlocked } from './fireRule'
-import { floorAt, groundHeight, isBridge, standHeight } from './stateRule'
+import { floorAt, groundHeight, isBridge, rawHeight, standHeight } from './stateRule'
 import { isClosedDoor, isLiftRaised, isSwitchOn, lifts } from './switchRule'
 import { onTramPath } from './tramRule'
 import { walk } from './walkRule'
@@ -62,6 +62,34 @@ export const isFloating = (state: GameState, bar: Bar) => {
   return ends.some((p) => (groundHeight(state, p) ?? -1) < 0)
 }
 
+type Placed = { state: GameState; to: Bar; marks: { tip?: true; bridge?: true } }
+
+// 옮긴 막대 놓기, 새로 덮는 칸이 막혔거나 받침 없는 다리면 null
+const placeBar = (state: GameState, index: number, moved: Bar): Placed | null => {
+  const bar = state.bars[index]
+  const left = barCells(bar)
+  const cells = barCells(moved)
+  const entering = cells.filter((c) => !left.some((old) => same(old, c)))
+  if (!entering.every((c) => fits(state, c, bar.level))) return null
+
+  const lifted = withBar(state, index, moved)
+  const to: Bar = { ...moved, level: restLevel(lifted, cells, bar.level) }
+  const next = withBar(state, index, to)
+  if (isFloating(next, to)) return null
+
+  // 한쪽 끝 밑이 막대보다 낮은 땅이면 기울어 닿는 연출 몫
+  const tip = cells.some((c) => {
+    const h = next.heights[c.y]?.[c.x] ?? -1
+    return h >= 0 && h < to.level
+  })
+  const bridge = isBridge(next, to) && !isBridge(state, bar)
+  return {
+    state: next,
+    to,
+    marks: { ...(tip ? { tip: true } : {}), ...(bridge ? { bridge: true } : {}) },
+  }
+}
+
 // 길이 방향은 한 칸, 옆에서 민 끝은 반대쪽 끝이 축인 90도, 가운데는 밀기 불가
 export const pushBar = (
   state: GameState,
@@ -91,35 +119,50 @@ export const pushBar = (
         .map(({ a, b }) => ahead(ahead(pivot, reach, a), direction, b))
     : []
 
-  const entering = barCells(moved).filter((c) => !cells.some((old) => same(old, c)))
-  if (!entering.every((c) => fits(state, c, bar.level))) return null
   if (!swept.every((c) => sweepable(state, c, bar.level))) return null
+  const placed = placeBar(state, index, moved)
+  if (!placed) return null
 
-  const lifted = withBar(state, index, moved)
-  const placed: Bar = { ...moved, level: restLevel(lifted, barCells(moved), bar.level) }
-  const next: GameState = { ...withBar(state, index, placed), pushes: state.pushes + 1 }
-  if (isFloating(next, placed)) return null
+  const next: GameState = { ...placed.state, pushes: state.pushes + 1 }
   // 구덩이 위로 내민 끝은 큐브가 따라 들어갈 바닥이 없어 밀기 불가
   const floor = floorAt(next, cell)
   if (floor === null) return null
 
-  // 한쪽 끝 밑이 막대보다 낮은 땅이면 기울어 닿는 연출 몫
-  const tip = barCells(placed).some((c) => {
-    const h = next.heights[c.y]?.[c.x] ?? -1
-    return h >= 0 && h < placed.level
-  })
-  const bridge = isBridge(next, placed) && !isBridge(state, bar)
   return walk(next, cell, floor, direction, [
-    {
-      type: 'barPushed',
-      bar: index,
-      from: bar,
-      to: placed,
-      pivot,
-      ...(tip ? { tip: true } : {}),
-      ...(bridge ? { bridge: true } : {}),
-    },
+    { type: 'barPushed', bar: index, from: bar, to: placed.to, pivot, ...placed.marks },
   ])
+}
+
+// 끌려오는 막대가 지나는 칸, 구덩이와 낮은 칸과 사다리와 다리는 통과
+const glides = (state: GameState, bar: Bar, p: Point) => {
+  const h = rawHeight(state, p)
+  if (h === undefined || h > bar.level) return false
+  const other = state.bars[barAt(state, p)]
+  if (other && other !== bar && !isBridge(state, other) && other.level >= bar.level) return false
+  const taken =
+    isClosedDoor(state, p) ||
+    isFireBlocked(state, p) ||
+    hasBox(state, p) ||
+    hasSkull(state, p) ||
+    hasKeg(state, p)
+  return h < bar.level || !taken
+}
+
+// 누운 모양 그대로 갈고리 쪽으로 most칸까지, 지나온 자리 중 갈고리에 가장 가까운 놓일 자리
+export const pullBar = (
+  state: GameState,
+  index: number,
+  direction: Direction,
+  most: number,
+): Placed | null => {
+  const bar = state.bars[index]
+  let nearest: Placed | null = null
+  for (let n = 1; n <= most; n++) {
+    const moved: Bar = { ...bar, ...ahead(bar, BACK[direction], n) }
+    if (!barCells(moved).every((c) => glides(state, bar, c))) break
+    nearest = placeBar(state, index, moved) ?? nearest
+  }
+  return nearest
 }
 
 // 막대가 걸친 엘리베이터 발판, 막대 칸이 다 발판이고 함께 움직일 때만 이동

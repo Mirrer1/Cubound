@@ -577,6 +577,26 @@ describe('move 해골이 보는 쪽', () => {
     expect(state.gazes).toEqual([{ x: 2, y: 1, direction: 'up' }])
   })
 
+  it('갈고리에 끌려온 해골은 보던 쪽을 그대로 본다', () => {
+    const hook: Stage = { ...LANE, entities: [...LANE.entities, { type: 'hook', x: 1, y: 0 }] }
+    const gazesFrom = (x: number) =>
+      move(at(hook, { skulls: [{ x, y: 0 }], gazes: [{ x, y: 0, direction: 'up' }] }), 'right')
+        .state.gazes
+
+    expect(gazesFrom(5)).toEqual([{ x: 2, y: 0, direction: 'up' }])
+    // 갈고리 칸에서 밀려나자마자 걸린 해골
+    expect(gazesFrom(1)).toEqual([{ x: 2, y: 0, direction: 'up' }])
+  })
+
+  it('갈고리에 끌려온 수에 붙잡으면 큐브 쪽, 걸으면 가는 쪽을 본다', () => {
+    const hook: Stage = { ...LANE, entities: [...LANE.entities, { type: 'hook', x: 1, y: 0 }] }
+    // 구덩이 (2,0) 너머 (3,0)에 앉아 큐브에게 갈 길이 없는 해골
+    const pit: Stage = { ...hook, heights: [[0, 0, -1, 0, 0, 0], LANE.heights[1]] }
+
+    expect(move(at(hook, DARK), 'right').state.gazes).toEqual([{ x: 2, y: 0, direction: 'left' }])
+    expect(move(at(pit, DARK), 'right').state.gazes).toEqual([{ x: 4, y: 0, direction: 'right' }])
+  })
+
   it('멈춰 있는 해골은 보던 쪽을 그대로 본다', () => {
     const gazes = [{ x: 5, y: 1, direction: 'up' as const }]
     const stuck = at({ ...LANE, goal: { x: 5, y: 0 } }, { ...DARK, skulls: [{ x: 5, y: 1 }] })

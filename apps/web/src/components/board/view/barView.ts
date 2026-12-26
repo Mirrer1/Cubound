@@ -35,6 +35,7 @@ export interface BarPose {
     shade?: { at: number; angle: number } // 다른 기울기와 합친 처짐에서 그늘을 까는 처짐 몫
   } | null // at은 가운데에서 받침 모서리까지 거리, angle은 양수면 머리 쪽이 처지는 각
   hold?: Point // 막대 전체를 한 덩이로 그리는 칸
+  front?: 'x' | 'y' // 두 줄에 걸치면 앞줄 칸에 그리는 축, 옆으로 끌려오는 막대
   turn?: { cut: number; side: number; pivot: Point; front: Point } // 돌 때 cut에서 나눈 두 조각, side 쪽은 축 칸 pivot
   dip?: number // 큐브 무게로 가라앉은 px, 가장자리에 얹힌 끝은 제자리
 }
@@ -174,16 +175,18 @@ export const barCuts = (pose: BarPose): number[] => {
     .filter((u, i, list) => i === 0 || u - list[i - 1] > 1e-6)
 }
 
-const cellAt = (pose: BarPose, u: number): Point =>
-  pose.hold ??
-  (pose.turn
-    ? (u - pose.turn.cut) * pose.turn.side > 0
-      ? pose.turn.pivot
-      : pose.turn.front
-    : {
-        x: Math.round(pose.x + u * Math.cos(pose.angle)),
-        y: Math.round(pose.y + u * Math.sin(pose.angle)),
-      })
+const cellAt = (pose: BarPose, u: number): Point => {
+  if (pose.hold) return pose.hold
+  if (pose.turn) {
+    return (u - pose.turn.cut) * pose.turn.side > 0 ? pose.turn.pivot : pose.turn.front
+  }
+  const at = (axis: 'x' | 'y', v: number) =>
+    pose.front === axis ? Math.ceil(v - 1e-6) + 0 : Math.round(v)
+  return {
+    x: at('x', pose.x + u * Math.cos(pose.angle)),
+    y: at('y', pose.y + u * Math.sin(pose.angle)),
+  }
+}
 
 // 받침 바닥이 닿는 칸, 길이와 폭 방향으로 0.25칸마다 잰 자리
 export const footprintCells = (pose: BarPose): Point[] => {

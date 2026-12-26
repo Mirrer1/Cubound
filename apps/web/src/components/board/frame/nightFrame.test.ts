@@ -3,14 +3,15 @@ import { describe, expect, it } from 'vitest'
 import {
   type NightHold,
   guideNightOf,
+  isSlowDawn,
   nightDisplay,
   nightHold,
   nightScene,
   nightVeils,
 } from './nightFrame'
 import { SKULL, skullTouch } from './skullFrame'
-import { NIGHT_STAGE, nightAt as at } from './testStages'
-import { durationOf } from './timeFrame'
+import { NIGHT_STAGE, nightAt as at, hookShot } from './testStages'
+import { durationOf, hookShotOf } from './timeFrame'
 import type { GameEvent, Stage } from '@/game/types'
 
 describe('nightDisplay', () => {
@@ -419,5 +420,30 @@ describe('nightVeils 1수 전 막', () => {
     ])
 
     expect(veils?.front.transition).toBe(`opacity ${veils?.seconds}s ease-out 0s`)
+  })
+})
+
+describe('갈고리가 나간 어둠 마지막 수', () => {
+  const dawn = (moves: number) =>
+    hookShot('right', { moves, skulls: [{ x: 2, y: 2 }] }, { id: '23-1' })
+
+  it('갈고리가 돌아온 뒤 걷는 해골과 함께 어둠이 걷힌다', () => {
+    const { prev, game, events } = dawn(7)
+    const veils = nightVeils(prev, game, events)!
+    const { times } = hookShotOf(events)!
+
+    expect(events.some((e) => e.type === 'skullWalked')).toBe(true)
+    expect(veils.field).toMatchObject({ from: 1, to: 0, delay: times.end })
+    expect(veils.field.delay + veils.field.seconds).toBeCloseTo(durationOf(events))
+    expect(isSlowDawn(game, events)).toBe(true)
+  })
+
+  it('어둠이 이어지는 수와 걷는 해골이 없는 수는 늦추지 않는다', () => {
+    const dark = dawn(5)
+    const alone = hookShot('right', { moves: 7 }, { id: '23-1' })
+
+    expect(isSlowDawn(dark.game, dark.events)).toBe(false)
+    expect(isSlowDawn(alone.game, alone.events)).toBe(false)
+    expect(nightVeils(alone.prev, alone.game, alone.events)?.field).toMatchObject({ delay: 0 })
   })
 })

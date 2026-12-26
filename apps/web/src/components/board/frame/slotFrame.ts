@@ -6,6 +6,7 @@ import {
   type NightCell,
   bridgeLight,
   cubeCover,
+  draggedCover,
   mixVeil,
   movingBoxCover,
   movingKegCover,
@@ -82,6 +83,7 @@ export interface SlotFrame {
   sinkCovers: MovingCover[]
   tramCovers: MovingCover[] // 움직이는 발판, to는 발판을 그리는 칸
   skullCovers: MovingCover[] // 걸어가거나 밀려 가는 해골, to는 가는 칸
+  dragCovers: MovingCover[] // 갈고리에 끌려오는 것, to는 앉는 칸
   covers: MovingCover[] // 바닥 막에서 모양을 잘라 내는 지나가는 것 모두
   climbFrom: Point | null // 이 수에 큐브가 사다리를 타고 떠나는 칸
   pushedTo: Point | null // 이 수에 상자가 밀려 오는 칸
@@ -168,11 +170,21 @@ export const slotFrame = ({
   const movingFrame = scene.box && scene.boxFrames.find((frame) => same(frame.to, scene.box!.to))
   const boxCover =
     night && movingFrame ? movingBoxCover(night, movingFrame, scene.box!, events) : null
-  const kegCover = night && scene.kegFrame ? movingKegCover(night, scene.kegFrame) : null
+  const pushedKeg = scene.kegFrames.find((frame) => !frame.dragged)
+  const kegCover = night && pushedKeg ? movingKegCover(night, pushedKeg) : null
   const playerCover = night ? cubeCover(night, prevGame, game, scene) : null
   const sinkCovers = night && night.sink < 1 ? sinkingBoxCovers(night, game) : []
   const tramCovers = night ? scene.tramFrames.map((frame) => tramCover(night, frame)) : []
-  const skullCovers = night ? scene.skullFrames.map((frame) => movingSkullCover(night, frame)) : []
+  const skullCovers = night
+    ? scene.skullFrames
+        .filter((frame) => !frame.dragged)
+        .map((frame) => movingSkullCover(night, frame, scene.hook !== null))
+    : []
+  const dragCovers = night
+    ? [...scene.boxFrames, ...scene.kegFrames, ...scene.skullFrames].flatMap((frame) =>
+        frame.dragged ? [draggedCover(night, frame.to, frame.dragged)] : [],
+      )
+    : []
   const climb = events.find((e) => e.type === 'climbed' && e.via === 'ladder')
   const push = events.find((e) => e.type === 'pushed')
   return {
@@ -194,9 +206,16 @@ export const slotFrame = ({
     sinkCovers,
     tramCovers,
     skullCovers,
-    covers: [boxCover, kegCover, playerCover, ...sinkCovers, ...tramCovers, ...skullCovers].flatMap(
-      (c) => (c ? [c] : []),
-    ),
+    dragCovers,
+    covers: [
+      boxCover,
+      kegCover,
+      playerCover,
+      ...sinkCovers,
+      ...tramCovers,
+      ...skullCovers,
+      ...dragCovers,
+    ].flatMap((c) => (c ? [c] : [])),
   }
 }
 

@@ -3,9 +3,9 @@ import { clamp01, easeIn, easeOut } from './curveFrame'
 import { FIRE } from './fireFrame'
 import { totalSeconds } from './pathFrame'
 import { SHADOW_SECONDS, fallProgress, shadowProgress, shadowSeconds } from './shadowFrame'
-import { SKULL, dawnAt, isLateDawn, nightfallAt } from './skullFrame'
+import { SKULL, dawnAt, isLateDawn, nightfallAt, walkFrom } from './skullFrame'
 import { swampTime } from './swampFrame'
-import { type SwampTime, durationOf, moveSeconds, playerSegments } from './timeFrame'
+import { type SwampTime, durationOf, hookShotOf, moveSeconds, playerSegments } from './timeFrame'
 import { type Veil, cubeArrived, nightLights, snap, veilMap } from './veilFrame'
 import { DARK_FROM, NIGHT_CYCLE, isDark, isNightStage, nightBeat, same } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
@@ -63,11 +63,21 @@ export const guideNightOf = (game: GameState, guideId: string | undefined): Game
 const shiftOf = (events: GameEvent[], swamp: SwampTime) => {
   const all = durationOf(events, swamp)
   const arrive = swamp.lead + totalSeconds(playerSegments(events)) + swamp.tail
-  const dawn = dawnAt(events, arrive)
+  const hook = hookShotOf(events)
+  const dawn = dawnAt(events, arrive, hook)
   if (dawn !== null) return { delay: dawn, seconds: SKULL.dawn }
+  const walk = hook && walkFrom(events, arrive, hook)
+  if (walk !== null) return { delay: walk, seconds: all - walk }
   const end = nightfallAt(events, arrive) ?? arrive
   return { delay: 0, seconds: end > 0 ? Math.min(all, end) : all }
 }
+
+// 해골이 걷기를 기다려 어둠이 늦게 걷히는 수
+export const isSlowDawn = (game: GameState, events: GameEvent[]) =>
+  isLateDawn(events) ||
+  (nightBeat(game) === 0 &&
+    hookShotOf(events) !== null &&
+    events.some((e) => e.type === 'skullWalked'))
 
 // 게임 화면 바탕색과 1수 전 막, 그 수의 움직임 동안 바뀌어 큐브 도착에 맞춰 끝남
 export const nightVeils = (prev: GameState | null, game: GameState, events: GameEvent[]) => {
@@ -167,7 +177,7 @@ export const nightScene = ({
 
   const lit = from === 'dark' || to === 'dark' || hold === 'lit'
   // 해골을 기다려 늦게 걷히는 수는 떠난 칸 빛을 끄는 예외
-  const lifting = to === 'light' && !isLateDawn(events)
+  const lifting = to === 'light' && !isSlowDawn(game, events)
   // 어둠이 내리는 수는 떠난 칸 빛 없는 수 끝 빛 배치, 어두워진 뒤 떠난 칸 빛이 늦게 꺼지는 넓은 빛 방지
   // 수 첫 장면은 앞 빛 배치, 빛 지도 바꾸기와 어둠 전환 시작이 한 장면에 겹치는 무거운 장면 방지
   const endLights = from !== 'dark' && to === 'dark' && t > 0

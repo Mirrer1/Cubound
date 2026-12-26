@@ -1,0 +1,26 @@
+import { type CheckContext, isObject } from './stageCheck'
+
+// 갈고리와 상호작용을 정하지 않은 요소, 한 판 금지
+const BANNED_ENTITIES: [string, string][] = [
+  ['warp', '짝 칸이'],
+  ['tram', '움직이는 발판이'],
+  ['vine', '덩굴이'],
+  ['seed', '씨앗이'],
+]
+
+export const checkHooks = ({ data, entities, add }: CheckContext) => {
+  if (!entities.some((e) => isObject(e) && e.type === 'hook')) {
+    if (isObject(data.rules) && data.rules.pierce === true) add('rules.pierce 판에 갈고리가 없다')
+    return
+  }
+
+  if (data.ice !== undefined) add('갈고리 판에 얼음이 있다')
+  if (data.swamp !== undefined) add('갈고리 판에 늪이 있다')
+  if (data.mushroom !== undefined) add('갈고리 판에 버섯이 있다')
+  if (data.water !== undefined) add('갈고리 판에 물이 있다')
+  if (data.shadow !== undefined) add('갈고리 판에 그림자 다리가 있다')
+  if (isObject(data.rules) && data.rules.wind !== undefined) add('갈고리 판에 바람이 있다')
+  BANNED_ENTITIES.forEach(([type, name]) => {
+    if (entities.some((e) => isObject(e) && e.type === type)) add(`갈고리 판에 ${name} 있다`)
+  })
+}

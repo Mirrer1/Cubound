@@ -26,13 +26,11 @@ export {
 } from './carryFrame'
 export {
   railDirsOf,
-  railsUnder,
   slidingCell,
   tramFacing,
   tramFramesOf,
   tramNext,
   tramProgress,
-  underWall,
 } from './tramFrame'
 export {
   type CubeFrame,
@@ -41,7 +39,7 @@ export {
   SLIDE_DEG,
   squashTransform,
 } from './cubeFrame'
-export { boardCells, cubeFirst } from './cellFrame'
+export { boardCells, drawOrderOf } from './cellFrame'
 export {
   CAP_TOP_IDLE,
   capsDisplay,
@@ -105,6 +103,7 @@ export type { Tram } from '@/game/types'
 export { coversRope, moorLooks, type TetherFrame, tetherFrames } from './tetherFrame'
 export { sceneFrame } from './sceneFrame'
 export { type CellLook, cellLook, sameCellLook } from './cellLookFrame'
+export { type HookPart } from './hookFrame'
 export { type FireKind, type FireLook } from './fireFrame'
 export {
   leanOf,
@@ -119,6 +118,7 @@ export { meltDisplay, type StoneFrame } from './iceStoneFrame'
 export { tideDisplay } from './tideFrame'
 export {
   guideNightOf,
+  isSlowDawn,
   nightDisplay,
   type NightHold,
   nightHold,
@@ -130,6 +130,7 @@ export {
   barVeils,
   bridgeLight,
   cubeCover,
+  litBetween,
   movingBoxCover,
   movingKegCover,
   nightCellOf,
@@ -137,7 +138,6 @@ export {
   stillBoxCover,
 } from './coverFrame'
 export { bridgeLooks, frontBoxCut, quietAmbient, sinkingNow } from './shadowFrame'
-export { isLateDawn } from './skullFrame'
 export {
   type BehindGoal,
   type ShadeLook,

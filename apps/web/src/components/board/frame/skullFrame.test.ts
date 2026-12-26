@@ -14,7 +14,7 @@ import {
   wriggleAt,
 } from './skullFrame'
 import { ridePhase, switchProgress } from './switchFrame'
-import { SKULL_STAGE } from './testStages'
+import { HOOK_STAGE, SKULL_STAGE, hookShot, onLine } from './testStages'
 import { NO_SWAMP, SWITCH_SECONDS, durationOf } from './timeFrame'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState } from '@/game/types'
@@ -532,6 +532,86 @@ describe('보스 해골 표시', () => {
     expect(skullLookOf(scene, { x: 2, y: 0 }).boss).toBe(true)
     expect(skullLookOf(scene, { x: 3, y: 0 }).boss).toBe(true)
     expect(skullLookOf(scene, { x: 4, y: 1 }).boss).toBe(false)
+  })
+})
+
+describe('갈고리에 끌려온 해골', () => {
+  const pulled = (...given: Parameters<typeof hookShot>) => {
+    const { prev, game, events, event, times } = hookShot(...given)
+    const at = (elapsed: number) =>
+      movingSkulls(
+        skullScene({
+          before: prev,
+          game,
+          events,
+          moving: true,
+          dropping: false,
+          t: 0.5,
+          elapsed,
+          arrive: 0,
+          hook: { event, times },
+        }),
+      )[0]
+    return { times, at }
+  }
+
+  it('떠서 오다 앉으며 갈라지고 다시 맞춰진다', () => {
+    const { times, at } = pulled('right', { skulls: [onLine('right', 4)] })
+    const hops = [times.down, (times.drag + times.seated) / 2, times.seated].map(
+      (s) => at(s).look.hop,
+    )
+
+    expect(hops[1]).toBe(8)
+    expect(at(times.drag)).toMatchObject({ x: 10, y: 6, look: { hop: 0, split: 0 } })
+    expect(at(times.seated)).toMatchObject({ x: 7, y: 6, look: { hop: 0 } })
+    expect(at(times.seated).look.split).toBeCloseTo(0.05)
+    expect(at(times.seated + SKULL.mend - 0.001).look.split).toBeCloseTo(0)
+  })
+
+  it('230에서 꿰인 해골은 갈고리가 빠진 뒤에 갈라지며 앉는다', () => {
+    const { times, at } = pulled(
+      'right',
+      { skulls: [onLine('right', 3)], boxes: [onLine('right', 5)] },
+      { rules: { pierce: true } },
+    )
+    const [land] = times.lands
+
+    expect(land).toBeGreaterThan(times.down)
+    expect(at(land).look).toMatchObject({ hop: 8, split: 0 })
+    expect(at(times.seats[0]).look.hop).toBe(0)
+    expect(at(times.seats[0]).look.split).toBeCloseTo(0.05)
+  })
+
+  it('낮은 칸에 떨어지는 해골은 떨어지는 층만큼 내려가 앉는다', () => {
+    const { times, at } = pulled(
+      'right',
+      { skulls: [onLine('right', 3)] },
+      {
+        heights: HOOK_STAGE.heights.map((row, y) =>
+          row.map((_, x) => (x === 7 && y === 6 ? 0 : 1)),
+        ),
+      },
+    )
+
+    expect(at(times.drag).level).toBe(1)
+    expect(at(times.seated)).toMatchObject({ level: 0, fromLevel: 1, toLevel: 0, ground: 1 })
+  })
+
+  it.each<[string, Partial<GameState>]>([
+    ['빈 줄', {}],
+    [
+      '같이 끌려간 막대가 있던 칸',
+      { bars: [{ ...onLine('right', 2, -1), dir: 'down', length: 3, level: 0, heat: null }] },
+    ],
+  ])('%s에 앉은 해골의 바닥 그림자는 멈춘 해골과 같다', (_, state) => {
+    const { times, at } = pulled(
+      'right',
+      { ...state, skulls: [onLine('right', 4)] },
+      { rules: { pierce: true } },
+    )
+
+    expect(at(times.drag).ground).toBe(1)
+    expect(at(times.seated).ground).toBe(1)
   })
 })
 

@@ -394,6 +394,14 @@ describe('guideRect', () => {
     expect(open.above).toBe(spanOf(createState(FLAT), MID).above)
   })
 
+  it('갈고리 칸은 서 있는 갈고리 꼭대기 27px까지 위만 늘린다', () => {
+    const stage: Stage = { ...FLAT, entities: [{ type: 'hook', x: 1, y: 1 }] }
+    const hook = spanOf(createState(stage), MID)
+    const flat = spanOf(createState(FLAT), MID)
+    expect(hook.above - flat.above).toBeCloseTo(27 - TILE.height / 2, 0)
+    expect(hook.below).toBe(flat.below)
+  })
+
   it('버섯은 칸이 아닌 갓 둘레만 감싸고 갓이 솟은 만큼 위로 늘린다', () => {
     const stage = { ...FLAT, mushroom: ['...', '.#.', '...'] }
     const rect = guideRect(createState(stage), MID)

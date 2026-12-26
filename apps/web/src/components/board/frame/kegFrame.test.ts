@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { dragsAt } from './hookTimeFrame'
 import {
   KEG,
   blastAt,
@@ -16,8 +17,8 @@ import {
   movingKeg,
 } from './kegFrame'
 import { WIND, totalSeconds } from './pathFrame'
-import { KEG_STAGE, blast } from './testStages'
-import { NO_SWAMP, durationOf, moveSeconds, playerSegments } from './timeFrame'
+import { KEG_STAGE, blast, hookShot, onLine } from './testStages'
+import { NO_SWAMP, durationOf, hookShotOf, moveSeconds, playerSegments } from './timeFrame'
 import { createState, move } from '@/game/rules'
 import type { GameEvent, GameState, Stage } from '@/game/types'
 
@@ -184,6 +185,32 @@ describe('kegLookOf', () => {
     expect(kegLookOf(scene, { x: 3, y: 1 }).on).toBe(false)
     expect(movingKeg(scene, { in: false, out: false })).toMatchObject({ to: { x: 3, y: 1 } })
     expect(movingKeg(sceneAt(prev, game, events, 0.3), { in: false, out: false })).toBeNull()
+  })
+
+  it('갈고리에 끌려온 화약통은 끌리기 전 심지를 잇고 움직이는 동안 도착 칸에 서지 않는다', () => {
+    const kegs = [{ ...onLine('right', 4), fuse: true, lit: 3 }]
+    const { prev, game, events } = hookShot('right', { kegs })
+    const shot = hookShotOf(events)!
+    const lookAt = (elapsed: number) =>
+      kegLookOf(
+        kegScene({
+          before: prev,
+          game,
+          events,
+          moving: true,
+          dropping: false,
+          t: elapsed / durationOf(events),
+          elapsed,
+          move: moveOf(events),
+          stepT: Math.min(1, elapsed / moveOf(events)),
+          drags: dragsAt(shot, elapsed),
+        }),
+        onLine('right', 1),
+      )
+
+    expect(lookAt(0)).toMatchObject({ on: false, cords: 3, ashTo: 3 })
+    expect(lookAt(shot.times.end - 0.001).on).toBe(false)
+    expect(lookAt(shot.times.end)).toMatchObject({ on: true, cords: 2 })
   })
 
   it('심지는 한 수마다 끝 마디가 타서 줄어든다', () => {

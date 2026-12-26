@@ -1,7 +1,7 @@
 import { TILE } from './iso'
 import { barCells, same, waterLevel } from './rules'
 import { eachMove } from './solver'
-import type { GameState, Point, Stage } from './types'
+import type { GameEvent, GameState, Point, Stage } from './types'
 
 // 서 있는 높이 standHeight의 한 층짜리 물체를 화면에서 가리는 앞쪽 칸들
 export const occludingCells = (
@@ -56,7 +56,7 @@ export const fadedCells = (
   const { boxes, leaningLadders, player } = game
   return [
     ...occludingCells(shown, cubeCell, cubeLevel, boxes),
-    // 큐브에서 멀리 떨어져 저 혼자 벽에 묻히는 상자와 얼음 돌과 화약통과 해골과 메운 바닥, 물에 뜬 것은 윗면보다 한 층 넘게 높은 벽 기준
+    // 큐브에서 멀리 떨어져 저 혼자 벽에 묻히는 상자와 얼음 돌과 화약통과 해골과 갈고리와 메운 바닥, 물에 뜬 것은 윗면보다 한 층 넘게 높은 벽 기준
     ...boxes.flatMap((b, i) =>
       objectCells(
         shown,
@@ -75,9 +75,11 @@ export const fadedCells = (
     ),
     // 납작한 메운 바닥은 바로 앞 칸이 두 층 이상 높을 때 가림 기준
     ...filled.flatMap((p) => objectCells(shown, p, shown[p.y][p.x] + 1, boxes)),
-    ...[...game.kegs, ...game.skulls].flatMap((p) =>
-      objectCells(shown, p, shown[p.y][p.x] + 1, boxes),
-    ),
+    ...[
+      ...game.kegs,
+      ...game.skulls,
+      ...game.stage.entities.filter((e) => e.type === 'hook'),
+    ].flatMap((p) => objectCells(shown, p, shown[p.y][p.x] + 1, boxes)),
     ...game.bars.flatMap((bar) =>
       barCells(bar).flatMap((c) => objectCells(shown, c, bar.level + 1, boxes)),
     ),
@@ -138,16 +140,23 @@ export const hiddenObjects = (stage: Stage): Hidden[] => {
     .sort((a, b) => b.px - a.px)
 }
 
+// 밀거나 갈고리로 끌어 상자가 메운 칸
+const fillsOf = (events: GameEvent[]): Point[] =>
+  events.flatMap((e) => {
+    if (e.type === 'pushed') return e.result === 'filled' ? [e.to] : []
+    if (e.type !== 'hooked') return []
+    return e.pulls.flatMap((p) => (p.kind === 'box' && p.result === 'filled' ? [p.to] : []))
+  })
+
 // 닿을 수 있는 모든 상태에서 상자로 메운 칸이 그 순간 앞쪽 높은 칸에 가리는 경우, 한도를 넘으면 null
 export const hiddenFills = (stage: Stage, { maxStates = 1_000_000 } = {}): Hidden[] | null => {
   const found = new Map<string, Hidden>()
   const done = eachMove(
     stage,
     ({ heights }, events) => {
-      for (const e of events) {
-        if (e.type !== 'pushed' || e.result !== 'filled') continue
-        for (const hidden of covers(heights, 'fill', e.to, heights[e.to.y][e.to.x])) {
-          const key = `${e.to.x},${e.to.y},${hidden.cover.x},${hidden.cover.y}`
+      for (const p of fillsOf(events)) {
+        for (const hidden of covers(heights, 'fill', p, heights[p.y][p.x])) {
+          const key = `${p.x},${p.y},${hidden.cover.x},${hidden.cover.y}`
           if ((found.get(key)?.px ?? 0) < hidden.px) found.set(key, hidden)
         }
       }

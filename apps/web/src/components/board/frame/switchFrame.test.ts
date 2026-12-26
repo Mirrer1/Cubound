@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { movingBox } from './boxFrame'
 import { KEG, kegStart } from './kegFrame'
 import { passDip, pressProgress, ridePhase, switchCells, switchProgress } from './switchFrame'
-import { LIFT_STAGE, SLIDE_SWITCH_STAGE } from './testStages'
-import { NO_SWAMP, SWITCH_SECONDS, durationOf, moveSeconds } from './timeFrame'
+import { LIFT_STAGE, SLIDE_SWITCH_STAGE, hookShot, onLine } from './testStages'
+import { NO_SWAMP, SWITCH_SECONDS, durationOf, hookShotOf, moveSeconds } from './timeFrame'
 import { createState, isLiftRaised, move } from '@/game/rules'
-import type { GameEvent, Stage } from '@/game/types'
+import type { GameEvent, Point, Stage } from '@/game/types'
 
 describe('switchProgress', () => {
   const push = () => {
@@ -249,5 +249,60 @@ describe('ridePhase', () => {
         ridePhase(state, events, { x: 3, y: 0 }, t, NO_SWAMP),
       )
     }
+  })
+})
+
+describe('갈고리가 나가는 수의 스위치', () => {
+  // switches에 이어진 문이 있는 판에서 넷째 칸 상자를 끄는 수
+  const pull = (switches: Point[]) => {
+    const { events } = hookShot(
+      'right',
+      { boxes: [onLine('right', 4)] },
+      {
+        entities: [
+          { type: 'hook', x: 6, y: 6 },
+          ...switches.map((p) => ({ type: 'switch' as const, ...p, target: 'a' })),
+          { type: 'door', x: 0, y: 3, id: 'a' },
+        ],
+      },
+    )
+    const { times } = hookShotOf(events)!
+    const total = durationOf(events)
+    return {
+      times,
+      door: (pressed: boolean, now: number) =>
+        switchProgress(events, switches, pressed, now / total),
+      plate: (p: Point, pressed: boolean, now: number) =>
+        pressProgress(events, p, pressed, now / total),
+    }
+  }
+
+  it('끌려온 상자가 앉으며 스위치가 눌리고 그때부터 문이 열린다', () => {
+    const at = onLine('right', 1)
+    const { times, door, plate } = pull([at])
+
+    expect(plate(at, true, times.seated - 0.07)).toBe(0)
+    expect(plate(at, true, times.seated)).toBeCloseTo(1)
+    expect(door(true, times.seated)).toBeCloseTo(0)
+    expect(door(true, times.seated + SWITCH_SECONDS)).toBeCloseTo(1)
+  })
+
+  it('끌려간 상자가 떠나며 스위치가 풀리고 다 앉은 때부터 문이 닫힌다', () => {
+    const at = onLine('right', 4)
+    const { times, door, plate } = pull([at])
+
+    expect(plate(at, false, times.drag)).toBeCloseTo(0)
+    expect(plate(at, false, times.drag + 0.06)).toBeCloseTo(1)
+    expect(door(false, times.seated)).toBeCloseTo(0)
+    expect(door(false, times.seated + SWITCH_SECONDS)).toBeCloseTo(1)
+  })
+
+  it('큐브가 떠나 닫히는 문은 갈고리를 안 기다리고, 둘 다 떠나면 늦은 쪽부터 닫힌다', () => {
+    const own = pull([onLine('right', -1)])
+    const both = pull([onLine('right', -1), onLine('right', 4)])
+
+    expect(own.door(false, 0.15)).toBeCloseTo(0.5)
+    expect(own.door(false, SWITCH_SECONDS)).toBeCloseTo(1)
+    expect(both.door(false, both.times.seated)).toBeCloseTo(0)
   })
 })

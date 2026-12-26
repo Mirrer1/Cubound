@@ -1,4 +1,5 @@
 import {
+  AIM,
   BAR,
   BAR_HEIGHT,
   type BarPiece,
@@ -10,6 +11,7 @@ import {
 } from '../view'
 import { type Chain, clamp01, easeIn, lerp, moveEase, smooth } from './curveFrame'
 import { FIRE } from './fireFrame'
+import { type HookShot, LIFT, dragSpots, dragsAt, isDragged } from './hookTimeFrame'
 import { DROP, type KegScene, kegDrop } from './kegFrame'
 import {
   SECONDS,
@@ -350,6 +352,17 @@ export const barEnd = (events: GameEvent[]) => {
   )
 }
 
+// 끌려온 막대가 앉은 뒤 처지거나 다리로 내려앉기까지 끝나는 초
+export const pulledBarEnd = ({ event, times }: HookShot) =>
+  Math.max(
+    0,
+    ...event.pulls.flatMap((pull, i) =>
+      pull.kind === 'bar'
+        ? [times.seats[i] + (pull.bridge ? SINK_SECONDS : pull.tip ? TIP.tail : 0)]
+        : [],
+    ),
+  )
+
 const shoveAt = (events: GameEvent[], subject: 'player' | 'box') => {
   const at = events.findIndex((e) => e.type === 'barStretched' && e.shoved?.subject === subject)
   const start = forgeStart(events)
@@ -435,6 +448,7 @@ interface BarView {
   ride: (p: Point) => number // 그 칸 발판이 오르내리는 진행도
   cube: { x: number; y: number }
   sinkAt?: (x: number, y: number) => number // 무너지는 칸이 내려앉은 화면 거리
+  hook?: HookShot | null
 }
 
 // 양 끝 칸이 내려앉은 만큼 낮추고 더 꺼진 끝으로 기운 모습, 이미 처진 막대와 다리 제외
@@ -479,6 +493,43 @@ const crackTilt = (
 
 // 밀리는 막대의 기울기가 앞 자리에서 풀리고 새 자리에서 생기는 구간, 끝 칸 가운데가 경계를 넘는 절반에 수평
 const TILT_EDGE = 0.5
+
+// 갈고리에 끌려오는 막대, 뜨며 수평이 되고 앉은 뒤 처지거나 다리로 내려앉음, 안 끌리는 막대는 null
+const pulledPose = (
+  { before, game, elapsed, hook, sinkAt = () => 0 }: BarView,
+  index: number,
+): BarPose | null => {
+  const at = hook?.event.pulls.findIndex((pull) => pull.kind === 'bar' && pull.bar === index) ?? -1
+  const pull = hook?.event.pulls[at]
+  if (!hook || pull?.kind !== 'bar' || !isDragged(pull)) return null
+  const dragged = dragsAt(hook, elapsed)[at]
+  const { lift, turn, land, seat } = dragged
+  const spots = dragSpots(dragged)
+  const [tail, head] = [spots[0], spots[spots.length - 1]]
+  const from = restPose(before, pull.from)
+  const to = restPose(game, pull.to)
+  const up = smooth(clamp01((elapsed - hook.times.drag) / LIFT.rise))
+  const landed = smooth(clamp01((elapsed - land) / (seat - land)))
+  const sink = pull.bridge ? smooth(clamp01((elapsed - seat) / SINK_SECONDS)) : 0
+  const axis = AIM[hook.event.direction].u === 0 ? 'y' : 'x'
+  const pose: BarPose = {
+    ...from,
+    x: (tail.x + head.x) / 2,
+    y: (tail.y + head.y) / 2,
+    angle: from.angle + turn,
+    length: lerp(from.length, to.length, landed),
+    inset: lerp(from.inset, to.inset, sink),
+    z: from.z + lift - BAR_HEIGHT * sink,
+    sag:
+      elapsed < seat
+        ? blendSag(from.sag, null, up)
+        : blendSag(null, to.sag, smooth(clamp01((elapsed - seat) / TIP.tail))),
+    ...(AIM[pull.from.dir][axis === 'x' ? 'u' : 'v'] === 0 ? { front: axis } : {}),
+  }
+  return elapsed < land
+    ? crackTilt(pose, sinkAt, from, 1 - up)
+    : crackTilt(pose, sinkAt, to, landed)
+}
 
 const stretchedIn = (events: GameEvent[], index: number) =>
   events.some((e) => e.type === 'barStretched' && e.bar === index)
@@ -603,7 +654,15 @@ export const barScene = (view: BarView) => {
 
     let pose: BarPose
     const push = pushed ? moveEase(clamp01(elapsed / pushSeconds(pushed)), chain) : 0
-    if (pushed) {
+    const pulled = moving ? pulledPose(view, i) : null
+    // 갈고리가 나가 있는 동안은 한 덩이 막대가 갈고리를 덮지 않게 칸 조각
+    const caught =
+      moving &&
+      !!view.hook &&
+      elapsed < view.hook.times.end &&
+      view.hook.event.pulls.some((pull) => pull.kind === 'bar' && pull.bar === i)
+    if (pulled) pose = pulled
+    else if (pushed) {
       const sink = smooth(clamp01((elapsed - pushSeconds(pushed)) / SINK_SECONDS))
       pose = pushPose(before, game, pushed, push, sink)
       if (pushed.tip) {
@@ -634,7 +693,7 @@ export const barScene = (view: BarView) => {
       pose = blendPose(pose, final, grow)
       // 늘어나는 동안 칸 경계 이음매가 비치지 않는 한 덩이
       if (grow > 0 && grow < 1) pose = { ...pose, hold: frontCell(footprintCells(pose)) }
-    } else if (moving && !pushed) {
+    } else if (moving && !pushed && !pulled) {
       const q = settleProgress(view, [...barCells(was), ...barCells(bar)])
       const blasts = view.keg.blasts.filter((b) => barCells(was).some((c) => has(b.lowered, c)))
       const blasted = blasts.length > 0
@@ -673,7 +732,7 @@ export const barScene = (view: BarView) => {
           : crackTilt(pose, view.sinkAt, toRest, into)
     } else if (view.sinkAt) {
       onCracks = onCrack(pose, view.sinkAt)
-      pose = crackTilt(pose, view.sinkAt)
+      if (!pulled) pose = crackTilt(pose, view.sinkAt)
     }
 
     // 늘어난 수 끝에도 남는 달궈짐, 다음 수 동안 식는 빛
@@ -685,8 +744,9 @@ export const barScene = (view: BarView) => {
           ? 1 - smooth(t)
           : 0
     // 크게 기운 막대와 내려앉은 칸에 걸친 막대는 칸 조각 이음매가 비치니 한 덩이
-    const tilted = pose.sag && !pose.turn && !pose.hold && Math.abs(pose.sag.angle) > BAR.sag + 0.01
-    if (onCracks && !pose.hold)
+    const tilted =
+      pose.sag && !pose.turn && !pose.hold && !caught && Math.abs(pose.sag.angle) > BAR.sag + 0.01
+    if (onCracks && !pose.hold && !caught)
       pose = {
         ...pose,
         turn: undefined,
@@ -702,7 +762,9 @@ export const barScene = (view: BarView) => {
       opacity: 1,
       heat,
       waiting: bar.heat !== null,
-      ends: { from: barEnds(restPose(before, was)), to: barEnds(final) },
+      ends: pulled
+        ? { from: barEnds(pulled), to: barEnds(pulled) }
+        : { from: barEnds(restPose(before, was)), to: barEnds(final) },
       tips: tipsOf(pose),
       level: bar.level,
       fall:

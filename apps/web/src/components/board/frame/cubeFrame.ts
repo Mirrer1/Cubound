@@ -33,7 +33,15 @@ import { shadowProgress } from './shadowFrame'
 import { wriggleAt } from './skullFrame'
 import { inSwamp, swampTime } from './swampFrame'
 import { ridePhase } from './switchFrame'
-import { durationOf, moveSeconds, playerSegments, rises, warpAt } from './timeFrame'
+import {
+  blastMove,
+  durationOf,
+  hookShotOf,
+  moveSeconds,
+  playerSegments,
+  rises,
+  warpAt,
+} from './timeFrame'
 import { carriedBy, carryOf, frontOf, slideFront, slidingCell, tramProgress } from './tramFrame'
 import { windLean, windSpan } from './windFrame'
 import { TILE } from '@/game/iso'
@@ -85,7 +93,7 @@ const pathFrame = (
 
   const swamp = swampTime(prev, game)
   // 폭발에 밀려나는 수는 내 이동 뒤 터지는 순간까지 기다렸다 밀려 가는 길
-  const move = moveSeconds(events, swamp) - swamp.lead
+  const move = blastMove(events, swamp) - swamp.lead
   const segments = blastSegments(
     events,
     shoveSegments(events, playerSegments(events)),
@@ -239,9 +247,9 @@ const pathFrame = (
             : hopped
               ? hopAngle(cells, gone * cells)
               : (Math.PI / 2) * p,
-      // 솟는 수와 내려앉은 칸에 들어선 수는 이동이 끝나면 들어선 칸, 앞 칸에 가리는 순서
+      // 솟는 수와 내려앉은 칸에 들어선 수, 갈고리가 나가는 수는 이동이 끝나면 들어선 칸, 앞 칸에 가리는 순서
       cell:
-        (rises(events) || crackSunk(game, event.to)) && p >= 1
+        (rises(events) || crackSunk(game, event.to) || hookShotOf(events)) && p >= 1
           ? event.to
           : flying
             ? flying.cell

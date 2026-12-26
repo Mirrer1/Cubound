@@ -72,7 +72,7 @@ describe('fillingCellKey', () => {
 })
 
 describe('heightNow', () => {
-  const view = { heights: [[0, 1]], before: { heights: [[0, -1]] }, fillingKey: '1-0' }
+  const view = { heights: [[0, 1]], before: { heights: [[0, -1]] }, fillingKeys: '1-0' }
 
   it('메우는 중이라 아직 구덩이로 그리는 칸은 앞 높이를 쓴다', () => {
     expect(heightNow(view, 1, 0)).toBe(-1)
@@ -80,7 +80,7 @@ describe('heightNow', () => {
 
   it('나머지 칸은 지금 높이를 쓰고 맵 밖은 없다', () => {
     expect(heightNow(view, 0, 0)).toBe(0)
-    expect(heightNow({ ...view, fillingKey: null }, 1, 0)).toBe(1)
+    expect(heightNow({ ...view, fillingKeys: '' }, 1, 0)).toBe(1)
     expect(heightNow(view, 0, 5)).toBeUndefined()
   })
 })
@@ -91,7 +91,7 @@ describe('wallHeight', () => {
   const base = {
     heights: [[0, 2, -1]],
     before: { heights: [[0, 1, -1]] },
-    fillingKey: null,
+    fillingKeys: '',
     vineFrame: new Map<string, VineFrame>(),
     railDirs: new Map<string, string>(),
   }
@@ -126,7 +126,7 @@ describe('wallHeight', () => {
     const filling = { ...base, heights: [[0, 0, -1]], before: { heights: [[0, -1, -1]] } }
 
     expect(wallHeight(filling, 1, 0)).toBe(0)
-    expect(wallHeight({ ...filling, fillingKey: '1-0' }, 1, 0)).toBe(-1)
+    expect(wallHeight({ ...filling, fillingKeys: '1-0' }, 1, 0)).toBe(-1)
   })
 })
 

@@ -1,6 +1,6 @@
 import { clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
 import { same } from './pathFrame'
-import { type SwampTime, crackLeave, durationOf } from './timeFrame'
+import { type SwampTime, crackLeave, crackSpans, durationOf, hookShotOf } from './timeFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { barCells } from '@/game/rules'
 import type { Bar, GameEvent, GameState, Point } from '@/game/types'
@@ -133,8 +133,9 @@ export interface CrackView {
   before: Pick<GameState, 'cracks'>
   crackPhase: number
   phaseAt?: (p: Point) => number // 칸마다 닳기 시작하는 때가 다른 수의 칸별 진행도
+  wearAt?: (p: Point) => number | null // 한 수에 닳고 무너지기까지 하는 칸의 앞쪽 닳는 진행도
   shaking?: Point[] // 다 닳은 채 새로 올라선 것이 있어 흔들리는 칸
-  shakePhase?: number
+  shakePhase?: (p: Point) => number
 }
 
 // 다 닳은 칸이 흔들리는 세기와 왕복 횟수
@@ -143,26 +144,31 @@ const SHAKE = { px: 2, times: 1.5 }
 // 흔들리는 칸의 그 순간 위아래 거리, 부드럽게 잦아듦
 const shakeAt = (view: CrackView, p: Point) => {
   if (!view.shaking?.some((q) => same(q, p))) return 0
-  const u = view.shakePhase ?? 0
+  const u = view.shakePhase?.(p) ?? 0
   return SHAKE.px * Math.sin(u * Math.PI * 2 * SHAKE.times) * (1 - smooth(u))
 }
 
-export const phaseOf = (view: CrackView, p: Point) => view.phaseAt?.(p) ?? view.crackPhase
+// 그 칸의 그 순간 모습, 한 수에 닳고 무너지는 칸은 다 닳은 모습을 거치는 차례
+export const crackAt = (view: CrackView, p: Point) => {
+  const was = crackLeft(view.before, p)
+  const left = crackLeft(view.game, p)
+  const wear = view.wearAt?.(p) ?? null
+  if (wear !== null && wear < 1) return crackFrame(was, 0, wear)
+  return crackFrame(wear === null ? was : 0, left, view.phaseAt?.(p) ?? view.crackPhase)
+}
 
 // 이 수에 무너지는 칸의 남은 진하기, 그 칸 쪽 구덩이 벽도 같은 진하기
 export const crumbleShown = (view: CrackView, p: Point) => {
   const was = crackLeft(view.before, p)
   const left = crackLeft(view.game, p)
-  return was >= 0 && left < 0 ? crackFrame(was, left, phaseOf(view, p)).opacity : 1
+  return was >= 0 && left < 0 ? crackAt(view, p).opacity : 1
 }
 
 // 닳을수록 내려앉는 무너지는 칸, 그 위에 선 것도 같은 만큼 하강
 export const sinkAt = (view: CrackView, p: Point) => {
   const left = crackLeft(view.game, p)
   const was = crackLeft(view.before, p)
-  return Math.max(left, was) >= 0
-    ? crackSink(crackFrame(was, left, phaseOf(view, p)).stage) + shakeAt(view, p)
-    : 0
+  return Math.max(left, was) >= 0 ? crackSink(crackAt(view, p).stage) + shakeAt(view, p) : 0
 }
 
 // 칸 사이를 지나는 동안은 앞뒤 칸의 내려앉은 양을 섞은 값
@@ -180,11 +186,23 @@ export const standSink = (view: CrackView, x: number, y: number) => {
 export const crackProgress = (events: GameEvent[], t: number, swamp?: SwampTime, at?: Point) =>
   crackPhases(events, t, swamp)(at)
 
-// 칸마다 닳는 진행도, 그 수 길이는 한 번만 계산
+// 칸마다 닳는 진행도, 그 수 길이는 한 번만 계산, 갈고리가 나가 길어진 수는 제 닳는 시간 동안
 export const crackPhases = (events: GameEvent[], t: number, swamp?: SwampTime) => {
   const total = durationOf(events, swamp)
+  const hooked = hookShotOf(events) !== null
   return (at?: Point) => {
-    const leave = crackLeave(events, at)
-    return total <= leave ? 1 : clamp01((t * total - leave) / (total - leave))
+    const spans = hooked && at ? crackSpans(events, at) : null
+    const { from, to } = spans?.gone ?? spans?.wear ?? { from: crackLeave(events, at), to: total }
+    return to <= from ? 1 : clamp01((t * total - from) / (to - from))
+  }
+}
+
+// 갈고리가 나가는 수에 끌려와 앉자마자 걸어 나간 칸이 무너지기 전에 닳는 진행도, 그 밖의 칸은 null
+export const crackWears = (events: GameEvent[], t: number, swamp?: SwampTime) => {
+  if (!hookShotOf(events)) return undefined
+  const now = t * durationOf(events, swamp)
+  return (at: Point) => {
+    const { wear, gone } = crackSpans(events, at)
+    return wear && gone ? clamp01((now - wear.from) / (wear.to - wear.from)) : null
   }
 }

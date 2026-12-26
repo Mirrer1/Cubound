@@ -4,6 +4,7 @@ import { checkCracks } from './crackCheck'
 import { checkEntities } from './entityCheck'
 import { checkFire } from './fireCheck'
 import { checkGuides } from './guideCheck'
+import { checkHooks } from './hookCheck'
 import { checkIce } from './iceCheck'
 import { checkIceStones } from './iceStoneCheck'
 import { checkKegs } from './kegCheck'
@@ -56,6 +57,7 @@ export const validateStage = (data: unknown): ValidateResult => {
   checkBars(ctx)
   checkShadow(ctx)
   checkSkulls(ctx)
+  checkHooks(ctx)
   checkBest(ctx)
   checkRules(ctx)
   checkGuides(ctx)

@@ -8,6 +8,7 @@ import { fillingCellKey } from './fillFrame'
 import { sceneFrame } from './sceneFrame'
 import { swampTime } from './swampFrame'
 import {
+  HOOK_STAGE,
   KEG_STAGE,
   LIFT_STAGE,
   SLUICE_STAGE,
@@ -15,7 +16,10 @@ import {
   TRAM_STAGE,
   WHIRL_STAGE,
   blast,
+  carved,
   lastMove,
+  onLine,
+  shootHook,
 } from './testStages'
 import { SLUICE, durationOf, sluiceStart } from './timeFrame'
 import { NO_TRAIL } from './trailFrame'
@@ -80,15 +84,15 @@ const looks = (
   })
   const railDirs = railDirsOf(trams)
   const vines = vineLooks(game)
-  const fillingKey = fillingCellKey(scene.box, events, vines)
-  const cells = boardCells(game.heights, scene.before.heights, railDirs, vines, fillingKey)
+  const fillingKeys = fillingCellKey(scene.box, events, vines) ?? ''
+  const cells = boardCells(game.heights, scene.before.heights, railDirs, vines, fillingKeys)
   const lookOf = cellLook({
     stage: game.stage,
     game,
     events,
     t,
     swampSeconds,
-    fillingKey,
+    fillingKeys,
     railDirs,
     scene,
     ambient,
@@ -111,6 +115,7 @@ describe('cellLook', () => {
       ladder: { leaning: '' },
       device: { entity: null },
       box: false,
+      hook: { on: false },
     })
     expect(over.overlay).toBe(false)
   })
@@ -510,6 +515,48 @@ describe('cellLook 꼬리 불', () => {
 
     expect(looks(lit).get('0-0')!.look.trail).toEqual({ flame: 1, pool: 1, mark: 0, lit: true })
     expect([...looks(walked).values()].every(({ look }) => look.trail === NO_TRAIL)).toBe(true)
+  })
+})
+
+describe('cellLook 갈고리', () => {
+  it('서 있는 갈고리 칸은 덧그림 없이 갈고리만 켠다', () => {
+    const { look, over } = looks(createState(HOOK_STAGE)).get('6-6')!
+
+    expect(look.hook).toEqual({ on: true, out: false, behind: false })
+    expect([over.overlay, over.hook]).toEqual([false, null])
+  })
+
+  it('갈고리가 나가 있는 동안 빈 받침 칸과 사슬이 지나는 칸을 덧그린다', () => {
+    const { game, prev, events } = shootHook('left', { boxes: [onLine('left', 4)] })
+    const seen = looks(game, prev, events, 0.55)
+
+    expect(seen.get('6-6')!.look.hook.out).toBe(true)
+    expect(['6-6', '5-6', '4-6'].map((key) => seen.get(key)!.over.hook !== null)).toEqual([
+      true,
+      true,
+      true,
+    ])
+    expect(['6-6', '5-6', '4-6'].map((key) => seen.get(key)!.over.overlay)).toEqual([
+      true,
+      true,
+      true,
+    ])
+    expect(seen.get('6-7')!.over.hook).toBeNull()
+  })
+
+  it.each<[Direction, boolean]>([
+    ['right', true],
+    ['down', false],
+    ['left', true],
+    ['up', false],
+  ])('%s 벽에 막혀 들썩이는 큐브보다 갈고리를 먼저 그리는지는 %s', (direction, behind) => {
+    const stage = { ...HOOK_STAGE, ...carved(direction, { 1: 1 }) }
+    const prev = { ...createState(stage), player: { x: 6, y: 6 } }
+    const { state: game, events } = move(prev, direction)
+    const drawn = [0.2, 0.4, 0.6].map((t) => looks(game, prev, events, t).get('6-6')!)
+
+    expect(events.map((e) => e.type)).toEqual(['blocked'])
+    expect(drawn.some(({ look }) => look.hook.behind)).toBe(behind)
   })
 })
 

@@ -1,9 +1,11 @@
 import { AIM, SKULL_REST, type SkullPose } from '../view'
-import { bridgedAt } from './barFrame'
+import { bridgedAt, pulledBarEnd } from './barFrame'
 import { clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
+import { type HookShot, dragCell, dragsAt, isDragged } from './hookTimeFrame'
 import { has, same } from './pathFrame'
 import { restartDrop, restartDuration } from './restartFrame'
-import { barCells, grabbers, standHeight } from '@/game/rules'
+import { TILE } from '@/game/iso'
+import { barCells, grabbers, rawHeight, standHeight } from '@/game/rules'
 import type { Direction, GameEvent, GameState, Point } from '@/game/types'
 
 // 해골 연출 초, 뜀 px, 다가앉는 칸, 큐브가 물드는 몫
@@ -43,6 +45,16 @@ const HELD_EYE = 1.45
 type Walked = Extract<GameEvent, { type: 'skullWalked' }>
 type Pushed = Extract<GameEvent, { type: 'skullPushed' }>
 
+// 갈고리에 걸린 해골, index는 걸린 차례
+interface Dragged {
+  type: 'skullDragged'
+  from: Point
+  to: Point
+  drop: number
+  hook: HookShot
+  index: number
+}
+
 // 시각마다 값을 이은 선, 처음 앞과 끝 뒤는 끝 값
 const track = (s: number, keys: [number, number][]) => {
   if (s <= keys[0][0]) return keys[0][1]
@@ -64,7 +76,8 @@ const landOf = (e: Pushed) =>
   e.result === 'fell' ? SKULL.drop + SKULL.perLayer * ((e.drop ?? 1) - 1) : SKULL.slide
 
 interface Motion {
-  event: Walked | Pushed
+  event: Walked | Pushed | Dragged
+  since: number // 이 구간으로 그리기 시작하는 때, 끌려온 뒤 걷는 해골은 다시 맞춰진 때
   start: number
   end: number
 }
@@ -73,13 +86,47 @@ interface Motion {
 const doorWaitOf = ({ from, to }: Walked) =>
   to.x + to.y > from.x + from.y ? SKULL.doorOpen : SKULL.doorWait
 
+// 갈고리에 걸린 해골은 갈고리가 받침에 꽂힐 때까지 제자리에서도 움직이는 그림
+const dragsOf = (hook: HookShot | null, pushes: Motion[]): Motion[] =>
+  (hook?.event.pulls ?? []).flatMap((pull, index) =>
+    hook && pull.kind === 'skull'
+      ? [
+          {
+            event: {
+              type: 'skullDragged',
+              from: pull.from,
+              to: pull.to,
+              drop: pull.drop ?? 0,
+              hook,
+              index,
+            },
+            since: pushes.find((m) => same(m.event.to, pull.from))?.end ?? 0,
+            start: hook.times.drag,
+            end: Math.max(
+              hook.times.end,
+              isDragged(pull) ? hook.times.seats[index] + SKULL.mend : 0,
+            ),
+          },
+        ]
+      : [],
+  )
+
+// 갈고리가 나가는 수에 해골이 걷거나 붙잡아도 되는 때, 나가지 않는 수는 0
+const readyAt = (hook: HookShot | null, drags: Motion[]) =>
+  hook ? Math.max(hook.times.end, pulledBarEnd(hook), ...drags.map((m) => m.end)) : 0
+
 // 해골마다 이번 수에 움직이는 구간, 큐브가 연 문으로 드는 걸음이 있으면 다 같이 문이 열린 뒤
 // 해골이 연 문으로 드는 해골은 앞서 걸은 해골이 다 닿고 문이 열린 뒤, 그 빈자리로 드는 해골도 같은 때
-const motionsOf = (events: GameEvent[], arrive: number): Motion[] => {
+const motionsOf = (events: GameEvent[], arrive: number, hook: HookShot | null = null): Motion[] => {
+  const pushes = events.flatMap<Motion>((e) =>
+    e.type === 'skullPushed' ? [{ event: e, since: 0, start: 0, end: landOf(e) + SKULL.mend }] : [],
+  )
+  const drags = dragsOf(hook, pushes)
+  const opened = hook?.event.pulls.some(isDragged) ? hook.times.seated : arrive
   const walkFrom = Math.max(
-    0,
+    readyAt(hook, drags),
     ...events.flatMap((e) =>
-      e.type === 'skullWalked' && e.opened && !e.bySkull ? [arrive + doorWaitOf(e)] : [],
+      e.type === 'skullWalked' && e.opened && !e.bySkull ? [opened + doorWaitOf(e)] : [],
     ),
   )
   const walks: Motion[] = []
@@ -92,12 +139,16 @@ const motionsOf = (events: GameEvent[], arrive: number): Motion[] => {
           bridgedAt(events, e.to),
           walks.find((w) => same(w.event.from, e.to))?.start ?? 0,
         )
-    walks.push({ event: e, start, end: start + walkSeconds(e.rise) })
+    const since = drags.find((m) => same(m.event.to, e.from))?.end ?? 0
+    walks.push({ event: e, since, start, end: start + walkSeconds(e.rise) })
   }
-  const pushes = events.flatMap<Motion>((e) =>
-    e.type === 'skullPushed' ? [{ event: e, start: 0, end: landOf(e) + SKULL.mend }] : [],
-  )
-  return [...pushes, ...walks]
+  return [...pushes, ...drags, ...walks]
+}
+
+// 해골이 걷기 시작하는 가장 이른 때, 걷는 해골이 없으면 null
+export const walkFrom = (events: GameEvent[], arrive: number, hook: HookShot | null) => {
+  const walks = motionsOf(events, arrive, hook).filter((m) => m.event.type === 'skullWalked')
+  return walks.length === 0 ? null : Math.min(...walks.map((m) => m.start))
 }
 
 const SKULL_EVENTS = new Set([
@@ -111,7 +162,12 @@ const SKULL_EVENTS = new Set([
 
 // 해골 연출이 있는 수
 export const isSkullMove = (events: GameEvent[]) =>
-  events.some((e) => SKULL_EVENTS.has(e.type) || (e.type === 'blocked' && e.skull))
+  events.some(
+    (e) =>
+      SKULL_EVENTS.has(e.type) ||
+      (e.type === 'blocked' && e.skull) ||
+      (e.type === 'hooked' && e.pulls.some((pull) => pull.kind === 'skull')),
+  )
 
 // 어둠이 내리며 붙잡는 수에 어둠이 다 내리고 해골이 고개를 돌리기 시작하는 때
 export const nightfallAt = (events: GameEvent[], arrive: number) =>
@@ -122,27 +178,42 @@ export const isLateDawn = (events: GameEvent[]) =>
   events.some((e) => e.type === 'skullWalked' && e.dawn)
 
 // 그 수에 해골이 다 걷고 어둠이 걷히기 시작하는 때
-export const dawnAt = (events: GameEvent[], arrive: number) =>
-  isLateDawn(events) ? Math.max(...motionsOf(events, arrive).map((m) => m.end)) + SKULL.pause : null
+export const dawnAt = (events: GameEvent[], arrive: number, hook: HookShot | null = null) =>
+  isLateDawn(events)
+    ? Math.max(...motionsOf(events, arrive, hook).map((m) => m.end)) + SKULL.pause
+    : null
 
 // 붙잡기가 시작하는 때, 큐브가 다 오고 붙잡는 해골도 다 와서 고개를 돌린 뒤
-const grabFromOf = (events: GameEvent[], arrive: number) => {
+const grabFromOf = (events: GameEvent[], arrive: number, hook: HookShot | null = null) => {
   const grab = events.find((e) => e.type === 'grabbed')
   if (grab?.type !== 'grabbed') return null
-  const ends = motionsOf(events, arrive)
+  const motions = motionsOf(events, arrive, hook)
+  const drags = motions.filter((m) => m.event.type === 'skullDragged')
+  const ends = motions
     .filter((m) => has(grab.at, m.event.to))
-    .map((m) => (m.event.type === 'skullPushed' ? landOf(m.event) + SKULL.turn : m.end))
-  return Math.max(arrive, (nightfallAt(events, arrive) ?? 0) + SKULL.turn, ...ends)
+    .map((m) =>
+      m.event.type === 'skullPushed'
+        ? landOf(m.event) + SKULL.turn
+        : m.event.type === 'skullDragged'
+          ? m.event.hook.times.seats[m.event.index] + SKULL.turn
+          : m.end,
+    )
+  return Math.max(
+    arrive,
+    readyAt(hook, drags),
+    (nightfallAt(events, arrive) ?? 0) + SKULL.turn,
+    ...ends,
+  )
 }
 
 // arrive는 큐브가 제 길을 다 간 때
-export const skullEnd = (events: GameEvent[], arrive: number) => {
+export const skullEnd = (events: GameEvent[], arrive: number, hook: HookShot | null = null) => {
   if (!isSkullMove(events)) return 0
-  const grab = grabFromOf(events, arrive)
-  const dawn = dawnAt(events, arrive)
+  const grab = grabFromOf(events, arrive, hook)
+  const dawn = dawnAt(events, arrive, hook)
   return Math.max(
     0,
-    ...motionsOf(events, arrive).map((m) => m.end),
+    ...motionsOf(events, arrive, hook).map((m) => m.end),
     dawn === null ? 0 : dawn + SKULL.dawn,
     grab === null ? 0 : grab + SKULL.grab,
     ...events.map((e) =>
@@ -159,11 +230,17 @@ export const skullEnd = (events: GameEvent[], arrive: number) => {
   )
 }
 
-// 해골이 그 칸에 닿는 때와 떠나는 때
-export const skullTouch = (events: GameEvent[], p: Point, arrive: number) => {
+// 해골이 제 발로 걷거나 큐브에 밀려 그 칸에 닿는 때와 떠나는 때
+export const skullTouch = (
+  events: GameEvent[],
+  p: Point,
+  arrive: number,
+  hook: HookShot | null = null,
+) => {
   let at: number | null = null
   let leave: number | null = null
-  for (const { event, start, end } of motionsOf(events, arrive)) {
+  for (const { event, start, end } of motionsOf(events, arrive, hook)) {
+    if (event.type === 'skullDragged') continue
     const pushed = event.type === 'skullPushed'
     if (same(event.from, p)) leave = start + (pushed ? SKULL.touch : 0)
     if (same(event.to, p)) at = pushed ? landOf(event) : end
@@ -180,6 +257,7 @@ interface SkullView {
   t: number
   elapsed: number // 이동이 시작한 뒤로 흐른 초
   arrive: number // 큐브가 제 길을 다 간 때
+  hook?: HookShot | null
   ride?: (p: Point) => number // 그 칸 발판이 오르내린 몫 0~1
 }
 
@@ -193,6 +271,7 @@ export const skullScene = ({
   t,
   elapsed,
   arrive,
+  hook = null,
   ride = () => 0,
 }: SkullView) => {
   const live = moving && !dropping
@@ -204,8 +283,8 @@ export const skullScene = ({
     dropping,
     t,
     s: live ? elapsed : Infinity,
-    motions: live ? motionsOf(events, arrive) : [],
-    grabFrom: live ? grabFromOf(events, arrive) : null,
+    motions: live ? motionsOf(events, arrive, hook) : [],
+    grabFrom: live ? grabFromOf(events, arrive, hook) : null,
     ride,
     restore: dropping
       ? smooth(clamp01((t * restartDuration(game.boxes.length, game.stones.length)) / 0.24))
@@ -365,6 +444,19 @@ const isGlided = ({ game, grabFrom }: SkullScene, { event, end }: Motion) =>
 
 const isBoss = (state: GameState, p: Point) => state.skulls.some((s) => s.boss && same(s, p))
 
+// 이 수에 끌려와 p에 앉은 해골
+const draggedTo = ({ motions }: SkullScene, p: Point) =>
+  motions.flatMap(({ event }) =>
+    event.type === 'skullDragged' && same(event.to, p) ? [event] : [],
+  )[0]
+
+// p에서 움직이기 시작하는 해골이 보던 쪽, 끌려온 해골과 밀린 해골은 그 전 칸 기준
+const startGaze = (scene: SkullScene, p: Point) => {
+  const from = draggedTo(scene, p)?.from ?? p
+  const pushed = scene.motions.find((m) => m.event.type === 'skullPushed' && same(m.event.to, from))
+  return gazeOf(scene.before, pushed?.event.from ?? from)
+}
+
 const standingLook = (scene: SkullScene, p: Point): SkullLook => {
   const { before, game, events, dropping, s } = scene
   const now = has(game.skulls, p)
@@ -384,7 +476,7 @@ const standingLook = (scene: SkullScene, p: Point): SkullLook => {
     return { ...REST, lift: drop.lift, opacity: drop.opacity }
   }
   if (!now) return NO_SKULL
-  const motion = scene.motions.find((m) => same(m.event.to, p))
+  const motion = scene.motions.findLast((m) => same(m.event.to, p))
   if (motion && s < motion.end) return NO_SKULL
 
   const face = faceToward(p, game.player)
@@ -403,7 +495,10 @@ const standingLook = (scene: SkullScene, p: Point): SkullLook => {
   }
   if (released) return releaseLook(face, s)
   if (grabbed) {
-    const heading = motion ? AIM[face].angle : swing(gazeOf(before, p), face, turnAt(scene))
+    const heading =
+      motion && motion.event.type !== 'skullDragged'
+        ? AIM[face].angle
+        : swing(startGaze(scene, p), face, turnAt(scene))
     const glided = motion !== undefined && isGlided(scene, motion)
     return grabLook(face, heading, s - (scene.grabFrom ?? 0), glided)
   }
@@ -441,18 +536,73 @@ export interface SkullFrame {
   pushed: boolean
   boss: boolean
   look: SkullLook
+  cell?: Point // 갈고리에 걸린 해골을 그리는 칸
 }
 
 // 막대 다리는 칸보다 좁아 해골 그림자 제외
 export const skullGround = (state: GameState, p: Point) =>
   state.bars.some((bar) => has(barCells(bar), p)) ? 0 : 1
 
+// 갈고리에 걸린 해골, 보던 쪽 그대로 떠서 오다 앉으며 갈라졌다 다시 맞춰지는 모습
+const draggedFrame = (scene: SkullScene, event: Dragged): SkullFrame => {
+  const { from, to, drop, hook, index } = event
+  const { x, y, lift, land, seat } = dragsAt(hook, scene.s)[index]
+  const fromLevel = standHeight(scene.before, from)
+  const level = fromLevel + Math.min(0, lift) / TILE.layer
+  const grabbed = scene.events.some((e) => e.type === 'grabbed' && has(e.at, to))
+  const face = faceToward(to, scene.game.player)
+  const gaze = startGaze(scene, to)
+  const heading = swing(gaze, grabbed ? face : gaze, grabbed ? turnAt(scene) : 0)
+  const cell = dragCell({ x, y })
+  const back = { x: Math.floor(x + 1e-6), y: Math.floor(y + 1e-6) }
+  // 구덩이, 다른 높이 바닥, 그대로 놓인 막대 다리는 그림자 제외
+  const groundAt = (p: Point) =>
+    rawHeight(scene.before, p) === Math.round(level)
+      ? Math.max(skullGround(scene.before, p), skullGround(scene.game, p))
+      : 0
+  const frac = level - Math.floor(level)
+  return {
+    x,
+    y,
+    from,
+    to,
+    level,
+    fromLevel,
+    toLevel: fromLevel - drop,
+    sunk: level < fromLevel,
+    low: false,
+    waiting: false,
+    ground:
+      (1 - clamp01(4 * Math.min(frac, 1 - frac))) *
+      lerp(groundAt(back), groundAt(cell), x - back.x + (y - back.y)),
+    pushed: false,
+    boss: isBoss(scene.before, from),
+    look: {
+      ...(grabbed ? grabLook(face, heading, scene.s - (scene.grabFrom ?? 0), false) : REST),
+      heading,
+      hop: Math.max(0, lift),
+      split: same(from, to)
+        ? 0
+        : track(scene.s, [
+            [land, 0],
+            [seat, 0.05],
+            [seat + SKULL.mend, 0],
+          ]),
+    },
+    cell,
+  }
+}
+
 const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
   const { event, start } = motion
+  if (event.type === 'skullDragged') return draggedFrame(scene, event)
   const grabbed = scene.events.some((e) => e.type === 'grabbed' && has(e.at, event.to))
   const glided = grabbed && isGlided(scene, motion)
   const s = scene.s - start
-  const fromLevel = standHeight(scene.before, event.from)
+  const seat = draggedTo(scene, event.from)
+  const fromLevel = seat
+    ? standHeight(scene.before, seat.from) - seat.drop
+    : standHeight(scene.before, event.from)
   const pushed = event.type === 'skullPushed'
   const toLevel = pushed
     ? fromLevel - (event.result === 'fell' ? (event.drop ?? 1) : 0)
@@ -494,7 +644,7 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
     }
   }
   const heading = swing(
-    gazeOf(scene.before, event.from),
+    startGaze(scene, event.from),
     gazeOf(scene.game, event.to),
     pushed ? turnAt(scene) : smooth(clamp01(s / SKULL.turn)),
   )
@@ -531,7 +681,7 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
 // 걸어가거나 밀려 가는 해골들의 지금 자리, 화면 뒤쪽 해골부터 그리는 순서
 export const movingSkulls = (scene: SkullScene): SkullFrame[] =>
   scene.motions
-    .filter((m) => scene.s < m.end)
+    .filter((m) => scene.s >= m.since && scene.s < m.end)
     .map((m) => frameOf(scene, m))
     .sort((a, b) => a.x + a.y - (b.x + b.y))
 

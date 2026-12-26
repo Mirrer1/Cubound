@@ -15,7 +15,7 @@ const points = (list: Point[]) =>
     .sort()
     .join(' ')
 
-// 탐색용 판은 보스 제한만 뺀 판, 늪이 깊어지는 것과 버섯이 시드는 것과 덩굴이 굳는 것과 씨앗이 계속 솟는 것과 바람과 마개와 녹는 얼음과 갑문과 밀물과 삼키는 불과 타는 짐과 달군 쇠와 꼬리 불은 유지
+// 탐색용 판은 보스 제한만 뺀 판, 늪이 깊어지는 것과 버섯이 시드는 것과 덩굴이 굳는 것과 씨앗이 계속 솟는 것과 바람과 마개와 녹는 얼음과 갑문과 밀물과 삼키는 불과 타는 짐과 달군 쇠와 꼬리 불과 꿰뚫는 갈고리는 유지
 // 제한이 너무 작을 때도 진짜 최소 이동 수를 얻는 방법
 export const forSearch = (stage: Stage): Stage => {
   const {
@@ -32,6 +32,7 @@ export const forSearch = (stage: Stage): Stage => {
     burnBox,
     forge,
     trail,
+    pierce,
   } = stage.rules ?? {}
   return {
     ...stage,
@@ -48,7 +49,8 @@ export const forSearch = (stage: Stage): Stage => {
       devour ||
       burnBox ||
       forge ||
-      trail
+      trail ||
+      pierce
         ? {
             swampDeepen,
             mushroomWither,
@@ -63,6 +65,7 @@ export const forSearch = (stage: Stage): Stage => {
             burnBox,
             forge,
             trail,
+            pierce,
           }
         : undefined,
   }
@@ -137,15 +140,18 @@ const stateKey = (state: GameState, deep = true) => {
     ...(state.stage.rules?.trail
       ? [state.trail.map(({ x, y, left }) => `${x},${y},${left}`).join(' ')]
       : []),
-    // 화약통 자리와 심지 남은 수, 같은 칸이 여러 번 깎인 높이
+    // 화약통 자리와 심지 남은 수
     ...(state.stage.entities.some((e) => e.type === 'keg')
       ? [
           state.kegs
             .map(({ x, y, fuse, lit }) => `${x},${y},${fuse ? lit : '-'}`)
             .sort()
             .join(' '),
-          filled.map(({ x, y }) => `${state.heights[y][x]}`).join(' '),
         ]
+      : []),
+    // 화약통에 여러 번 깎이거나 갈고리마다 다르게 메워지는 칸의 높이
+    ...(state.stage.entities.some((e) => e.type === 'keg' || e.type === 'hook')
+      ? [filled.map(({ x, y }) => `${state.heights[y][x]}`).join(' ')]
       : []),
     ...(state.trams.length > 0
       ? [state.trams.map(({ at, dir }) => `${at}${dir > 0 ? '+' : '-'}`).join(' ')]

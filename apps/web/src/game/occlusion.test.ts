@@ -187,6 +187,26 @@ describe('hiddenFills', () => {
     expect(hiddenFills({ ...PIT, heights, entities: [] })).toEqual([])
   })
 
+  it('갈고리로 끌어 메운 칸도 앞쪽 높은 칸이 가리면 찾고 끌려와 앉기만 한 칸은 세지 않는다', () => {
+    const stage: Stage = {
+      ...PIT,
+      heights: [
+        [0, 0, -1, 0],
+        [0, 0, 4, 0],
+      ],
+      goal: { x: 0, y: 1 },
+      entities: [
+        { type: 'hook', x: 1, y: 0 },
+        { type: 'box', x: 3, y: 0 },
+      ],
+    }
+
+    expect(hiddenFills(stage)).toEqual([
+      { kind: 'fill', target: { x: 2, y: 0, h: 0 }, cover: { x: 2, y: 1, h: 4 }, px: 94 },
+    ])
+    expect(hiddenFills({ ...stage, heights: [[0, 0, 0, 0], stage.heights[1]] })).toEqual([])
+  })
+
   it('탐색 한도를 넘으면 null', () => {
     expect(hiddenFills(PIT, { maxStates: 1 })).toBeNull()
   })
@@ -234,6 +254,13 @@ describe('fadedCells', () => {
       x: 3,
       y: 3,
     })
+  })
+
+  it('큐브에서 먼 갈고리도 상자처럼 가리는 앞 칸을 모은다', () => {
+    const state = createState({ ...STAGE, entities: [{ type: 'hook', x: 2, y: 2 }] })
+
+    expect(fadedCells(raise([[3, 3, 3]]), { x: 0, y: 0 }, 0, state, [])).toEqual([{ x: 3, y: 3 }])
+    expect(fadedCells(raise([[3, 3, 2]]), { x: 0, y: 0 }, 0, state, [])).toEqual([])
   })
 
   it('큐브에서 먼 막대도 칸마다 상자처럼 가리는 앞 칸을 모은다', () => {

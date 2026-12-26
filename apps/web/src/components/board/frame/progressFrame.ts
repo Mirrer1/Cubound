@@ -1,5 +1,4 @@
 import { clamp01, smooth } from './curveFrame'
-import { totalSeconds } from './pathFrame'
 import {
   FREEZE_SECONDS,
   NO_SWAMP,
@@ -9,12 +8,12 @@ import {
   type SwampTime,
   durationOf,
   moveSeconds,
-  playerSegments,
   rises,
+  shakeStart,
   sluiceStart,
   tapSeconds,
 } from './timeFrame'
-import type { GameEvent, GameState } from '@/game/types'
+import type { GameEvent, GameState, Point } from '@/game/types'
 
 const lengths = new WeakMap<GameEvent[], Map<string, number>>()
 
@@ -28,10 +27,14 @@ const lengthOf = (events: GameEvent[], swamp: SwampTime) => {
 }
 
 // 흔들림 진행도, 흔들리지 않는 수는 0
-export const shakeProgress = (events: GameEvent[], t: number, swamp: SwampTime = NO_SWAMP) => {
+export const shakeProgress = (
+  events: GameEvent[],
+  t: number,
+  swamp: SwampTime = NO_SWAMP,
+  at?: Point,
+) => {
   if (!events.some((e) => e.type === 'cracked' && e.worn)) return 0
-  const start = totalSeconds(playerSegments(events))
-  return clamp01((t * lengthOf(events, swamp) - start) / SHAKE_SECONDS)
+  return clamp01((t * lengthOf(events, swamp) - shakeStart(events, at)) / SHAKE_SECONDS)
 }
 
 // 물이 바뀌는 수의 꼭지, 수면, 새로 잠긴 칸이 어는 진행도, 드러나는 칸이 녹는 진행도와 그 뒤 돌 밑 판이 녹는 진행도, 물이 그대로인 수는 모두 1

@@ -10,11 +10,13 @@ import {
   pickUpProgress,
   rollingTilt,
 } from './carryFrame'
-import { barClip, crackClip, crackPhases, crackProgress, standSink } from './crackFrame'
+import { barClip, crackClip, crackPhases, crackProgress, crackWears, standSink } from './crackFrame'
 import { SLIDE_DEG, playerFrame, squashTransform } from './cubeFrame'
 import { type Chain, easeOut, smooth } from './curveFrame'
 import { fireScene } from './fireFrame'
 import { lockRect, stepRects } from './guideFrame'
+import { hookScene } from './hookFrame'
+import { dragFade, pulledFrames } from './hookTimeFrame'
 import { slideChain } from './iceFrame'
 import {
   iceCovers,
@@ -26,7 +28,7 @@ import {
   stoneFrames,
   thawingBoxes,
 } from './iceStoneFrame'
-import { kegScene, movingKeg } from './kegFrame'
+import { kegLookOf, kegScene, movingKeg } from './kegFrame'
 import { mushroomFrames } from './mushroomFrame'
 import { boxPath, cellsOf, has, hopCells, playerPath, same, totalSeconds } from './pathFrame'
 import { elapsedAt, shakeProgress, stepProgress } from './progressFrame'
@@ -37,7 +39,7 @@ import { fadeLanes, sluiceScene, tapFronts } from './sluiceFrame'
 import { boxSink, swampFrame } from './swampFrame'
 import { ridePhase } from './switchFrame'
 import { moorLooks, ropeMaskArea, tetherFrames } from './tetherFrame'
-import { type SwampTime, moveSeconds, playerSegments, pullStart } from './timeFrame'
+import { type SwampTime, blastMove, hookShotOf, playerSegments, pullStart } from './timeFrame'
 import { trailScene } from './trailFrame'
 import {
   behindCube,
@@ -86,7 +88,7 @@ export const sceneFrame = ({
   events,
   prevEvents,
   t,
-  chain,
+  chain: linked,
   restarting,
   swampSeconds,
   trams,
@@ -99,6 +101,12 @@ export const sceneFrame = ({
   const moving = t < 1 && prevGame !== null
   const before = moving ? prevGame : game
   const dropping = restarting && t < 1
+  const shot = moving && !dropping ? hookShotOf(events) : null
+  // 갈고리가 나간 수는 큐브가 멈춰 서서 끝나 앞뒤 수와 이어 붙이기 제외
+  const chain = {
+    in: linked.in && hookShotOf(prevEvents) === null,
+    out: linked.out && shot === null,
+  }
 
   const { stage, heights, boxes } = game
   // 재시작은 처음 자리에 새로 내려앉는 것이라 넘기지 않는 앞 상태
@@ -177,8 +185,10 @@ export const sceneFrame = ({
     : undefined
   // 버섯으로 나는 상자는 내려앉기 전까지 떠나기 전 자리 기준 가림
   const boxFlying = box !== null && boxPath(events).some((e) => hopCells(e) > 0)
-  const fadeGame = boxFlying ? { ...game, boxes: before.boxes } : game
-  const fadeFilled = boxFlying ? filled.filter((p) => !same(p, box.to)) : filled
+  const drag = dragFade(shot, elapsedAt(events, swampSeconds, t), before)
+  const fadeGame = { ...game, ...(boxFlying && { boxes: before.boxes }), ...drag.lists }
+  const landing = boxFlying ? [box.to, ...drag.to] : drag.to
+  const fadeFilled = filled.filter((p) => !has(landing, p))
   const faded = [
     ...(flight
       ? fadedCells(shown, flight.from, standHeight(before, flight.from), fadeGame, fadeFilled)
@@ -236,8 +246,9 @@ export const sceneFrame = ({
   const shaking = phaseAt
     ? events.flatMap((e) => (e.type === 'cracked' && e.worn ? [e.at] : []))
     : []
-  const shakePhase = shakeProgress(events, t, swampSeconds)
-  const crackView = { game, before, crackPhase, phaseAt, shaking, shakePhase }
+  const shakePhase = (p: Point) => shakeProgress(events, t, swampSeconds, p)
+  const wearAt = phaseAt && crackWears(events, t, swampSeconds)
+  const crackView = { game, before, crackPhase, phaseAt, wearAt, shaking, shakePhase }
   const fire = fireScene({
     before,
     game,
@@ -263,6 +274,19 @@ export const sceneFrame = ({
     elapsed: fire.elapsed,
   })
 
+  const hook =
+    shot &&
+    hookScene({
+      shot,
+      now: fire.elapsed,
+      stage,
+      heights: before.heights,
+      sinkAt: (x, y) => standSink(crackView, x, y),
+    })
+  // 같은 수에 밀리는 동안은 미는 연출 몫
+  const pulledOf = (kind: 'box' | 'keg', pushed: { to: Point } | null) =>
+    hook ? pulledFrames(hook, kind).filter((frame) => !(pushed && same(pushed.to, frame.from))) : []
+
   const keg = kegScene({
     before,
     game,
@@ -272,7 +296,8 @@ export const sceneFrame = ({
     t,
     stepT,
     elapsed: fire.elapsed,
-    move: moveSeconds(events, swampSeconds) - swampSeconds.lead,
+    move: blastMove(events, swampSeconds) - swampSeconds.lead,
+    drags: hook?.drags,
   })
   const pushedKeg = movingKeg(keg, slideChain(events, chain))
   const kegFront =
@@ -280,21 +305,42 @@ export const sceneFrame = ({
     (pushedKeg.event.type === 'slid' && cellsOf(pushedKeg.event) > 1
       ? slideFront(pushedKeg.event, pushedKeg.gone * cellsOf(pushedKeg.event))
       : frontOf(pushedKeg.event.from, pushedKeg.event.to))
-  const kegScreen = pushedKeg && toScreen({ x: pushedKeg.x, y: pushedKeg.y }, pushedKeg.level)
-  const kegFrame = pushedKeg &&
-    kegScreen &&
-    kegFront && {
-      x: kegScreen.x,
-      y: kegScreen.y + standSink(crackView, pushedKeg.x, pushedKeg.y),
-      clip: crackClip(crackView, before.heights, pushedKeg.x, pushedKeg.y),
-      to: pushedKeg.to,
-      from: pushedKeg.event.from,
-      grid: { x: pushedKeg.x, y: pushedKeg.y }, // 어둠 덮개 세기를 고르는 지금 자리(칸 좌표)
-      level: pushedKeg.level,
-      look: pushedKeg.look,
-      // 앞쪽 높은 칸에서 뒤 칸으로 떨어지는 동안은 뒤 칸 순서, 떠난 칸 턱에 가리는 화약통
-      cell: pushedKeg.sunk && same(kegFront, pushedKeg.event.from) ? pushedKeg.event.to : kegFront,
+  const kegFrames = [
+    ...(pushedKeg && kegFront
+      ? [
+          {
+            ...pushedKeg,
+            lift: 0,
+            dragged: null,
+            from: pushedKeg.event.from,
+            // 앞쪽 높은 칸에서 뒤 칸으로 떨어지는 동안은 뒤 칸 순서, 떠난 칸 턱에 가리는 화약통
+            cell:
+              pushedKeg.sunk && same(kegFront, pushedKeg.event.from)
+                ? pushedKeg.event.to
+                : kegFront,
+          },
+        ]
+      : []),
+    ...pulledOf('keg', pushedKeg).map((frame) => ({
+      ...frame,
+      dragged: { x: frame.x, y: frame.y, level: frame.level },
+      look: { ...kegLookOf(keg, frame.to), on: true },
+    })),
+  ].map(({ x, y, level, lift, dragged, to, from, look, cell }) => {
+    const screen = toScreen({ x, y }, level)
+    return {
+      x: screen.x,
+      y: screen.y + standSink(crackView, x, y) - lift,
+      clip: crackClip(crackView, before.heights, x, y),
+      to,
+      from,
+      grid: { x, y }, // 어둠 덮개 세기를 고르는 지금 자리(칸 좌표)
+      level,
+      dragged,
+      look,
+      cell,
     }
+  })
 
   const skull = skullScene({
     before,
@@ -305,6 +351,7 @@ export const sceneFrame = ({
     t,
     elapsed: fire.elapsed,
     arrive: moving && game.skulls.length > 0 ? totalSeconds(playerSegments(events)) : 0,
+    hook: shot,
     ride: (p) => ridePhase(game, events, p, t, swampSeconds),
   })
   const skullFrames = movingSkulls(skull).map((frame) => {
@@ -320,6 +367,7 @@ export const sceneFrame = ({
       level: frame.level,
       fromLevel: frame.fromLevel,
       toLevel: frame.toLevel,
+      dragged: frame.cell ? { x: frame.x, y: frame.y, level: frame.level } : null,
       ground: frame.ground,
       pushed: frame.pushed,
       boss: frame.boss,
@@ -328,11 +376,12 @@ export const sceneFrame = ({
       // 앞쪽 높은 칸으로 오르는 동안은 윗면에 닿을 때까지 뒤 칸 순서, 도착 칸 옆면에 가리는 해골
       // 앞쪽 문이 다 내려가기를 기다리는 동안도 뒤 칸 순서, 높은 문에 가리는 해골
       cell:
-        frame.sunk && same(front, frame.from)
+        frame.cell ??
+        (frame.sunk && same(front, frame.from)
           ? frame.to
           : (frame.low || frame.waiting) && same(front, frame.to)
             ? frame.from
-            : front,
+            : front),
     }
   })
 
@@ -386,6 +435,7 @@ export const sceneFrame = ({
     ride: (p) => ridePhase(game, events, p, t, swampSeconds),
     cube,
     sinkAt: (x, y) => standSink(crackView, x, y),
+    hook: shot,
   })
   const cubeFaces = rollingCubeFaces(
     cube.x,
@@ -424,6 +474,7 @@ export const sceneFrame = ({
   const bowl = box ? bowlLift(stage, box.x, box.y) : 0
   const boxFrames = boxFramesOf({
     box,
+    pulled: pulledOf('box', box),
     sinkingBox,
     tramFrames,
     boxes,
@@ -527,7 +578,9 @@ export const sceneFrame = ({
     trail,
     brazier,
     keg,
-    kegFrame,
+    kegFrames,
+    hook,
+    hooks: stage.entities.filter((e) => e.type === 'hook'),
     skull,
     skullFrames,
     cubeTint: game.skulls.length > 0 ? cubeTint(skull) : 0,

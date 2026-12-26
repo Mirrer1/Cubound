@@ -223,15 +223,17 @@ export const walkSkulls = (before: GameState, state: GameState): MoveResult => {
 
 const sideOf = (from: Point, to: Point) => SIDES.find((side) => same(step(from, side), to))
 
-// 걷는 해골은 가는 쪽, 붙잡은 해골은 큐브 쪽, 나머지는 밀려도 밝아져도 보던 쪽
+// 걷는 해골은 가는 쪽, 붙잡은 해골은 큐브 쪽, 나머지는 밀려도 끌려도 밝아져도 보던 쪽
 export const gazeSkulls = (state: GameState, events: GameEvent[]): GameState => {
   if (state.skulls.length === 0) return state
 
   const holding = grabbers(state)
+  const pulls = events.flatMap((e) => (e.type === 'hooked' ? e.pulls : []))
   const gazes = state.skulls.flatMap((s) => {
     const walked = events.find((e) => e.type === 'skullWalked' && same(e.to, s))
     const pushed = events.find((e) => e.type === 'skullPushed' && same(e.to, s))
-    const was = pushed?.type === 'skullPushed' ? pushed.from : s
+    const hung = pulls.find((p) => same(p.to, s))
+    const was = pushed?.type === 'skullPushed' ? pushed.from : (hung?.from ?? s)
     const direction = holding.some((h) => same(h, s))
       ? sideOf(s, state.player)
       : walked?.type === 'skullWalked'

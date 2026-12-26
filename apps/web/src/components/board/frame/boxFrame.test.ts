@@ -376,6 +376,7 @@ describe('boxFramesOf', () => {
   const view = (over: Partial<Parameters<typeof boxFramesOf>[0]>) =>
     boxFramesOf({
       box: null,
+      pulled: [],
       sinkingBox: null,
       tramFrames: [],
       boxes: [],
@@ -394,7 +395,38 @@ describe('boxFramesOf', () => {
 
   it('밀리는 상자는 그 순간 화면 자리에서 떠오른 만큼 올려 그린다', () => {
     expect(view({ box: BOX })).toEqual([
-      { x: pushed.x, y: pushed.y - TILE.layer - 5, to: BOX.to, cell: BOX.cell, clip: null },
+      {
+        x: pushed.x,
+        y: pushed.y - TILE.layer - 5,
+        to: BOX.to,
+        cell: BOX.cell,
+        clip: null,
+        dragged: null,
+      },
+    ])
+  })
+
+  it('갈고리에 끌려오는 상자는 몇 개든 뜨거나 내려간 만큼 옮겨 그린다', () => {
+    const low = { ...BOX, x: 0, to: { x: 0, y: 0 }, cell: { x: 0, y: 0 }, lift: -12 }
+    const at = toScreen({ x: 0, y: 0 }, 1)
+
+    expect(view({ pulled: [BOX, low] })).toEqual([
+      {
+        x: pushed.x,
+        y: pushed.y - TILE.layer - 5,
+        to: BOX.to,
+        cell: BOX.cell,
+        clip: null,
+        dragged: { x: 1.5, y: 0, level: 1 },
+      },
+      {
+        x: at.x,
+        y: at.y - TILE.layer + 12,
+        to: low.to,
+        cell: low.cell,
+        clip: null,
+        dragged: { x: 0, y: 0, level: 1 },
+      },
     ])
   })
 
@@ -430,7 +462,7 @@ describe('boxFramesOf', () => {
     const tram = { x: 40, y: 50, to: { x: 3, y: 0 }, cell: { x: 3, y: 0 } }
 
     expect(view({ tramFrames: [tram], boxes: [{ x: 3, y: 0 }] })).toEqual([
-      { x: 40, y: 50 - TILE.layer, to: tram.to, cell: tram.cell, clip: null },
+      { x: 40, y: 50 - TILE.layer, to: tram.to, cell: tram.cell, clip: null, dragged: null },
     ])
   })
 

@@ -1023,3 +1023,31 @@ describe('restoreSession 해골', () => {
     expect(restoreSession({ ...session, skulls: [{ x: 9, y: 0 }] }, LURE_STAGE)).toBeNull()
   })
 })
+
+describe('restoreSession 갈고리', () => {
+  // 갈고리 (1,0)이 앞의 구덩이를 상자로 메우고 해골과 화약통과 막대를 끌어오는 판
+  const HOOK_STAGE: Stage = {
+    version: 1,
+    id: '23-10',
+    heights: [[1, 1, -1, 1, 1, 1, 1, 1, 1]],
+    start: { x: 0, y: 0 },
+    goal: { x: 8, y: 0 },
+    entities: [
+      { type: 'hook', x: 1, y: 0 },
+      { type: 'box', x: 3, y: 0 },
+      { type: 'skull', x: 4, y: 0 },
+      { type: 'keg', x: 5, y: 0 },
+      { type: 'bar', x: 6, y: 0, axis: 'x' },
+    ],
+    rules: { pierce: true },
+  }
+
+  it('끌어서 메운 높이와 끌려온 것의 자리를 그대로 이어간다', () => {
+    const shot = played(HOOK_STAGE, ['right'])
+
+    expect(shot.boxes).toEqual([])
+    expect(shot.heights[0][2]).toBe(1)
+    expect([shot.skulls[0].x, shot.kegs[0].x, shot.bars[0].x]).toEqual([3, 4, 5])
+    expect(restoreSession(toSession(shot), HOOK_STAGE)).toEqual(shot)
+  })
+})

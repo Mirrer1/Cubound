@@ -150,6 +150,7 @@ export const movingBox = (
 
 interface BoxView {
   box: BoxFrame | null
+  pulled: BoxFrame[] // 갈고리에 걸린 상자
   sinkingBox: BoxSinkFrame | null
   tramFrames: { x: number; y: number; to: Point; cell: Point }[]
   boxes: Point[]
@@ -163,6 +164,7 @@ interface BoxView {
 // 칸과 따로 움직이는 밀리는 상자와 발판 위 상자의 화면 좌표
 export const boxFramesOf = ({
   box,
+  pulled,
   sinkingBox,
   tramFrames,
   boxes,
@@ -190,9 +192,21 @@ export const boxFramesOf = ({
             to: box.to,
             cell: box.cell,
             clip: floated ? null : crackClip(crackView, heights, box.x, box.y),
+            dragged: null,
           },
         ]
       : []),
+    ...pulled.map((frame) => {
+      const screen = toScreen({ x: frame.x, y: frame.y }, frame.level)
+      return {
+        x: screen.x,
+        y: screen.y - TILE.layer + standSink(crackView, frame.x, frame.y) - frame.lift,
+        to: frame.to,
+        cell: frame.cell,
+        clip: crackClip(crackView, heights, frame.x, frame.y),
+        dragged: { x: frame.x, y: frame.y, level: frame.level },
+      }
+    }),
     // 발판과 한 몸이라 판 위에 얹어 그리는 발판 위 상자
     ...tramFrames
       .filter((frame) => has(boxes, frame.to) && !(box && same(box.to, frame.to)))
@@ -202,6 +216,7 @@ export const boxFramesOf = ({
         to: frame.to,
         cell: frame.cell,
         clip: null,
+        dragged: null,
       })),
   ]
 }

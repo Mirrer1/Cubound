@@ -13,25 +13,23 @@ import {
   bridgeLooks,
   cellLook,
   coversRope,
-  cubeFirst,
+  drawOrderOf,
   filledCells,
   fillingCellKey,
   frontBoxCut,
   guideNearCube,
   hiddenGuide,
-  isLateDawn,
+  isSlowDawn,
   nightHold,
   nightVeils,
   quietAmbient,
   railDirsOf,
-  railsUnder,
   restartDuration,
   same,
   sceneFrame,
   slotFrame,
   slotOf,
   swampTime,
-  underWall,
   vineLooks,
   waterAtOf,
 } from './frame'
@@ -109,7 +107,7 @@ const Board = ({
     events,
     onAnimationEnd,
     // 늦게 걷히는 어둠은 실제 시간이라 빨리 감기 제외, 덜 걷힌 채 잘리는 문제 방지
-    isLateDawn(events) ? 0 : queued,
+    isSlowDawn(game, events) ? 0 : queued,
     chained,
     restartSeconds,
     swampSeconds,
@@ -162,9 +160,9 @@ const Board = ({
   const vines = useMemo(() => vineLooks(game), [game])
 
   // cells 메모의 의존성이라 함께 메모, 안 하면 React Compiler 검사가 cells 메모를 못 지키는 탓
-  const fillingKey = useMemo(
-    () => fillingCellKey(scene.box, events, vines),
-    [scene.box, events, vines],
+  const fillingKeys = useMemo(
+    () => [fillingCellKey(scene.box, events, vines), scene.hook?.filling].join(' '),
+    [scene.hook, scene.box, events, vines],
   )
 
   const bridges = useMemo(() => bridgeLooks(stage), [stage])
@@ -187,10 +185,10 @@ const Board = ({
   )
   const beat = useSteadyBeat(moveBeat)
   // 다리 막대가 걸친 구덩이 칸과 그림자 다리 칸, 그 위의 물건과 큐브를 그리는 자리
-  const bareKeys = [barKeys(scene.bar), ...bridges.keys()].join(' ')
+  const bareKeys = [barKeys(scene.bar), ...bridges.keys(), scene.hook?.bare].join(' ')
   const cells = useMemo(
-    () => boardCells(heights, scene.before.heights, railDirs, vines, fillingKey, bareKeys),
-    [heights, scene.before.heights, railDirs, vines, fillingKey, bareKeys],
+    () => boardCells(heights, scene.before.heights, railDirs, vines, fillingKeys, bareKeys),
+    [heights, scene.before.heights, railDirs, vines, fillingKeys, bareKeys],
   )
 
   const plan = useMemo(() => ambientPlan(stage, cycleOf(parseStageId(stage.id).world)), [stage])
@@ -206,7 +204,7 @@ const Board = ({
     events,
     t,
     swampSeconds,
-    fillingKey,
+    fillingKeys,
     railDirs,
     scene,
     ambient,
@@ -235,23 +233,7 @@ const Board = ({
     rest?.game !== game &&
     (want === 'lit' || (want !== null && (want === 'keep') === (frame.night === null)))
   const view: SlotScene = { ...frame, leanLoop, turning }
-  const drawOrder = railsUnder(
-    cubeFirst(
-      underWall(scene.tramFrames, heights).reduce(
-        (ordered, p) => cubeFirst(ordered, p),
-        [
-          scene.box?.cell,
-          scene.kegFrame?.cell,
-          ...scene.iceStone.stones.map((stone) => stone.cell),
-          // 같은 깊이 맨 앞으로 옮기는 차례라 화면 앞쪽 해골 칸부터, 뒤쪽 해골 칸이 먼저 그려지는 순서
-          ...scene.skullFrames.map((skull) => skull.cell).reverse(),
-        ].reduce((ordered, p) => (p ? cubeFirst(ordered, p) : ordered), cells),
-      ),
-      scene.cube.cell,
-      scene.cube.last,
-    ),
-    scene.tramFrames,
-  )
+  const drawOrder = drawOrderOf(cells, scene, heights)
   const slots = drawOrder.map((cell) => slotOf(frame, cell))
   // 예고와 어둠 동안 그림자 다리를 땅과 상자 위에 그림
   const bridgesOnTop = frame.night !== null && (frame.night.bridge > 0 || frame.guideShift)

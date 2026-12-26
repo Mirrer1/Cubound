@@ -24,9 +24,11 @@ import {
   board,
   enterSwamp,
   gust,
+  hookShot,
   hop,
   lastMove,
   leaveSwamp,
+  onLine,
   ride,
   sinkBox,
   struggleSwamp,
@@ -38,14 +40,18 @@ import {
   PLUG,
   PULL_SECONDS,
   SLUICE,
+  SWITCH_SECONDS,
   durationOf,
+  hookShotOf,
   moveSeconds,
+  playerSegments,
   plugStart,
   pullStart,
   sluiceStart,
+  touchAt,
 } from './timeFrame'
 import { createState, move } from '@/game/rules'
-import type { GameEvent, Stage } from '@/game/types'
+import type { Direction, GameEvent, Stage } from '@/game/types'
 
 const slide = (ice: string) => {
   const prev = createState({ ...ICE_STAGE, ice: [ice] })
@@ -379,5 +385,97 @@ describe('durationOf 수위', () => {
     expect(pulled).toEqual({ type: 'pulled', from: { x: 1, y: 1 }, to: { x: 2, y: 1 } })
     expect(pullStart(events)).toBeCloseTo(end)
     expect(durationOf(events)).toBeCloseTo(end + PULL_SECONDS)
+  })
+})
+
+describe('갈고리가 나가는 수', () => {
+  // 갈고리만 없는 같은 수
+  const bare = (direction: Direction, state = {}, stage: Partial<Stage> = {}) => {
+    const { prev } = hookShot(direction, state, stage)
+    const plain = {
+      ...prev,
+      stage: { ...prev.stage, entities: prev.stage.entities.filter((e) => e.type !== 'hook') },
+    }
+    return { prev: plain, ...move(plain, direction) }
+  }
+
+  it.each<Direction>(['right', 'down', 'left', 'up'])(
+    '%s 큐브가 걷는 빠르기와 이동 몫은 갈고리가 없는 수와 같다',
+    (direction) => {
+      const state = { boxes: [onLine(direction, 4)] }
+      const { prev, game, events } = hookShot(direction, state)
+      const plain = bare(direction, state)
+
+      expect(events.some((e) => e.type === 'hooked')).toBe(true)
+      expect(plain.events.some((e) => e.type === 'hooked')).toBe(false)
+      expect(playerSegments(events)).toEqual(playerSegments(plain.events))
+      expect(moveSeconds(events, { lead: 0, tail: 0 })).toBe(
+        moveSeconds(plain.events, { lead: 0, tail: 0 }),
+      )
+      for (const s of [0, 0.05, 0.1, 0.15, 0.2, 0.239]) {
+        const at = playerFrame(prev, game, events, s / durationOf(events))
+        const was = playerFrame(plain.prev, plain.state, plain.events, s / durationOf(plain.events))
+        expect([at.x, at.y, at.angle]).toEqual([
+          expect.closeTo(was.x, 6),
+          expect.closeTo(was.y, 6),
+          expect.closeTo(was.angle, 6),
+        ])
+      }
+    },
+  )
+
+  it('큐브가 다 올라선 뒤, 같은 수에 민 것도 멈춘 뒤에 나간다', () => {
+    const start = (state: Parameters<typeof hookShot>[1]) =>
+      hookShotOf(hookShot('right', state).events)?.times.start
+
+    expect(start({})).toBeCloseTo(0.24)
+    expect(start({ boxes: [onLine('right', 0)] })).toBeCloseTo(SECONDS.pushed)
+    expect(start({ kegs: [{ ...onLine('right', 0), fuse: false, lit: 0 }] })).toBeCloseTo(
+      SECONDS.pushed,
+    )
+    // 민 해골은 갈라졌다 다시 붙은 뒤
+    expect(start({ skulls: [onLine('right', 0)] })).toBeCloseTo(0.5)
+  })
+
+  it('다른 것이 없으면 받침에 꽂힐 때 수가 끝난다', () => {
+    const { events } = hookShot('left', { boxes: [onLine('left', 4)] })
+
+    expect(durationOf(events)).toBe(hookShotOf(events)?.times.end)
+  })
+
+  it('끌려온 것은 끌리기 시작하는 때 떠나고 다 앉은 때 닿는다', () => {
+    const { events } = hookShot('right', { boxes: [onLine('right', 4)] })
+    const times = hookShotOf(events)!.times
+
+    expect(touchAt(events, onLine('right', 4))).toEqual({ arrive: null, leave: times.drag })
+    expect(touchAt(events, onLine('right', 1))).toEqual({ arrive: times.seated, leave: null })
+  })
+
+  it('끌려온 상자가 누른 스위치의 문은 다 앉은 뒤 열릴 시간을 남긴다', () => {
+    const { events } = hookShot(
+      'right',
+      { boxes: [onLine('right', 4)] },
+      {
+        entities: [
+          { type: 'hook', x: 6, y: 6 },
+          { type: 'switch', ...onLine('right', 1), target: 'a' },
+          { type: 'door', x: 0, y: 3, id: 'a' },
+        ],
+      },
+    )
+
+    expect(events.some((e) => e.type === 'door' && e.open)).toBe(true)
+    expect(durationOf(events)).toBeCloseTo(hookShotOf(events)!.times.seated + SWITCH_SECONDS)
+  })
+
+  it('어둠에 걷는 해골은 빈 갈고리가 받침에 꽂힌 뒤 걷는다', () => {
+    const { events } = hookShot('right', { moves: 4, skulls: [{ x: 2, y: 2 }] }, { id: '23-1' })
+    const walked = events.find((e) => e.type === 'skullWalked')
+    const times = hookShotOf(events)!.times
+
+    expect(walked?.type === 'skullWalked' && touchAt(events, walked.to).arrive).toBeCloseTo(
+      times.end + 0.24,
+    )
+    expect(durationOf(events)).toBeCloseTo(times.end + 0.24)
   })
 })

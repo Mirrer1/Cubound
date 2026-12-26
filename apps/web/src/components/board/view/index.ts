@@ -238,3 +238,17 @@ export {
   skullFill,
   skullShape,
 } from './skullView'
+export {
+  HOOK,
+  HOOK_PLATE,
+  HOOK_POST,
+  HOOK_STAND,
+  type HookItem,
+  type HookPaint,
+  type HookPose,
+  STAND_POSE,
+  type Spot3,
+  chainLength,
+  hookBounds,
+  hookPaint,
+} from './hookView'

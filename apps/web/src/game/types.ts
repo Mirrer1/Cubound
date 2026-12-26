@@ -22,6 +22,7 @@ export type Entity = (
   | { type: 'keg'; fuse?: true } // fuse는 불이 닿고 4수 뒤에 터지는 심지 화약통
   | { type: 'bar'; axis: 'x' | 'y' } // x, y는 두 칸 쇠막대의 왼쪽이나 위쪽 끝
   | { type: 'skull'; boss?: true } // boss는 어둠에 큐브 대신 집으로 걷고 물지 않는 해골
+  | { type: 'hook' }
 ) &
   Point
 
@@ -48,6 +49,7 @@ export interface StageRules {
   burnBox?: boolean // 불 붙은 큐브가 민 상자가 재가 되는 판
   forge?: boolean // 불붙은 숯에 닿은 막대가 세 칸으로 늘어나는 판
   trail?: boolean // 큐브가 처음부터 꺼지지 않는 불이고 지나간 칸이 3수 동안 타는 판
+  pierce?: boolean // 갈고리가 줄에 선 것을 모두 꿰어 끄는 판
 }
 
 export interface Stage {
@@ -197,6 +199,25 @@ export interface GameState {
   cleared: boolean
 }
 
+// 갈고리에 걸린 것 하나, 제자리에 남으면 from과 같은 to
+export type HookPull =
+  | {
+      kind: 'box' | 'skull' | 'keg'
+      from: Point
+      to: Point
+      result: 'slid' | 'fell' | 'filled'
+      drop?: number // 떨어진 층 수
+    }
+  | {
+      kind: 'bar'
+      bar: number // bars 순서
+      cell: Point // 사슬이 걸린 칸
+      from: Bar
+      to: Bar
+      tip?: true // 한쪽 끝이 낮은 땅에 닿게 기우는 수
+      bridge?: true // 다리로 내려앉는 수
+    }
+
 export type GameEvent =
   | { type: 'moved'; from: Point; to: Point }
   | { type: 'fell'; from: Point; to: Point; drop: number } // drop은 떨어진 층 수
@@ -280,6 +301,14 @@ export type GameEvent =
   | { type: 'wriggled'; direction: Direction } // 해골에게 붙잡혀 제자리에 선 수, direction은 누른 쪽
   | { type: 'grabbed'; at: Point[]; nightfall?: true } // 이번 수에 큐브를 붙잡은 해골 자리, nightfall은 어둠이 내린 수
   | { type: 'released'; at: Point[] } // 이번 수에 큐브를 놓은 해골 자리
+  | {
+      type: 'hooked'
+      at: Point
+      direction: Direction
+      reach: number // 사슬이 날아간 칸 수, 걸리거나 박힌 칸 포함
+      end: 'caught' | 'wall' | 'miss'
+      pulls: HookPull[] // 갈고리에서 가까운 차례
+    }
   | { type: 'tram'; id: string; from: Point; to: Point }
   | { type: 'grew'; id: string; at: Point } // 덩굴이 한 칸 뻗어 메운 칸
   | { type: 'stiffened'; id: string } // 큐브가 밟아 그 길이로 굳은 덩굴

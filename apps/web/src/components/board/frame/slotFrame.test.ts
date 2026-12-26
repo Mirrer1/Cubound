@@ -10,6 +10,8 @@ import { sceneFrame } from './sceneFrame'
 import { bridgeLooks } from './shadowFrame'
 import { type Slot, sameSlot, slotFrame, slotOf } from './slotFrame'
 import { swampTime } from './swampFrame'
+import { hookShot, onLine } from './testStages'
+import { durationOf, hookShotOf } from './timeFrame'
 import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState, Stage } from '@/game/types'
@@ -44,15 +46,23 @@ const slotsOf = (
   })
   const bridges = bridgeLooks(stage)
   const railDirs = new Map<string, string>()
-  const bare = [barKeys(scene.bar), ...bridges.keys()].join(' ')
-  const cells = boardCells(game.heights, scene.before.heights, railDirs, new Map(), null, bare)
+  const bare = [barKeys(scene.bar), scene.hook?.bare, ...bridges.keys()].join(' ')
+  const fillingKeys = scene.hook?.filling ?? ''
+  const cells = boardCells(
+    game.heights,
+    scene.before.heights,
+    railDirs,
+    new Map(),
+    fillingKeys,
+    bare,
+  )
   const lookOf = cellLook({
     stage,
     game,
     events,
     t,
     swampSeconds,
-    fillingKey: null,
+    fillingKeys,
     railDirs,
     scene,
     ambient: null,
@@ -641,5 +651,39 @@ describe('slotOf 큐브 앞 사다리', () => {
 
     expect(game.player).toEqual({ x: 4, y: 0 })
     expect(slotsOf(game, at, events, 0).slot('3-0').ladderOver).toBe('right:1')
+  })
+})
+
+describe('slotOf 갈고리에 끌려오는 것', () => {
+  const from = onLine('left', 4)
+  const ITEMS: [string, Partial<GameState>][] = [
+    ['상자', { boxes: [from] }],
+    ['해골', { skulls: [from] }],
+    ['화약통', { kegs: [{ ...from, fuse: false, lit: 0 }] }],
+  ]
+  const middle = (slot: Slot) => veilMiddle(slot.shade!.veil.split(',').map(Number))
+
+  it.each(ITEMS)('어둠에서 %s의 어둠 값은 앞뒤 멈춘 그림과 이어지고 튀지 않는다', (_, items) => {
+    const { prev, game, events } = hookShot('left', { ...items, moves: 4 }, { id: '23-1' })
+    const { end } = hookShotOf(events)!.times
+    const dimAt = (s: number) =>
+      slotsOf(game, prev, events, s / durationOf(events)).frame.dragCovers[0].opacity
+    const still = slotsOf(prev, null, [], 1).slot(`${from.x}-${from.y}`)
+    const seated = slotsOf(game, prev, events, end / durationOf(events)).slot('5-6')
+    const dims = Array.from({ length: 41 }, (__, i) =>
+      dimAt((end * i) / 40 - (i === 40 ? 1e-6 : 0)),
+    )
+
+    expect(dims[0]).toBeCloseTo(middle(still))
+    expect(dims[40]).toBeCloseTo(middle(seated))
+    for (let i = 1; i < dims.length; i++) expect(Math.abs(dims[i] - dims[i - 1])).toBeLessThan(0.15)
+  })
+
+  it.each(ITEMS)('어둠에서 앉기 전 칸에 %s 덮개를 미리 깔지 않는다', (_, items) => {
+    const { prev, game, events } = hookShot('left', { ...items, moves: 4 }, { id: '23-1' })
+    const { slot } = slotsOf(game, prev, events, 0.3)
+
+    expect(slot('5-6').veil!.cover).toBe('')
+    expect(slot(`${from.x}-${from.y}`).veil!.cover).toBe('')
   })
 })

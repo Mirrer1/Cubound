@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest'
 import {
   atStage,
   barClip,
+  crackAt,
   crackClip,
   crackFrame,
   crackLeft,
+  crackPhases,
   crackProgress,
   crackSink,
   crackThickness,
+  crackWears,
   crumbleDark,
   crumbleShown,
   sinkAt,
@@ -16,7 +19,9 @@ import {
 } from './crackFrame'
 import { kegPath } from './kegFrame'
 import { SECONDS, boxPath, segmentsOf, totalSeconds } from './pathFrame'
-import { crackLeave, durationOf, playerSegments } from './timeFrame'
+import { shakeProgress } from './progressFrame'
+import { carved, hookShot, onLine } from './testStages'
+import { crackLeave, durationOf, hookShotOf, playerSegments, touchAt } from './timeFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { createState, move } from '@/game/rules'
 import type { Stage } from '@/game/types'
@@ -214,6 +219,89 @@ describe('crackProgress', () => {
 
   it('무너지는 칸과 상관없는 이동은 그대로 끝까지 간다', () => {
     expect(crackProgress(stepRight('...'), 1)).toBe(1)
+  })
+})
+
+describe('갈고리에 끌려온 것이 앉은 무너지는 칸', () => {
+  const SEAT = onLine('right', 2)
+
+  // 첫 칸이 구덩이라 둘째 칸 무너지는 칸에 앉은 뒤 큐브 쪽으로 걸어 나가는 해골
+  const walkOff = (left: number) =>
+    hookShot(
+      'right',
+      { moves: 4, skulls: [onLine('right', 5)], cracks: [{ ...SEAT, left }] },
+      { id: '23-1', ...carved('right', { 1: -1 }) },
+    )
+
+  const viewAt = ({ prev, game, events }: ReturnType<typeof walkOff>, now: number) => {
+    const t = now / durationOf(events)
+    return {
+      game,
+      before: prev,
+      crackPhase: 0,
+      phaseAt: crackPhases(events, t),
+      wearAt: crackWears(events, t),
+      shaking: [SEAT],
+      shakePhase: (p: typeof SEAT) => shakeProgress(events, t, undefined, p),
+    }
+  }
+
+  it('해골이 앉는 때부터 닳고 걸어 나가는 때부터 무너진다', () => {
+    const move = walkOff(1)
+    const seated = hookShotOf(move.events)!.times.seated
+    const left = touchAt(move.events, SEAT).leave!
+    const at = (now: number) => crackAt(viewAt(move, now), SEAT)
+
+    expect(move.events.filter((e) => e.type === 'cracked')).toHaveLength(2)
+    expect(left).toBeGreaterThan(seated)
+    expect([at(seated).stage, at(seated).broken]).toEqual([1, 0])
+    expect(at((seated + left) / 2).stage).toBeGreaterThan(1.5)
+    // 걸어 나갈 때까지 다 닳은 채 남은 칸
+    expect(at(left)).toMatchObject({ stage: 2, broken: 0, fall: 0, opacity: 1 })
+    expect(at(left + 0.3).broken).toBeGreaterThan(0.9)
+    expect(at(left + 0.44).opacity).toBeCloseTo(0)
+    expect(durationOf(move.events)).toBeGreaterThanOrEqual(left + 0.44)
+  })
+
+  it('두 구간을 지나는 동안 모습이 튀지 않는다', () => {
+    const move = walkOff(1)
+    const steps = Math.round(durationOf(move.events) * 240)
+    const list = Array.from({ length: steps }, (_, i) => crackAt(viewAt(move, i / 240), SEAT))
+
+    list.slice(1).forEach((b, i) => {
+      expect(b.stage).toBeGreaterThanOrEqual(list[i].stage)
+      expect(b.stage - list[i].stage).toBeLessThan(0.08)
+      expect(Math.abs(b.opacity - list[i].opacity)).toBeLessThan(0.04)
+    })
+  })
+
+  it('다 닳은 칸은 앉는 때 흔들리고 걸어 나가는 때 무너진다', () => {
+    const move = walkOff(0)
+    const seated = hookShotOf(move.events)!.times.seated
+    const left = touchAt(move.events, SEAT).leave!
+
+    expect(sinkAt(viewAt(move, seated), SEAT)).toBeCloseTo(crackSink(2))
+    expect(sinkAt(viewAt(move, seated + 0.05), SEAT)).not.toBeCloseTo(crackSink(2))
+    expect(crackAt(viewAt(move, left), SEAT).broken).toBe(0)
+    expect(crackAt(viewAt(move, left + 0.3), SEAT).broken).toBeGreaterThan(0.9)
+  })
+
+  it('한 번만 닳는 칸은 수가 길어도 닳는 시간 동안만 닳는다', () => {
+    const { prev, game, events } = hookShot('right', {
+      boxes: [onLine('right', 4)],
+      cracks: [{ ...onLine('right', 1), left: 2 }],
+    })
+    const seated = hookShotOf(events)!.times.seated
+    const at = (now: number) => crackPhases(events, now / durationOf(events))(onLine('right', 1))
+
+    expect(crackLeft(game, onLine('right', 1))).toBe(1)
+    expect(crackLeft(prev, onLine('right', 1))).toBe(2)
+    expect(crackWears(events, 1)?.(onLine('right', 1))).toBeNull()
+    expect([at(seated), at(seated + 0.19), at(seated + 0.38)]).toEqual([
+      expect.closeTo(0),
+      expect.closeTo(0.5),
+      expect.closeTo(1),
+    ])
   })
 })
 

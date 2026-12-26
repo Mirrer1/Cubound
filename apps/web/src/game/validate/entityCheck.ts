@@ -17,6 +17,7 @@ const ENTITY_TYPES = [
   'keg',
   'bar',
   'skull',
+  'hook',
 ]
 
 export const checkEntities = ({

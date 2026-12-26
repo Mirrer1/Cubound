@@ -13,10 +13,12 @@ const restingOn = (state: GameState, p: Point) => {
 const holdsLadder = (state: GameState, p: Point) => state.leaningLadders.some((l) => same(l, p))
 
 // 닳는 칸은 before와 after 사이에 새로 딛는 것이 올라선 칸, 무너지는 칸은 다 닳은 뒤 비고 base에서도 빈 칸
+// landed는 갈고리에 끌려온 것이 새로 앉은 칸, 다른 것이 막 떠난 자리라도 닳는 칸
 export const crumble = (
   before: GameState,
   after: GameState,
   base: GameState = after,
+  landed: Point[] = [],
 ): MoveResult => {
   if (base.cracks.length === 0) return { state: base, events: [] }
 
@@ -26,7 +28,8 @@ export const crumble = (
   const cracks = base.cracks.map((crack) => {
     const was = restingOn(before, crack)
     const now = restingOn(after, crack)
-    if (crack.left < 0 || was === now) return crack
+    const swapped = landed.some((p) => same(p, crack))
+    if (crack.left < 0 || (was === now && !swapped)) return crack
 
     const { x, y } = crack
     if (now !== null) {

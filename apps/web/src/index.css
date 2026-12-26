@@ -130,6 +130,17 @@
   --color-iron: #4c5259;
   --color-iron-base: #3e4349;
   --color-iron-sheen: #8c9095;
+  /* 갈고리 쇠, 윗모서리, 구멍, 붉은 끝, 박힌 자국, 번갈아 놓인 사슬 마디와 짙은 아랫단 */
+  --color-hook: #554d61;
+  --color-hook-rim: #8f8a97;
+  --color-hook-hole: #1c1922;
+  --color-hook-rust: #8e2450;
+  --color-hook-rust-left: #551630;
+  --color-hook-rust-right: #6f1c3e;
+  --color-hook-mark: #370e1f;
+  --color-chain: #6a7077;
+  --color-chain-dim: #5d636a;
+  --color-chain-low: #3a3e44;
   --color-stove-top: #a9a39b;
   --color-stove-bed: #cfc8bf;
   --color-stove-left: #7d776f;
