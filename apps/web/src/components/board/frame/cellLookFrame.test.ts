@@ -285,14 +285,14 @@ describe('cellLook', () => {
       at: 0,
       cycle: 7650,
     }
-    const far = looks(createState(FILL_STAGE), null, [], 1, false, ambient)
+    const far = looks(createState(HOOK_STAGE), null, [], 1, false, ambient)
     expect(far.get('3-0')!.look.ambient).toMatchObject({ crows: 1, leave: false })
     expect(far.get('4-0')!.look.ambient).toMatchObject({ crows: 2, leave: false })
-    const game = { ...createState(FILL_STAGE), player: { x: 2, y: 0 } }
+    const game = { ...createState(HOOK_STAGE), player: { x: 2, y: 0 } }
     const near = looks(game, null, [], 1, false, ambient)
     expect(near.get('3-0')!.look.ambient).toMatchObject({ leave: true, side: 1 })
     expect(near.get('4-0')!.look.ambient).toMatchObject({ leave: true, side: 1 })
-    const one = looks(createState(FILL_STAGE), null, [], 1, false, {
+    const one = looks(createState(HOOK_STAGE), null, [], 1, false, {
       ...ambient,
       cells: [{ x: 4, y: 0 }],
     })

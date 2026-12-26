@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { AMBIENT, ambientCells, ambientLoops, ambientPlan } from './ambientView'
+import { AMBIENT, ambientCells, ambientLoops, ambientPlan, isPerch } from './ambientView'
 import type { ViewBox } from './cameraView'
 import { createState } from '@/game/rules'
-import type { Stage } from '@/game/types'
+import type { GameState, Stage } from '@/game/types'
 
 const STAGE: Stage = {
   version: 1,
@@ -306,6 +306,18 @@ describe('ambientCells', () => {
     }
   })
 
+  it('까마귀는 옮겨진 쇠막대의 모든 칸과 옮겨진 화약통 칸 제외', () => {
+    const game: GameState = {
+      ...createState(STAGE),
+      kegs: [{ x: 1, y: 3, fuse: false, lit: 0 }],
+      bars: [{ x: 2, y: 1, dir: 'down', length: 2, level: 0, heat: null }],
+    }
+    const picked = Array.from({ length: 60 }, (_, round) => ambientCells(game, 'crow', round, 0))
+    expect(picked.flat().map(key)).not.toContain('1-3')
+    expect(picked.flat().map(key)).not.toContain('2-1')
+    expect(picked.flat().map(key)).not.toContain('2-2')
+  })
+
   it('턱 딱딱은 해골 하나, 큐브 칸과 상하좌우 칸 제외', () => {
     const game = createState(SKULLS)
     const picked = new Set(
@@ -339,6 +351,38 @@ describe('ambientCells', () => {
       expect(ambientCells(game, 'mote', round, 0, [], floor).map(key)).toEqual(['1-3'])
       expect(ambientCells(game, 'warp', round, 1, [], pair).map(key)).toEqual(['0-3', '2-3'])
     }
+  })
+})
+
+describe('isPerch', () => {
+  // 칸 위 물건을 담지 않은 목록, 새 물건 목록은 여기 대신 boxLanding에 추가
+  const MARKS = [
+    'ashes',
+    'charred',
+    'cracks',
+    'gazes',
+    'held',
+    'iced',
+    'mushrooms',
+    'plugged',
+    'scorched',
+    'sparks',
+    'swamps',
+    'trams',
+    'vines',
+  ]
+
+  it('상태의 어느 목록이든 물건이 놓인 칸에는 앉지 않는다', () => {
+    const game = createState(STAGE)
+    const p = { x: 2, y: 2 }
+    const thing = { ...p, dir: 'right', length: 1, level: 0 }
+    const lists = Object.entries(game).flatMap(([name, list]) =>
+      Array.isArray(list) && name !== 'heights' ? [name] : [],
+    )
+    const open = lists.filter((name) => isPerch({ ...game, [name]: [thing] }, p))
+
+    expect(isPerch(game, p)).toBe(true)
+    expect(open.sort()).toEqual(MARKS)
   })
 })
 

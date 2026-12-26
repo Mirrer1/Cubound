@@ -158,6 +158,7 @@ export {
   ambientCells,
   ambientLoops,
   ambientPlan,
+  isPerch,
 } from './ambientView'
 export {
   CROW,

@@ -1,7 +1,7 @@
 import type { ViewBox } from './cameraView'
 import { CROW, flockCells } from './crowView'
 import { TILE, toScreen } from '@/game/iso'
-import { isIce, same } from '@/game/rules'
+import { boxLanding, isIce, same } from '@/game/rules'
 import type { GameState, Point, Stage } from '@/game/types'
 
 export type AmbientKind =
@@ -258,6 +258,10 @@ const isBare = (game: GameState, p: Point) => {
   )
 }
 
+// 까마귀가 앉는 칸, 상자를 놓을 수 있는 맨땅
+export const isPerch = (game: GameState, p: Point) =>
+  isBare(game, p) && boxLanding(game, p, game.heights[p.y][p.x]) !== null
+
 // 상자가 올라서지 않은 화로
 const braziersOf = (game: GameState) =>
   (game.stage.fire ?? []).flatMap((row, y) =>
@@ -286,7 +290,9 @@ const candidates = (game: GameState, kind: AmbientKind) => {
               : kind === 'jaw'
                 ? game.skulls.filter((p) => !isTurned(game, p))
                 : game.stage.heights.flatMap((row, y) =>
-                    row.flatMap((_, x) => (isBare(game, { x, y }) ? [{ x, y }] : [])),
+                    row.flatMap((_, x) =>
+                      (kind === 'crow' ? isPerch : isBare)(game, { x, y }) ? [{ x, y }] : [],
+                    ),
                   )
   return kind === 'mist' ? cells : cells.filter((p) => apart(p, game.player))
 }
