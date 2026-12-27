@@ -192,7 +192,7 @@ interface HookView {
   shot: HookShot
   now: number // 수가 시작된 뒤 초
   stage: Stage
-  heights: number[][] // 수를 두기 전 칸 높이
+  heights: number[][] // 갈고리가 나갈 때 칸 높이
   sinkAt?: (x: number, y: number) => number // 무너지는 칸이 내려앉은 px
 }
 

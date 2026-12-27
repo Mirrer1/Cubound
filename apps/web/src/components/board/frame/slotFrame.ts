@@ -174,7 +174,7 @@ export const slotFrame = ({
     night && movingFrame ? movingBoxCover(night, movingFrame, scene.box!, events) : null
   const pushedKeg = scene.kegFrames.find((frame) => !frame.dragged)
   const kegCover = night && pushedKeg ? movingKegCover(night, pushedKeg) : null
-  const playerCover = night ? cubeCover(night, prevGame, game, scene) : null
+  const playerCover = night ? cubeCover(night, scene) : null
   const sinkCovers = night && night.sink < 1 ? sinkingBoxCovers(night, game) : []
   const tramCovers = night ? scene.tramFrames.map((frame) => tramCover(night, frame)) : []
   const skullCovers = night

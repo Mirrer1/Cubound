@@ -150,14 +150,15 @@ describe('hookScene', () => {
   })
 
   it.each(DIRECTIONS)(
-    '%s 바로 앞이 벽, 판 끝, 끌 자리 없는 물건이면 제자리에서 들썩이기만 한다',
+    '%s 바로 앞이 벽, 판 끝, 끌 자리 없는 물건이거나 빈손으로 한 칸이면 제자리에서 들썩이기만 한다',
     (direction) => {
       const wall = hookShot(direction, {}, carved(direction, { 1: 1 }))
       const box = hookShot(direction, { boxes: [onLine(direction, 1)] })
       const { stage, heights } = wall.prev
       const edge = { ...wall.event, reach: 0, end: 'miss' as const }
+      const one = { ...edge, reach: 1 }
 
-      for (const event of [wall.event, box.event, edge]) {
+      for (const event of [wall.event, box.event, edge, one]) {
         const times = hookTimes(event, 0)
         const list = Array.from({ length: 25 }, (_, i) =>
           hookScene({ shot: { event, times }, now: (times.end * i) / 25, stage, heights }),

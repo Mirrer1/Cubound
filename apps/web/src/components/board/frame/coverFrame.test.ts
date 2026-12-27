@@ -13,9 +13,11 @@ import {
   sinkingBoxCovers,
   stillBoxCover,
 } from './coverFrame'
+import { playerFrame } from './cubeFrame'
 import { nightScene } from './nightFrame'
-import { NIGHT_STAGE, SKULL_STAGE, nightAt as at } from './testStages'
+import { EMBER_STAGE, NIGHT_STAGE, SKULL_STAGE, nightAt as at } from './testStages'
 import { TILE } from '@/game/iso'
+import { move } from '@/game/rules'
 import type { GameEvent, Point, Stage } from '@/game/types'
 
 describe('nightCellOf', () => {
@@ -23,7 +25,7 @@ describe('nightCellOf', () => {
     const game = at(4)
     const night = nightScene({ prev: at(3), game, events: [], t: 1, cube: { x: 0, y: 0 } })!
     const cell = nightCellOf(night, game, { x: 0, y: 0 }, 0, [])
-    const cover = cubeCover(night, at(3), game, {
+    const cover = cubeCover(night, {
       cube: { x: 0, y: 0, level: 0, lift: 0 },
       cubeCell: { x: 0, y: 0 },
       cubeFaces: [{ points: '0,0 10,5 0,10' }],
@@ -44,6 +46,31 @@ describe('nightCellOf', () => {
 
     expect(nightCellOf(night, game, { x: 1, y: 0 }, 0, []).cover).toBe('')
     expect(nightCellOf(night, at(4, stage), { x: 1, y: 0 }, 0, []).cover).not.toBe('')
+  })
+})
+
+describe('cubeCover', () => {
+  it.each<[string, Point]>([
+    ['옆 칸으로', { x: 3, y: 1 }],
+    ['온 칸으로', { x: 2, y: 0 }],
+  ])('폭발에 %s 밀리는 큐브는 걷는 큐브만큼 내내 밝다', (_, keg) => {
+    const darkest = (stage: Stage) => {
+      const prev = at(4, stage)
+      const { state: game, events } = move(prev, 'up')
+      const list = Array.from({ length: 61 }, (_, i) => {
+        const t = i / 60
+        const cube = playerFrame(prev, game, events, t)
+        const night = nightScene({ prev, game, events, t, cube })!
+        const cubeCell = { x: Math.round(cube.x), y: Math.round(cube.y) }
+        return cubeCover(night, { cube, cubeCell, cubeFaces: [], cubeSink: 0 }).opacity
+      })
+      return Math.max(...list)
+    }
+
+    expect(darkest({ ...EMBER_STAGE, entities: [{ type: 'keg', ...keg }] })).toBeCloseTo(
+      darkest(EMBER_STAGE),
+      1,
+    )
   })
 })
 

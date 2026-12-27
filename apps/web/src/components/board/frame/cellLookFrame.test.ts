@@ -21,7 +21,7 @@ import {
   onLine,
   shootHook,
 } from './testStages'
-import { SLUICE, durationOf, sluiceStart } from './timeFrame'
+import { SLUICE, durationOf, hookShotOf, sluiceStart } from './timeFrame'
 import { NO_TRAIL } from './trailFrame'
 import { railDirsOf } from './tramFrame'
 import { vineLooks } from './vineFrame'
@@ -519,6 +519,20 @@ describe('cellLook 꼬리 불', () => {
 })
 
 describe('cellLook 갈고리', () => {
+  it('상자를 밀어 메운 칸으로 다른 상자가 끌려와도 메운 바닥은 민 상자가 앉자마자 보이고 그림자를 받는다', () => {
+    const { game, prev, events } = shootHook(
+      'right',
+      { boxes: [onLine('right', 0), onLine('right', 4)] },
+      carved('right', { 1: -1 }),
+    )
+    const { start, drag, down, seated } = hookShotOf(events)!.times
+    const cellAt = (s: number) => looks(game, prev, events, s / durationOf(events)).get('7-6')!
+    const hidden = [start / 2, start + 0.01, drag, seated - 0.01].map((s) => cellAt(s).look.hidden)
+
+    expect(hidden).toEqual([true, false, false, false])
+    expect(cellAt(down).over.hook!.under.some((part) => part.kind === 'shadow')).toBe(true)
+  })
+
   it('서 있는 갈고리 칸은 덧그림 없이 갈고리만 켠다', () => {
     const { look, over } = looks(createState(HOOK_STAGE)).get('6-6')!
 

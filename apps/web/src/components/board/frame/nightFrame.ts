@@ -1,11 +1,19 @@
 import { NIGHT_PRE, type NightLight } from '../view'
 import { clamp01, easeIn, easeOut } from './curveFrame'
 import { FIRE } from './fireFrame'
+import { blastAt } from './kegFrame'
 import { totalSeconds } from './pathFrame'
 import { SHADOW_SECONDS, fallProgress, shadowProgress, shadowSeconds } from './shadowFrame'
 import { SKULL, dawnAt, isLateDawn, nightfallAt, walkFrom } from './skullFrame'
 import { swampTime } from './swampFrame'
-import { type SwampTime, durationOf, hookShotOf, moveSeconds, playerSegments } from './timeFrame'
+import {
+  type SwampTime,
+  blastMove,
+  durationOf,
+  hookShotOf,
+  moveSeconds,
+  playerSegments,
+} from './timeFrame'
 import { type Veil, cubeArrived, nightLights, snap, veilMap } from './veilFrame'
 import { DARK_FROM, NIGHT_CYCLE, isDark, isNightStage, nightBeat, same } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
@@ -135,13 +143,35 @@ interface NightInput {
   hold?: NightHold // 멈춘 판에서 정한 어둠 그림 상태
 }
 
+// 큐브가 지금 가는 구간의 앞뒤 판
+interface Leg {
+  prev: GameState | null
+  game: GameState
+  blown: boolean // 폭발에 밀려 가는 동안
+}
+
+// 폭발에 밀리는 수는 터지기를 기다리는 칸까지와 거기서 밀려 가는 두 구간, 그 밖은 한 구간
+const legOf = (
+  { prev, game, events }: Pick<NightInput, 'prev' | 'game' | 'events'>,
+  swamp: SwampTime,
+  elapsed: number,
+): Leg => {
+  const blast = events.find((e) => e.type === 'blasted')
+  if (!prev || blast?.type !== 'blasted') return { prev, game, blown: false }
+  const at = blastAt(events, blastMove(events, swamp) - swamp.lead, prev.player) ?? 0
+  return elapsed - swamp.lead < at
+    ? { prev, game: { ...game, player: blast.from, heights: prev.heights }, blown: false }
+    : { prev: { ...prev, player: blast.from }, game, blown: true }
+}
+
 export interface NightScene {
   field: number // 칸 막 세기 몫, 칸 막은 field × 빛 지도 값
   bridge: number // 그림자 다리 진하기
   veilOf: (p: Point, h: number) => Veil // 칸 윗면과 옆면 빛 지도, 8x8 또는 고른 값 하나
   settledVeilOf: (settled: number) => (p: Point, h: number) => Veil // 큐브 빛을 출발 칸 0에서 도착 칸 1 사이 어디에 둔 빛 지도
   edgeVeilOf: (edge: number) => (p: Point, h: number) => Veil // 수 처음 0이나 수 끝 1의 빛 지도, 큐브 빛과 불빛 모두 그때 세기
-  arrived: number // 큐브가 간 몫 0~1, 1/8로 끊지 않은 값
+  leg: Leg
+  arrived: number // 그 구간에서 큐브가 간 몫 0~1, 1/8로 끊지 않은 값
   sinking: Point[] // 밝아질 때 다리에서 빠져 메우는 상자 칸
   sink: number // 그 상자가 내려간 층 0~1
 }
@@ -181,12 +211,9 @@ export const nightScene = ({
   // 어둠이 내리는 수는 떠난 칸 빛 없는 수 끝 빛 배치, 어두워진 뒤 떠난 칸 빛이 늦게 꺼지는 넓은 빛 방지
   // 수 첫 장면은 앞 빛 배치, 빛 지도 바꾸기와 어둠 전환 시작이 한 장면에 겹치는 무거운 장면 방지
   const endLights = from !== 'dark' && to === 'dark' && t > 0
-  // 짝 칸으로 건너거나 폭발에 옆 칸으로 밀리는 수, 큐브 빛이 도착 칸에 다가갈 때 켜짐
-  // (밀리는 수를 간 거리로 재면 터지기를 기다리는 동안 밀려갈 칸이 미리 켜짐)
-  const warped = events.some(
-    (e) =>
-      e.type === 'warped' || (e.type === 'blasted' && !same(e.to, prev?.player ?? game.player)),
-  )
+  // 짝 칸으로 건너는 수, 큐브 빛이 도착 칸에 다가갈 때 켜짐
+  const warped = events.some((e) => e.type === 'warped')
+  const leg = legOf({ prev, game, events }, swamp, elapsed)
   const field = mix(fieldOf(from), fieldOf(to))
   // 불씨를 켜는 수의 새 불빛은 큐브가 닿은 뒤 불꽃이 붙는 몫, 길어진 수에서 불꽃보다 늦게 밝아지는 빛 방지
   const arrive = swamp.lead + totalSeconds(playerSegments(events)) + swamp.tail
@@ -195,13 +222,16 @@ export const nightScene = ({
     : t
   const veilFor = (all: NightLight[], edges?: [NightLight[], NightLight[]]) =>
     lit ? veilMap(game, all, edges) : () => ({ top: [1], sides: [1] })
-  const edgeLights = (edge: number) =>
-    lit ? nightLights(prev, game, edge, cube, edge, dropping, lifting, warped) : []
-  // 도착 칸 큐브 빛과 새로 붙는 불빛의 세기는 큐브가 닿은 몫, 떠나는 칸 빛은 제외
+  const edgeLights = (edge: number, ends: Pick<Leg, 'prev' | 'game'> = { prev, game }) =>
+    lit ? nightLights(ends.prev, ends.game, edge, cube, edge, dropping, lifting, warped) : []
+  const legLights = (settled?: number) =>
+    nightLights(leg.prev, leg.game, t, cube, settled, dropping, lifting, warped, lighting)
+  // 도착 칸 큐브 빛과 새로 붙는 불빛의 세기는 큐브가 닿은 몫, 떠나는 칸 빛은 폭발에 밀려 떠나는 칸만
   const arrivingLights = () => {
-    const arrived = snap(cubeArrived(prev, game, cube, warped))
-    return nightLights(prev, game, 1, cube, arrived, dropping, false, warped, arrived).filter(
-      (light) => !light.cube || same(light, game.player),
+    const arrived = snap(cubeArrived(leg.prev, leg.game, cube, warped))
+    const fire = leg.blown ? 1 : arrived
+    return nightLights(leg.prev, leg.game, 1, cube, arrived, dropping, false, warped, fire).filter(
+      (light) => !light.cube || leg.blown || same(light, leg.game.player),
     )
   }
 
@@ -209,19 +239,13 @@ export const nightScene = ({
     field,
     bridge: mix(BRIDGE[from], BRIDGE[to]),
     veilOf: veilFor(
-      lit
-        ? endLights
-          ? arrivingLights()
-          : nightLights(prev, game, t, cube, undefined, dropping, lifting, warped, lighting)
-        : [],
-      lit && !endLights && t > 0 && t < 1 ? [edgeLights(0), edgeLights(1)] : undefined,
+      lit ? (endLights ? arrivingLights() : legLights()) : [],
+      lit && !endLights && t > 0 && t < 1 ? [edgeLights(0, leg), edgeLights(1, leg)] : undefined,
     ),
-    settledVeilOf: (settled) =>
-      veilFor(
-        lit ? nightLights(prev, game, t, cube, settled, dropping, lifting, warped, lighting) : [],
-      ),
+    settledVeilOf: (settled) => veilFor(lit ? legLights(settled) : []),
     edgeVeilOf: (edge) => veilFor(edgeLights(edge)),
-    arrived: cubeArrived(prev, game, cube, warped),
+    leg,
+    arrived: cubeArrived(leg.prev, leg.game, cube, warped),
     sinking: events.flatMap((ev) => (ev.type === 'shadowFilled' ? [ev.at] : [])),
     sink: easeIn(fallProgress(elapsed, move)),
   }

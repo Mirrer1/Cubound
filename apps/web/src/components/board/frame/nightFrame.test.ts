@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { veilMiddle } from '../view'
+import { playerFrame } from './cubeFrame'
 import {
   type NightHold,
   guideNightOf,
@@ -10,9 +12,10 @@ import {
   nightVeils,
 } from './nightFrame'
 import { SKULL, skullTouch } from './skullFrame'
-import { NIGHT_STAGE, nightAt as at, hookShot } from './testStages'
-import { durationOf, hookShotOf } from './timeFrame'
-import type { GameEvent, Stage } from '@/game/types'
+import { EMBER_STAGE, NIGHT_STAGE, nightAt as at, hookShot } from './testStages'
+import { NO_SWAMP, durationOf, hookShotOf, moveSeconds } from './timeFrame'
+import { move } from '@/game/rules'
+import type { GameEvent, Point, Stage } from '@/game/types'
 
 describe('nightDisplay', () => {
   it('밝을 때는 다음 어둠까지 남은 수, 어두울 때는 남은 어둠 수', () => {
@@ -214,6 +217,31 @@ describe('nightScene', () => {
 
     expect(scene(1).veilOf({ x: 2, y: 0 }, 0).top[0]).toBeGreaterThan(0.5)
     expect(scene(0).veilOf({ x: 2, y: 0 }, 0).top).toEqual([0.2])
+  })
+
+  it.each<[string, number, Point]>([
+    ['어두운 수에 옆 칸으로', 4, { x: 3, y: 1 }],
+    ['어두운 수에 온 칸으로', 4, { x: 2, y: 0 }],
+    ['어둠이 내리는 수에 옆 칸으로', 3, { x: 3, y: 1 }],
+  ])('%s 폭발에 밀리는 큐브의 칸은 어둠에 걷는 수만큼 내내 밝다', (_, moves, keg) => {
+    const darkest = (stage: Stage, from: number) => {
+      const prev = at(from, stage)
+      const { state: game, events } = move(prev, 'up')
+      // 어둠이 내리는 수는 불씨에 닿은 뒤부터
+      const since = from === 3 ? moveSeconds(events, NO_SWAMP) / durationOf(events) : 0
+      const list = Array.from({ length: 61 }, (_, i) => {
+        const t = since + ((1 - since) * i) / 60
+        const cube = playerFrame(prev, game, events, t)
+        const cell = { x: Math.round(cube.x), y: Math.round(cube.y) }
+        return veilMiddle(nightScene({ prev, game, events, t, cube })!.veilOf(cell, 1).top)
+      })
+      return Math.max(...list)
+    }
+
+    expect(darkest({ ...EMBER_STAGE, entities: [{ type: 'keg', ...keg }] }, moves)).toBeCloseTo(
+      darkest(EMBER_STAGE, 4),
+      1,
+    )
   })
 
   it('빛보다 높은 칸은 윗면이 까맣고 빛 쪽 옆면만 빛을 받는다', () => {

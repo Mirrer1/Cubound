@@ -50,7 +50,7 @@ export interface CellLook {
   tier: number // 바닥 층 색 단 0~8, 기준 높이가 1단, 높이가 바뀌는 중에는 소수
   goal: boolean
   faded: boolean
-  hidden: boolean // 상자가 메우는 중인 칸
+  hidden: boolean // 상자가 메우는 중인 칸, 다 메운 뒤 그 위로 끌려오는 상자는 제외
   box: boolean
   ground: {
     filled: boolean
@@ -178,6 +178,7 @@ export const cellLook = ({
     vineFrame: scene.vineFrame,
     railDirs,
   }
+  const filling = walls.fillingKeys.split(' ')
   // 재시작하며 처음 모습으로 돌아가는 진행도
   const back = scene.dropping ? smooth(clamp01(t)) : 1
   const deviceAt = switchLookOf(scene, { stage, game, events, t, swampSeconds, back })
@@ -274,10 +275,10 @@ export const cellLook = ({
     const stoneHere =
       has(game.stones, cell.p) && !scene.iceStone.stones.some((frame) => same(frame.to, cell.p))
     const boxHere = has(boxes, cell.p) && thawBoxes.length === 0
-    const movedBoxHere =
-      scene.boxFrames.some((frame) => same(frame.to, cell.p)) ||
+    const drawnHere =
       scene.whirl.boxes.some((frame) => same(frame.to, cell.p)) ||
       scene.iceStone.stones.some((frame) => same(frame.to, cell.p))
+    const movedBoxHere = drawnHere || scene.boxFrames.some((frame) => same(frame.to, cell.p))
     const lane = scene.lanes.get(cell.key)
     const goalEffect = same(cell.p, stage.goal) && scene.home
     const droppingBox = scene.dropping ? boxes.findIndex((b) => same(b, cell.p)) : -1
@@ -312,7 +313,10 @@ export const cellLook = ({
       tier: floorTier(h, scale),
       goal: same(cell.p, stage.goal),
       faded: has(scene.faded, cell.p),
-      hidden: isFilled && movedBoxHere && scene.before.heights[cell.p.y][cell.p.x] < 0,
+      hidden:
+        isFilled &&
+        (filling.includes(cell.key) || drawnHere) &&
+        scene.before.heights[cell.p.y][cell.p.x] < 0,
       box: stillBox,
       ground: {
         filled:

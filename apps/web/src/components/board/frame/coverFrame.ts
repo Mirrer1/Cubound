@@ -291,8 +291,6 @@ export const movingSkullCover = (
 // 구르는 큐브를 따라가는 덮개, 세기는 출발 칸의 처음 빛에서 도착 칸의 끝 빛으로 이어 바꿈
 export const cubeCover = (
   night: NightScene,
-  prev: GameState | null,
-  game: GameState,
   scene: {
     cube: { x: number; y: number; level: number; lift: number }
     cubeCell: Point
@@ -301,6 +299,7 @@ export const cubeCover = (
   },
 ): MovingCover => {
   const { cube } = scene
+  const { prev, game } = night.leg
   const dy = scene.cubeSink - cube.lift
   const d = scene.cubeFaces
     .map(({ points }) => {

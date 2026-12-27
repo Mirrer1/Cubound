@@ -13,6 +13,7 @@ import {
 import { barClip, crackClip, crackPhases, crackProgress, crackWears, standSink } from './crackFrame'
 import { SLIDE_DEG, playerFrame, squashTransform } from './cubeFrame'
 import { type Chain, easeOut, smooth } from './curveFrame'
+import { laidHeights } from './fillFrame'
 import { fireScene } from './fireFrame'
 import { lockRect, stepRects } from './guideFrame'
 import { hookScene } from './hookFrame'
@@ -280,7 +281,7 @@ export const sceneFrame = ({
       shot,
       now: fire.elapsed,
       stage,
-      heights: before.heights,
+      heights: laidHeights(before.heights, heights, events),
       sinkAt: (x, y) => standSink(crackView, x, y),
     })
   // 같은 수에 밀리는 동안은 미는 연출 몫

@@ -424,6 +424,17 @@ export const NIGHT_STAGE: Stage = {
 
 export const nightAt = (moves: number, stage = NIGHT_STAGE) => ({ ...createState(stage), moves })
 
+// (2,2)에서 위 (2,1) 불씨로 오르는 어둠 판, 불씨 옆 화약통은 큐브를 옆 칸이나 온 칸으로 밀어냄
+export const EMBER_STAGE: Stage = {
+  version: 1,
+  id: '23-1',
+  heights: Array.from({ length: 4 }, () => [1, 1, 1, 1, 1]),
+  fire: ['.....', '..*..', '.....', '.....'],
+  start: { x: 2, y: 2 },
+  goal: { x: 4, y: 3 },
+  entities: [],
+}
+
 // 해골 하나가 큐브와 한 줄로 선 어둠 판
 export const SKULL_STAGE: Stage = {
   version: 1,

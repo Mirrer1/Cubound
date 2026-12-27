@@ -55,7 +55,7 @@ describe('hookTimes', () => {
     expect(miss.home - miss.free).toBeCloseTo(pull.down - pull.drag)
   })
 
-  it('바로 앞이 벽, 판 끝, 끌 자리 없는 물건이면 한 수만큼만 들썩인다', () => {
+  it('바로 앞이 벽, 판 끝, 끌 자리 없는 물건이거나 빈손으로 한 칸이면 한 수만큼만 들썩인다', () => {
     const wall = hookShot('up', {}, carved('up', { 1: 1 })).times
     const box = hookShot('up', { boxes: [onLine('up', 1)] }).times
     const row = hookShot(
@@ -68,8 +68,9 @@ describe('hookTimes', () => {
       { player: { x: 11, y: 6 } },
       { entities: [{ type: 'hook', x: 12, y: 6 }] },
     ).times
+    const one = hookShot('up', {}, carved('up', { 2: -1, 3: -1, 4: -1, 5: -1, 6: -1 })).times
 
-    for (const t of [wall, box, row, edge]) {
+    for (const t of [wall, box, row, edge, one]) {
       expect(near([t.hit, t.free, t.end])).toEqual([0.12, 0.12, 0.24])
     }
   })

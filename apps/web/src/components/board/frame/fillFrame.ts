@@ -43,6 +43,14 @@ export const landingCellKey = (box: Point | null, events: GameEvent[]) => {
   return filling?.type === 'pushed' ? `${filling.to.x}-${filling.to.y}` : null
 }
 
+// 큐브가 민 상자로 메운 칸까지 담은 높이, 그 뒤에 나가는 갈고리가 보는 바닥
+export const laidHeights = (before: number[][], now: number[][], events: GameEvent[]) => {
+  const laid = events.flatMap((e) => (e.type === 'pushed' && e.result === 'filled' ? [e.to] : []))
+  return laid.length === 0
+    ? before
+    : before.map((row, y) => row.map((h, x) => (has(laid, { x, y }) ? now[y][x] : h)))
+}
+
 export interface FillView {
   heights: number[][]
   before: Pick<GameState, 'heights'>

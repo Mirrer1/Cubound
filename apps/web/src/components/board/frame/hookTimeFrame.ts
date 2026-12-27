@@ -23,7 +23,7 @@ export const HOOK_SECONDS = {
   back: 0.18, // 바로 앞 칸에서 받침까지, 더 먼 칸마다 backCell
   backCell: 0.055,
   pierceCell: 0.02, // 여럿을 꿰뚫고 돌아올 때의 backCell
-  hop: 0.12, // 쏠 칸이 없어 제자리에서 들썩일 때 오르는 동안과 내리는 동안
+  hop: 0.12, // 제자리에서 들썩일 때 오르는 동안과 내리는 동안
 }
 
 export interface HookShot {
@@ -92,11 +92,9 @@ const landSeconds = (pull: HookPull) => {
 const sinks = (pull: HookPull) =>
   sinkOf(pull) > 0 || (pull.kind === 'bar' && (pull.bridge === true || pull.tip === true))
 
-// 바로 앞이 벽이나 못 끄는 물건이거나 같은 높이 땅이 없어 쏠 칸이 없는 갈고리
+// 바로 앞이 벽이나 못 끄는 물건이거나 빈손으로 갈 땅이 한 칸 이하라 제자리에서 들썩이는 갈고리
 export const hasNoRoom = ({ at, end, reach, pulls }: HookedEvent) =>
-  end === 'caught'
-    ? apart(at, caughtAt(pulls[0])) === 1 && !pulls.some(isDragged)
-    : reach === (end === 'wall' ? 1 : 0)
+  end === 'caught' ? apart(at, caughtAt(pulls[0])) === 1 && !pulls.some(isDragged) : reach <= 1
 
 // 끌려온 물건의 사슬이 걸린 칸까지 칸 수
 const seatOf = ({ at }: HookedEvent, pull: HookPull) =>

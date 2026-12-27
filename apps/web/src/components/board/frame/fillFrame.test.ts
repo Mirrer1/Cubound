@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { filledCells, fillingCellKey, heightNow, landingCellKey, wallHeight } from './fillFrame'
+import {
+  filledCells,
+  fillingCellKey,
+  heightNow,
+  laidHeights,
+  landingCellKey,
+  wallHeight,
+} from './fillFrame'
 import type { VineFrame, VineLook } from './vineFrame'
 import type { Entity, GameEvent } from '@/game/types'
 
@@ -144,5 +151,25 @@ describe('landingCellKey', () => {
 
   it('상자가 내려앉고 나면 없다', () => {
     expect(landingCellKey(null, [FILLED])).toBeNull()
+  })
+})
+
+describe('laidHeights', () => {
+  const BEFORE = [[0, 0, -1, -1]]
+  const FILLED: GameEvent = {
+    type: 'pushed',
+    from: { x: 1, y: 0 },
+    to: { x: 2, y: 0 },
+    result: 'filled',
+  }
+
+  it('민 상자로 메운 칸만 메운 뒤 높이다', () => {
+    expect(laidHeights(BEFORE, [[0, 0, 0, 0]], [FILLED])).toEqual([[0, 0, 0, -1]])
+  })
+
+  it('민 상자가 메우지 않은 수는 앞 높이 그대로다', () => {
+    const slid: GameEvent = { ...FILLED, result: 'slid' }
+
+    expect(laidHeights(BEFORE, [[0, 0, 0, 0]], [slid])).toBe(BEFORE)
   })
 })
