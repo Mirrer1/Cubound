@@ -150,15 +150,14 @@ describe('hookScene', () => {
   })
 
   it.each(DIRECTIONS)(
-    '%s 바로 앞이 벽, 판 끝, 끌 자리 없는 물건이거나 빈손으로 한 칸이면 제자리에서 들썩이기만 한다',
+    '%s 바로 앞이 벽, 판 끝, 끌 자리 없는 물건이면 제자리에서 들썩이기만 한다',
     (direction) => {
       const wall = hookShot(direction, {}, carved(direction, { 1: 1 }))
       const box = hookShot(direction, { boxes: [onLine(direction, 1)] })
       const { stage, heights } = wall.prev
       const edge = { ...wall.event, reach: 0, end: 'miss' as const }
-      const one = { ...edge, reach: 1 }
 
-      for (const event of [wall.event, box.event, edge, one]) {
+      for (const event of [wall.event, box.event, edge]) {
         const times = hookTimes(event, 0)
         const list = Array.from({ length: 25 }, (_, i) =>
           hookScene({ shot: { event, times }, now: (times.end * i) / 25, stage, heights }),
@@ -177,6 +176,16 @@ describe('hookScene', () => {
       }
     },
   )
+
+  it.each(DIRECTIONS)('%s 빈손으로 땅이 한 칸이어도 그 칸까지 나갔다 온다', (direction) => {
+    const { at, times } = shot(
+      direction,
+      {},
+      carved(direction, { 2: -1, 3: -1, 4: -1, 5: -1, 6: -1 }),
+    )
+
+    expect(table(at(times.hit), direction, ['hook'])).toEqual(['hook 1 over'])
+  })
 
   it.each(DIRECTIONS)('%s 230 사슬은 물건 속을 비우고 물건 사이마다 이어진다', (direction) => {
     const boxes = [2, 4, 6].map((n) => onLine(direction, n))

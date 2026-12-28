@@ -47,15 +47,15 @@ describe('hookTimes', () => {
     expect(near([miss.hit, miss.free - miss.hit, miss.end - miss.free])).toEqual([0.495, 0.1, 0.75])
   })
 
-  it.each([2, 5])('빈손으로 %i칸을 돌아오는 시간은 물건을 그만큼 끌고 올 때와 같다', (n) => {
-    const pits = Object.fromEntries([3, 4, 5, 6].filter((c) => c > n).map((c) => [c, -1]))
+  it.each([1, 2, 5])('빈손으로 %i칸을 돌아오는 시간은 물건을 그만큼 끌고 올 때와 같다', (n) => {
+    const pits = Object.fromEntries([2, 3, 4, 5, 6].filter((c) => c > n).map((c) => [c, -1]))
     const miss = hookShot('left', {}, carved('left', pits)).times
     const pull = hookShot('left', { boxes: [onLine('left', n + 1)] }).times
 
     expect(miss.home - miss.free).toBeCloseTo(pull.down - pull.drag)
   })
 
-  it('바로 앞이 벽, 판 끝, 끌 자리 없는 물건이거나 빈손으로 한 칸이면 한 수만큼만 들썩인다', () => {
+  it('바로 앞이 벽, 판 끝, 끌 자리 없는 물건이면 한 수만큼만 들썩인다', () => {
     const wall = hookShot('up', {}, carved('up', { 1: 1 })).times
     const box = hookShot('up', { boxes: [onLine('up', 1)] }).times
     const row = hookShot(
@@ -68,9 +68,8 @@ describe('hookTimes', () => {
       { player: { x: 11, y: 6 } },
       { entities: [{ type: 'hook', x: 12, y: 6 }] },
     ).times
-    const one = hookShot('up', {}, carved('up', { 2: -1, 3: -1, 4: -1, 5: -1, 6: -1 })).times
 
-    for (const t of [wall, box, row, edge, one]) {
+    for (const t of [wall, box, row, edge]) {
       expect(near([t.hit, t.free, t.end])).toEqual([0.12, 0.12, 0.24])
     }
   })

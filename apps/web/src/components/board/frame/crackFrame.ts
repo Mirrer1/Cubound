@@ -70,14 +70,8 @@ export const crackSunk = (state: Pick<GameState, 'cracks'>, p: Point) => {
 const CLIP_FAR = 20
 
 // 내려앉은 칸에 걸친 큐브에서 바닥면 아래로 앞 칸에 묻히는 몫을 뺀 영역
-// 큐브 앞 가장자리와 걸친 내려앉은 칸 앞 가장자리 중 앞쪽 선 기준, 앞 칸이 낮은 가장자리와 along 축 가장자리는 제외
-export const crackClip = (
-  view: CrackView,
-  heights: number[][],
-  x: number,
-  y: number,
-  along?: 'x' | 'y',
-) => {
+// 큐브 앞 가장자리와 걸친 내려앉은 칸 앞 가장자리 중 앞쪽 선 기준, 앞 칸이 낮은 가장자리는 제외
+export const crackClip = (view: CrackView, heights: number[][], x: number, y: number) => {
   const xs = [Math.floor(x), Math.ceil(x)]
   const ys = [Math.floor(y), Math.ceil(y)]
   const sunk = xs.flatMap((cx) =>
@@ -95,10 +89,8 @@ export const crackClip = (
     const front = cells.filter((p) => covers(p.x, p.y))
     return front.length === 0 ? null : Math.min(...front.map((p) => sinkAt(view, p)))
   }
-  const dropX =
-    along === 'x' ? null : dropOf(sunk.map((p) => ({ x: Math.round(edgeX + 0.5), y: p.y })))
-  const dropY =
-    along === 'y' ? null : dropOf(sunk.map((p) => ({ x: p.x, y: Math.round(edgeY + 0.5) })))
+  const dropX = dropOf(sunk.map((p) => ({ x: Math.round(edgeX + 0.5), y: p.y })))
+  const dropY = dropOf(sunk.map((p) => ({ x: p.x, y: Math.round(edgeY + 0.5) })))
   if (dropX === null && dropY === null) return null
 
   const ex = dropX === null ? edgeX + CLIP_FAR : edgeX
@@ -118,14 +110,43 @@ export const crackClip = (
     .join(' ')
 }
 
-// 막대가 걸친 칸의 남기는 영역, 한 덩이로 앞 칸에 그리는 막대도 막대 가운데 기준, 길이 방향 앞은 제외
+// 막대에서 바닥면 아래로 옆쪽 앞 칸에 묻히는 몫을 뺀 영역, 그 앞 칸이 놓인 구간 한정
 export const barClip = (view: CrackView, heights: number[][], bars: Bar[], p: Point) => {
   const bar = bars.find((b) => barCells(b).some((c) => same(c, p)))
-  if (!bar) return null
-  const cells = barCells(bar)
-  const end = cells[cells.length - 1]
-  const along = bar.dir === 'left' || bar.dir === 'right' ? 'x' : 'y'
-  return crackClip(view, heights, (cells[0].x + end.x) / 2, (cells[0].y + end.y) / 2, along)
+  const sunk = bar ? barCells(bar).filter((c) => sinkAt(view, c) > 0.01) : []
+  if (!bar || sunk.length === 0) return null
+
+  const level = Math.max(...sunk.map((c) => heights[c.y][c.x]))
+  const onX = bar.dir === 'left' || bar.dir === 'right'
+  const fronts = sunk
+    .map((c) => (onX ? { x: c.x, y: c.y + 1 } : { x: c.x + 1, y: c.y }))
+    .filter((c) => (heights[c.y]?.[c.x] ?? -1) >= level)
+  if (fronts.length === 0) return null
+
+  const drop = Math.min(...fronts.map((c) => sinkAt(view, c)))
+  const at = (x: number, y: number) => {
+    const s = toScreen({ x, y }, level)
+    return { x: s.x, y: s.y + drop }
+  }
+  const xs = fronts.map((c) => c.x)
+  const ys = fronts.map((c) => c.y)
+  const [x, y] = [Math.min(...xs) - 0.5, Math.min(...ys) - 0.5]
+  // 앞 칸 윗면의 뒤쪽 모서리, 막대와 닿는 변의 끝, 막대 반대쪽 변의 먼 점
+  const back = at(x, y)
+  const end = onX ? at(Math.max(...xs) + 0.5, y) : at(x, Math.max(...ys) + 0.5)
+  const far = onX ? at(x, y + CLIP_FAR) : at(x + CLIP_FAR, y)
+  const away = end.x + (end.x - back.x) * CLIP_FAR
+  return [
+    far,
+    back,
+    end,
+    { x: end.x, y: end.y + 10000 },
+    { x: away, y: end.y + 10000 },
+    { x: away, y: end.y - 10000 },
+    { x: far.x, y: end.y - 10000 },
+  ]
+    .map((s) => `${s.x},${s.y}`)
+    .join(' ')
 }
 
 export interface CrackView {

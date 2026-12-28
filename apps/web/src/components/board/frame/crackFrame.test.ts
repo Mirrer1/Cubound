@@ -387,26 +387,6 @@ describe('crackClip', () => {
     expect(Math.max(...ys(clip ?? ''))).toBeCloseTo(toScreen({ x: 1.5, y: 1.5 }, 0).y)
   })
 
-  it('along 축 앞 칸은 자르는 데 쓰지 않는다', () => {
-    const view = sunk([{ x: 1, y: 1, left: 1 }])
-    const pits = [
-      [0, 0, 0],
-      [0, 0, -1],
-      [0, 0, 0],
-    ]
-    expect(crackClip(view, pits, 1, 1)).not.toBeNull()
-    expect(crackClip(view, pits, 1, 1, 'y')).toBeNull()
-  })
-
-  it('막대는 걸친 어느 칸에서나 막대 가운데 기준으로 자른다', () => {
-    const bar = { x: 1, y: 0, dir: 'down' as const, length: 2, level: 0, heat: null }
-    const view = sunk([{ x: 1, y: 0, left: 0 }])
-    const middle = crackClip(view, FLAT, 1, 0.5, 'y')
-    expect(middle).not.toBeNull()
-    expect(barClip(view, FLAT, [bar], { x: 1, y: 1 })).toBe(middle)
-    expect(barClip(view, FLAT, [bar], { x: 2, y: 1 })).toBeNull()
-  })
-
   it('앞 칸이 모두 구덩이면 자르지 않는다', () => {
     const pits = [
       [0, 0, -1],
@@ -432,6 +412,104 @@ describe('crackClip', () => {
     expect(drop).toBeGreaterThan(0)
     expect(ys(clip ?? '')[3]).toBeCloseTo(toScreen({ x: 1.5, y: -18.5 }, 0).y + drop)
   })
+})
+
+describe('barClip', () => {
+  const sunk = (x: number, y: number) => {
+    const cracks = [{ x, y, left: 1 }]
+    return { game: { cracks }, before: { cracks }, crackPhase: 1 }
+  }
+  const lying = { length: 2, level: 1, heat: null } as const
+  const UP = { ...lying, x: 1, y: 1, dir: 'up' } as const
+  const LEFT = { ...lying, x: 1, y: 1, dir: 'left' } as const
+  // 그 화면 자리가 남기는 영역 안인지
+  const keeps = (points: string | null, p: { x: number; y: number }, level: number) => {
+    const at = toScreen(p, level)
+    const spots = (points ?? '').split(' ').map((s) => s.split(',').map(Number))
+    return spots.reduce((inside, [ax, ay], i) => {
+      const [bx, by] = spots[(i + 1) % spots.length]
+      const crosses = ay > at.y !== by > at.y && at.x < ax + ((bx - ax) * (at.y - ay)) / (by - ay)
+      return crosses ? !inside : inside
+    }, false)
+  }
+
+  it('걸친 어느 칸에서나 같은 영역이고 막대가 없는 칸은 자르지 않는다', () => {
+    const heights = [
+      [1, 1, 1],
+      [1, 1, 1],
+    ]
+    const clip = barClip(sunk(1, 0), heights, [UP], { x: 1, y: 1 })
+    expect(clip).not.toBeNull()
+    expect(barClip(sunk(1, 0), heights, [UP], { x: 1, y: 0 })).toBe(clip)
+    expect(barClip(sunk(1, 0), heights, [UP], { x: 2, y: 1 })).toBeNull()
+  })
+
+  it('옆 칸이 낮으면 자르지 않고 길이 방향 앞 칸은 보지 않는다', () => {
+    const heights = [
+      [1, 1, -1],
+      [1, 1, 0],
+      [1, 1, 1],
+    ]
+    expect(barClip(sunk(1, 1), heights, [UP], { x: 1, y: 1 })).toBeNull()
+  })
+
+  it.each([
+    [
+      '위아래로 누운 막대의 앞쪽 끝',
+      UP,
+      [
+        [1, 1, 1],
+        [1, 0, -1],
+      ],
+      [1, 0],
+      [1.18, 1.32],
+      [2, 0],
+    ],
+    [
+      '위아래로 누운 막대의 뒤쪽 끝',
+      UP,
+      [
+        [1, 0, -1],
+        [1, 1, 1],
+      ],
+      [1, 1],
+      [1.18, -0.32],
+      [2, 1],
+    ],
+    [
+      '좌우로 누운 막대의 앞쪽 끝',
+      LEFT,
+      [
+        [1, 1],
+        [1, 0],
+        [1, -1],
+      ],
+      [0, 1],
+      [1.32, 1.18],
+      [0, 2],
+    ],
+    [
+      '좌우로 누운 막대의 뒤쪽 끝',
+      LEFT,
+      [
+        [1, 1],
+        [0, 1],
+        [-1, 1],
+      ],
+      [1, 1],
+      [-0.32, 1.18],
+      [1, 2],
+    ],
+  ] as const)(
+    '%s이 낮은 칸으로 처지면 그 끝은 남기고 옆 칸 윗면에 묻히는 몫만 자른다',
+    (_, bar, heights, [cx, cy], [ex, ey], [nx, ny]) => {
+      const rows = heights.map((row) => [...row])
+      const clip = barClip(sunk(cx, cy), rows, [bar], { x: 1, y: 1 })
+      expect(keeps(clip, { x: ex, y: ey }, 0)).toBe(true)
+      expect(keeps(clip, { x: cx, y: cy }, 1)).toBe(true)
+      expect(keeps(clip, { x: nx, y: ny }, 1)).toBe(false)
+    },
+  )
 })
 
 describe('standSink', () => {

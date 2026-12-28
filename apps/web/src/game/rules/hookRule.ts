@@ -26,6 +26,9 @@ const REACH = 6
 const isHook = (state: GameState, p: Point) =>
   state.stage.entities.some((e) => e.type === 'hook' && same(e, p))
 
+const isSwitch = (state: GameState, p: Point) =>
+  state.stage.entities.some((e) => e.type === 'switch' && same(e, p))
+
 // 사슬이 닿는 판 안 칸, 가까운 차례
 const lineFrom = (state: GameState, at: Point, direction: Direction) => {
   const line: Point[] = []
@@ -159,11 +162,11 @@ export const shoot = (before: GameState, state: GameState, direction: Direction)
 
   const last = hits.at(-1)
   const end = last ? 'caught' : wall < 0 ? 'miss' : 'wall'
-  // 사슬 끝이 닿는 칸, 빈손은 갈고리와 같은 높이의 마지막 땅
+  // 사슬 끝이 닿는 칸, 빈손은 갈고리와 같은 높이의 마지막 땅, 누를 듯 보이는 스위치는 제외
   const tip = last
     ? line.indexOf(last.cell)
     : wall < 0
-      ? line.findLastIndex((p) => floorAt(state, p) === level)
+      ? line.findLastIndex((p) => floorAt(state, p) === level && !isSwitch(state, p))
       : wall
   return { state: next, events: [{ type: 'hooked', at, direction, reach: tip + 1, end, pulls }] }
 }

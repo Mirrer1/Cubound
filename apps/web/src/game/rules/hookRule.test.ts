@@ -214,6 +214,25 @@ describe('move 사슬이 지나는 길', () => {
     expect(hookedOf(enter(lane(top)).events)).toMatchObject({ reach, end: 'miss', pulls: [] })
   })
 
+  it.each<[string, string, number, number]>([
+    ['바로 앞 한 칸이 스위치면 갈고리 칸', '000~~~~~~', 2, 0],
+    ['줄 끝이 스위치면 그 앞 땅', '00000~~~~', 4, 2],
+    ['스위치 너머에 땅이 있으면 그 땅', '00000~~~~', 2, 3],
+  ])('빈손은 스위치까지 가지 않는다, %s까지', (_, top, x, reach) => {
+    const stage = {
+      ...lane(top),
+      entities: [...LANE.entities, { type: 'switch' as const, x, y: 0, target: 'a' }],
+    }
+
+    expect(hookedOf(enter(stage).events)).toMatchObject({ reach, end: 'miss', pulls: [] })
+  })
+
+  it('무너지는 칸은 땅이라 한 칸이어도 빈손이 나갔다 온다', () => {
+    const { events } = enter(lane('000~~~~~~'), { cracks: [{ ...on(2), left: 1 }] })
+
+    expect(hookedOf(events)).toMatchObject({ reach: 1, end: 'miss', pulls: [] })
+  })
+
   it('판 끝까지 날아가고 바로 앞이 판 밖이면 한 칸도 안 간다', () => {
     const short = { ...lane('0000', '~~~0'), goal: { x: 3, y: 1 } }
     const edge = move(at(lane('000000000', '~0~~~~~~0'), { player: { x: 1, y: 1 } }), 'up')
