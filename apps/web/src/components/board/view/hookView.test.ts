@@ -37,6 +37,7 @@ describe('hookBounds', () => {
     ['서 있을 때', 0, 0, [-2, 16.19], [0, 21.54]],
     ['날 때', 25, 1, [-8.15, 10.32], [-1.11, 25.61]],
     ['박혔을 때', 62, 1, [-18.28, 2.8], [-2.32, 22.72]],
+    ['뒤로 누웠을 때', 90, 1, [-23.17, 0], [-2.62, 17.43]],
   ])('%s 시안 크기 그대로다', (_, tilt, fly, ahead, height) => {
     const bounds = hookBounds(tilt, fly)
 
@@ -203,6 +204,18 @@ describe('hookPaint', () => {
       d: hookMark(-180, 62, face, [-1, 0, 9]),
       tone: 'var(--color-hook-mark)',
     })
+  })
+
+  it.each([0, -90, 90, -180])('구멍은 %s도 쪽 면에 누워 사슬 굵기를 두른다', (angle) => {
+    const [hole] = hookPaint({ kind: 'hole', at: [1, 0, 15], angle })
+    const [chain] = hookPaint({ kind: 'chain', from: [0, 0, 15], to: [1, 0, 15], left: 0 })
+    const list = points(hole.d)
+    const [xs, ys] = [0, 1].map((axis) => range(list.map((p) => p[axis])))
+    const thick = range(points(chain.d).map(([, y]) => y))
+
+    expect(rounded([(xs[0] + xs[1]) / 2, (ys[0] + ys[1]) / 2])).toEqual([52, 11])
+    expect(ys[1] - ys[0]).toBeLessThan(thick[1] - thick[0])
+    expect(xs[1] - xs[0]).toBeGreaterThan(HOOK.chain * 2)
   })
 
   it('그림자는 내려앉은 바닥에 붙는다', () => {

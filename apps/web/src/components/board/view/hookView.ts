@@ -14,6 +14,7 @@ export const HOOK = {
   stand: -45, // 서 있을 때 앞면이 놓인 각도
   chain: 1.6, // 사슬 반 두께 px
   bite: 1.2, // 끝이 면 안으로 들어간 px
+  pierced: 2.8, // 사슬이 꿰뚫은 구멍 반 폭 px
 }
 
 // 앞면 폭 px, 깊이 칸, 배율의 서 있을 때와 날 때 값
@@ -268,6 +269,15 @@ export const hookMark = (
   return polygon([corner(lo, -1), corner(hi, -1), corner(hi, 1), corner(lo, 1)])
 }
 
+// 사슬이 꿰뚫은 면의 구멍, at은 그 면의 사슬 가운데
+const chainHole = (angle: number, [u, v, z]: Spot3) => {
+  const [du, dv] = polar(angle + 90)
+  const half = HOOK.pierced / 58
+  const corner = (side: number, up: number) =>
+    screen([u + du * half * side, v + dv * half * side, z + HOOK.pierced * up])
+  return polygon([corner(-1, -1), corner(-1, 1), corner(1, 1), corner(1, -1)])
+}
+
 // 사슬 마디 사이 px와 마디가 차지하는 몫
 const LINK = 6.4
 const LINK_FILL = 0.55
@@ -358,6 +368,7 @@ export type HookItem =
   | { kind: 'shadow'; spots: Vec[]; sink: number; opacity: number }
   | { kind: 'mark' | 'hook'; at: Spot3; pose: HookPose }
   | { kind: 'chain'; from: Spot3; to: Spot3; left: number }
+  | { kind: 'hole'; at: Spot3; angle: number }
 
 export const hookPaint = (item: HookItem): HookPaint[] => {
   switch (item.kind) {
@@ -371,5 +382,7 @@ export const hookPaint = (item: HookItem): HookPaint[] => {
       return hookShape(item.pose, item.at)
     case 'chain':
       return chainPaint(chainShape(item))
+    case 'hole':
+      return [holePaint(chainHole(item.angle, item.at))]
   }
 }

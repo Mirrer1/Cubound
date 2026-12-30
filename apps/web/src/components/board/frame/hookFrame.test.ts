@@ -62,6 +62,20 @@ describe('hookScene', () => {
   const spots = (scene: ReturnType<typeof hookScene>, kind: HookPart['kind']) =>
     placed(scene).flatMap(({ part }) => (part.kind === kind ? [part] : []))
 
+  // 갈고리 칸에서 잰 보이는 앞뒤 끝 칸
+  const hookSpan = (part: HookPart, direction: Direction) => {
+    if (part.kind !== 'hook') throw new Error('갈고리가 아님')
+    const { angle, tilt, fly, span = [-Infinity, Infinity] } = part.pose
+    const line = { right: 0, up: -90, down: 90, left: -180 }[direction]
+    const [rad, off] = [angle, angle - line].map((deg) => (deg * Math.PI) / 180)
+    const unit = Math.hypot(...project(Math.cos(rad), Math.sin(rad), 0)) / Math.cos(off)
+    const [lo, hi] = hookBounds(tilt, fly).ahead
+    const ends = [Math.max(lo, span[0]), Math.min(hi, span[1])].map(
+      (px) => part.at[0] * AIM[direction].u + part.at[1] * AIM[direction].v + px / unit,
+    )
+    return [Math.min(...ends), Math.max(...ends)]
+  }
+
   it.each<[Direction, string]>([
     ['right', 'over'],
     ['down', 'over'],
@@ -187,6 +201,33 @@ describe('hookScene', () => {
     expect(table(at(times.hit), direction, ['hook'])).toEqual(['hook 1 over'])
   })
 
+  // 줄 가운데에서 옆으로 비킨 칸, 받침에서 시작해 빈손으로 멈출 때까지
+  const besides = (direction: Direction, n: number) => {
+    const pits = Object.fromEntries([2, 3, 4, 5, 6].filter((c) => c > n).map((c) => [c, -1]))
+    const { at, times } = shot(direction, {}, carved(direction, pits))
+    return Array.from({ length: 21 }, (_, i) => {
+      const [hook] = spots(at(lerp(times.start, times.hit, i / 20)), 'hook')
+      if (hook?.kind !== 'hook') throw new Error('빈 순간')
+      return Math.abs(hook.at[0] * AIM[direction].v) + Math.abs(hook.at[1] * AIM[direction].u)
+    })
+  }
+
+  it.each(['right', 'up'] as const)(
+    '%s 빈손 한 칸은 받침에서 줄과 나란히 나가 대각선으로 꺾이지 않는다',
+    (direction) => {
+      for (const beside of besides(direction, 1)) expect(beside).toBeCloseTo(0.345, 5)
+    },
+  )
+
+  it.each([
+    ['left', 1],
+    ['down', 1],
+    ['right', 2],
+    ['up', 2],
+  ] as const)('%s 빈손 %i칸은 칸 가운데까지 나간다', (direction, n) => {
+    expect(besides(direction, n).at(-1)).toBeCloseTo(0, 5)
+  })
+
   it.each(DIRECTIONS)('%s 230 사슬은 물건 속을 비우고 물건 사이마다 이어진다', (direction) => {
     const boxes = [2, 4, 6].map((n) => onLine(direction, n))
     const { at, times } = shot(direction, { boxes }, { rules: { pierce: true } })
@@ -244,14 +285,12 @@ describe('hookScene', () => {
             : [],
         )
         .sort((a, b) => a.d - b.d)
-      for (const { pull, x, y, lift } of scene.drags.slice(0, -1)) {
+      scene.drags.forEach(({ pull, x, y, lift }, i) => {
         const s = Math.abs(x - 6) + Math.abs(y - 6)
-        const [before, after] = [
-          ends.filter(({ d }) => d < s).at(-1)!,
-          ends.find(({ d }) => d > s)!,
-        ]
-        for (const { z } of [before, after]) expect(z).toBeCloseTo(lift + TALL[pull.kind] / 2, 5)
-      }
+        const [before, after] = [ends.filter(({ d }) => d < s).at(-1)!, ends.find(({ d }) => d > s)]
+        expect(before.z).toBeCloseTo(lift + TALL[pull.kind] / 2, 5)
+        if (i < scene.drags.length - 1) expect(after!.z).toBeCloseTo(before.z, 5)
+      })
     }
   })
 
@@ -262,25 +301,78 @@ describe('hookScene', () => {
     (direction, line) => {
       const { at, times } = mixed(direction, line)
       const { u, v } = AIM[direction]
-      // 물건 앞면까지 닿는 사슬이나 갈고리 끝
+      // 물건 앞면에 닿은 사슬이나 갈고리, 물건 속에 든 끝은 앞면에서 잘린 그림
       const isIn = (now: number, i: number) => {
         const scene = at(now)
         const { pull, x, y } = scene.drags[i]
         const face = Math.abs(x - 6) + Math.abs(y - 6) - halfOf(pull, direction)
         return [...spots(scene, 'chain'), ...spots(scene, 'hook')].some((part) => {
-          if (part.kind === 'chain') return part.to[0] * u + part.to[1] * v > face - 1e-6
-          if (part.kind !== 'hook') return false
-          const tip = hookBounds(part.pose.tilt, part.pose.fly).ahead[1] / Math.hypot(52, 26)
-          return part.at[0] * u + part.at[1] * v + tip > face
+          const reach =
+            part.kind === 'chain' ? part.to[0] * u + part.to[1] * v : hookSpan(part, direction)[1]
+          return reach > face - 1e-6
         })
       }
 
-      times.lands.slice(0, -1).forEach((land, i) => {
+      times.lands.forEach((land, i) => {
         for (let now = land; now < times.end; now += 1 / 240) expect(isIn(now, i)).toBe(false)
-        expect(isIn(land - 0.05, i)).toBe(true)
+        expect(isIn(land - 0.03, i)).toBe(true)
       })
     },
   )
+
+  it.each(DIRECTIONS)(
+    '%s 230 갈고리는 붙어 선 물건 사이에 끼지 않고 맨 끝 물건 뒷면에 걸린 채 끌고 온다',
+    (direction) => {
+      const boxes = [3, 4].map((n) => onLine(direction, n))
+      const pits = carved(direction, { 1: -1, 2: -1 })
+      const { at, times } = shot(direction, { boxes }, { ...pits, rules: { pierce: true } })
+
+      for (let i = 0; i <= 30; i++) {
+        const scene = at(lerp(times.drag, times.free, i / 30))
+        const { x, y } = scene.drags[1]
+        const [hook, ...rest] = spots(scene, 'hook').map((part) => hookSpan(part, direction))
+        expect(rest).toEqual([])
+        expect(hook[0]).toBeCloseTo(Math.abs(x - 6) + Math.abs(y - 6) + CUBE / 2, 5)
+        expect(hook[1] - hook[0]).toBeGreaterThan(0.3)
+      }
+    },
+  )
+
+  it.each(
+    DIRECTIONS.flatMap((d) => (['boxes', 'skulls'] as const).map((first) => [d, first] as const)),
+  )('%s 230 갈고리는 첫 물건(%s) 속에서만 돌아누워 바뀌는 순간이 안 보인다', (direction, first) => {
+    const { at, times } = shot(
+      direction,
+      { [first]: [onLine(direction, 2)], kegs: [{ ...onLine(direction, 4), fuse: false, lit: 0 }] },
+      { rules: { pierce: true } },
+    )
+    const steps = Array.from({ length: 480 }, (_, i) => at((times.home * i) / 480))
+    const seen = steps.flatMap((scene) => {
+      const { pull, x, y } = scene.drags[0]
+      const s = Math.abs(x - 6) + Math.abs(y - 6)
+      const half = halfOf(pull, direction)
+      return spots(scene, 'hook').map((part) => {
+        const [rear, tip] = hookSpan(part, direction)
+        const lying = part.kind === 'hook' && part.pose.tilt === 90
+        return { lying, ahead: tip <= s - half + 1e-6, past: rear >= s + half - 1e-6 }
+      })
+    })
+
+    expect(seen.filter(({ lying, ahead, past }) => (lying ? !past : !ahead))).toEqual([])
+    expect(seen.some(({ lying }) => lying)).toBe(true)
+  })
+
+  it.each(DIRECTIONS)('%s 230은 물건마다 화면에 보이는 한 면에 구멍이 난다', (direction) => {
+    const cells = [2, 4, 6]
+    const boxes = cells.map((n) => onLine(direction, n))
+    const holes = (state: Partial<GameState>, pierce: boolean) => {
+      const { at, times } = shot(direction, state, { rules: { pierce } })
+      return table(at(times.drag), direction, ['hole']).sort()
+    }
+
+    expect(holes({ boxes }, true)).toEqual(cells.map((n) => `hole ${n} over`))
+    expect(holes({ boxes }, false)).toEqual([])
+  })
 
   it.each(DIRECTIONS)('%s 230 갈고리는 물건 사이를 오가는 동안 튀지 않는다', (direction) => {
     const { at, times } = mixed(direction, { 1: -1 })
@@ -669,6 +761,10 @@ const partSolid = (part: HookPart, at: Point, level: number): Solid => {
     const [a, b] = [part.from, part.to]
     return place('chain', [a[0], b[0]], [a[1], b[1]], [a[2], b[2]], HOOK.chain)
   }
+  if (part.kind === 'hole') {
+    const [u, v, z] = part.at
+    return place('hole', [u], [v], [z], 1, HOOK.pierced)
+  }
   const { angle, tilt, fly, span = [-Infinity, Infinity] } = part.pose
   const { ahead, height } = hookBounds(tilt, fly)
   const [cos, sin] = [Math.cos, Math.sin].map((f) => f((angle * Math.PI) / 180))
@@ -937,6 +1033,7 @@ describe('앞뒤 차례', () => {
     벽: () => ({ state: {}, line: { 4: 2 } }),
     '바로 앞 벽': () => ({ state: {}, line: { 1: 1 } }),
     빈손: () => ({ state: {} }),
+    '빈손 한 칸': () => ({ state: {}, line: { 2: -1, 3: -1, 4: -1, 5: -1, 6: -1 } }),
     '꿰인 셋': (d) => ({
       state: { boxes: [onLine(d, 2)], skulls: [onLine(d, 4)], kegs: [keg(onLine(d, 6))] },
       pierce: true,
@@ -948,6 +1045,16 @@ describe('앞뒤 차례', () => {
     '구덩이 둘을 메우는 셋': (d) => ({
       state: { boxes: [2, 4, 6].map((n) => onLine(d, n)) },
       line: { 1: -1, 3: -1 },
+      pierce: true,
+    }),
+    '붙어 선 채 꿰인 둘': (d) => ({
+      state: { boxes: [3, 4].map((n) => onLine(d, n)) },
+      line: { 1: -1, 2: -1 },
+      pierce: true,
+    }),
+    '벽 앞에서 꿰인 둘': (d) => ({
+      state: { boxes: [2, 4].map((n) => onLine(d, n)) },
+      line: { 5: 1 },
       pierce: true,
     }),
     '꿰여 낮은 칸에 떨어지는 셋': (d) => ({
@@ -1035,6 +1142,7 @@ describe('앞뒤 차례', () => {
         '벽',
         '바로 앞 벽',
         '빈손',
+        '빈손 한 칸',
       ].map((name) => [d, name] as const),
     ),
   )('%s %s 그리는 칸과 차례가 바뀌는 순간에는 겹쳐 보이지 않는다', (direction, name) => {

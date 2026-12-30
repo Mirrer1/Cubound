@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
-import { AIM } from '../view'
-import { HOOK_SECONDS, dragFade, dragsAt, hookTouch, pulledFrames, spin } from './hookTimeFrame'
+import { AIM, HOOK } from '../view'
+import {
+  BARB,
+  HALF,
+  HOOK_SECONDS,
+  dragFade,
+  dragsAt,
+  hookTouch,
+  pulledFrames,
+  spin,
+} from './hookTimeFrame'
 import { HOOK_STAGE, carved, hookShot, onLine } from './testStages'
 import type { Bar, Direction } from '@/game/types'
 
 const near = (list: number[]) => list.map((n) => Math.round(n * 1000) / 1000)
+const DIRECTIONS: Direction[] = ['right', 'down', 'left', 'up']
 
 describe('hookTimes', () => {
   it('상자를 네 칸 앞에서 끌면 닿음, 박힘, 끌림, 앉음, 빠짐, 꽂힘이 차례로 이어진다', () => {
@@ -78,13 +88,26 @@ describe('hookTimes', () => {
     const boxes = [2, 4, 6].map((n) => onLine('down', n))
     const t = hookShot('down', { boxes }, { rules: { pierce: true } }).times
 
-    expect(near([t.down - t.drag, t.free - t.down, t.home - t.free])).toEqual([0.48, 0, 0.22])
-    expect(t.lands[2]).toBe(t.down)
+    expect(near([t.down - t.drag, t.free - t.down, t.home - t.free])).toEqual([0.48, 0, 0.52])
+    expect(t.lands[2] - t.free).toBeGreaterThan(0.04)
     expect(t.lands[1] - t.lands[2]).toBeGreaterThan(0.04)
     expect(t.lands[0] - t.lands[1]).toBeGreaterThan(0.04)
     expect(near(t.seats.map((seat, i) => seat - t.lands[i]))).toEqual([0.09, 0.09, 0.09])
     expect(t.seated).toBe(t.seats[0])
   })
+
+  it.each(DIRECTIONS.flatMap((d) => [2, 3, 4, 5].map((n) => [d, n] as const)))(
+    '%s 230에서 %i개를 꿴 갈고리는 여섯 칸 앞에서 끌고 오는 것보다 빨리 빠지지 않는다',
+    (direction, n) => {
+      const boxes = Array.from({ length: n }, (_, i) => onLine(direction, 6 - i))
+      const t = hookShot(direction, { boxes }, { rules: { pierce: true } }).times
+      const pull = hookShot(direction, { boxes: [onLine(direction, 6)] }).times
+      const { u, v } = AIM[direction]
+      const way = n + HALF.box + BARB.out - (HOOK.post.u * u + HOOK.post.v * v)
+
+      expect(way / (t.home - t.free)).toBeLessThan(5 / (pull.down - pull.drag))
+    },
+  )
 
   it('230에서 하나만 걸리면 보통 갈고리와 같은 시간이다', () => {
     const state = { skulls: [onLine('down', 4)] }
@@ -144,7 +167,6 @@ describe('dragsAt', () => {
     })
   })
 
-  const DIRECTIONS: Direction[] = ['right', 'down', 'left', 'up']
   const barFrom = (cells: { x: number; y: number }[]): Bar => ({
     x: Math.min(...cells.map((c) => c.x)),
     y: Math.min(...cells.map((c) => c.y)),

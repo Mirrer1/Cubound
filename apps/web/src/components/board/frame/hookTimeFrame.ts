@@ -22,7 +22,8 @@ export const HOOK_SECONDS = {
   free: 0.07, // 면에서 빠짐, 받침으로 돌아가는 처음 구간
   back: 0.18, // 바로 앞 칸에서 받침까지, 더 먼 칸마다 backCell
   backCell: 0.055,
-  pierceCell: 0.02, // 여럿을 꿰뚫고 돌아올 때의 backCell
+  pierce: 0.28, // 여럿을 꿰뚫고 돌아올 때의 back과 backCell
+  pierceCell: 0.12,
   hop: 0.12, // 제자리에서 들썩일 때 오르는 동안과 내리는 동안
 }
 
@@ -50,8 +51,11 @@ export const LIFT = { height: 8, rise: 0.14 }
 // 끝이 꽂혀 끌려오는 막대의 반대쪽 끝이 가장 늦게 출발하는 몫, 멀리 끌려올수록 이른 출발
 const TRAIL = 0.4
 
-// 꿰인 물건에서 다 빠진 갈고리 밑동이 그 면에서 떨어진 칸
-const CLEAR = 0.3
+// 여럿을 꿰뚫고 맨 끝 물건 뒷면에 되돌아 걸린 갈고리, 밑동이 그 면에서 나간 칸
+export const BARB = { out: 0.09, caught: -0.04 }
+
+// 꿰인 물건에서 다 빠진 갈고리 밑동이 그 면에서 떨어진 칸, 첫 물건은 다시 선 갈고리
+const CLEAR = { first: 0.3, rest: 0.4 }
 
 export const HALF = { box: CUBE / 2, skull: SKULL_SIZE.head / 2, keg: KEG_SHAPE.body / 2 }
 
@@ -102,20 +106,22 @@ export const hasNoRoom = ({ at, end, reach, pulls }: HookedEvent) =>
 const seatOf = ({ at }: HookedEvent, pull: HookPull) =>
   apart(at, caughtAt(pull)) - apart(pull.from, pull.to)
 
-// 꿰뚫은 갈고리가 빠져나오며 물건마다 내려앉기 시작하는 때, 맨 끝 물건은 빼기 시작하는 때
+// 꿰뚫은 갈고리가 빠져나오며 물건마다 내려앉기 시작하는 때
 const landsOf = (event: HookedEvent, free: number, home: number) => {
   const { direction, pulls } = event
   const { u, v } = AIM[direction]
   const { post } = HOOK
   const nears = pulls.map((pull) => seatOf(event, pull) - halfOf(pull, direction))
+  const last = pulls[pulls.length - 1]
+  const long = last.kind === 'bar' && isAlong(last.from.dir, direction) ? last.from.length - 1 : 0
+  const end = seatOf(event, last) + long + halfOf(last, direction) + BARB.out
   const from = post.u * u + post.v * v
   const slant = Math.hypot(nears[0] - from, post.u * v + post.v * u)
   // 받침에서 줄 위 d칸까지 가는 길, 첫 물건 앞면까지는 비스듬한 길
   const wayTo = (d: number) =>
     d < nears[0] ? (slant * (d - from)) / (nears[0] - from) : slant + d - nears[0]
   return nears.map((near, i) => {
-    if (i === nears.length - 1) return free
-    const f = clamp01(wayTo(near - CLEAR) / wayTo(nears[nears.length - 1]))
+    const f = clamp01(wayTo(near - (i === 0 ? CLEAR.first : CLEAR.rest)) / wayTo(end))
     // 돌아오는 smooth 곡선의 역함수
     const q = 0.5 - Math.sin(Math.asin(1 - 2 * f) / 3)
     return lerp(home - HOOK_SECONDS.rise / 2, free, q)
@@ -125,7 +131,7 @@ const landsOf = (event: HookedEvent, free: number, home: number) => {
 // start는 큐브가 갈고리 칸에 다 올라서고 같은 수에 민 것도 멈춘 때
 export const hookTimes = (event: HookedEvent, start: number): HookTimes => {
   const { pulls, reach, end } = event
-  const { fly, flyCell, stick, hold, drag, dragCell, back, backCell, pierceCell, hop } =
+  const { fly, flyCell, stick, hold, drag, dragCell, back, backCell, pierce, pierceCell, hop } =
     HOOK_SECONDS
   if (hasNoRoom(event)) {
     const top = start + hop
@@ -152,11 +158,12 @@ export const hookTimes = (event: HookedEvent, start: number): HookTimes => {
   // 내려가는 물건과 꿰인 물건은 앉기 전에 빼는 갈고리
   const early = pulls.length > 1 || (last && sinks(last))
   const freeing = far === 0 ? pulling + hold : last && !early ? down + landSeconds(last) : down
+  const [first, cell] = pulls.length > 1 ? [pierce, pierceCell] : [back, backCell]
   // 끌고 온 것이 없으면 물건을 끌고 올 때와 같은 빠르기
   const home =
     freeing +
     (last && far > 0
-      ? back + (pulls.length > 1 ? pierceCell : backCell) * (seatOf(event, last) - 1)
+      ? first + cell * (seatOf(event, last) - 1)
       : drag + dragCell * (miss ? reach : reach - 1))
   const lands = pulls.length > 1 ? landsOf(event, freeing, home) : pulls.map(() => down)
   const seats = pulls.map((pull, i) => (isDragged(pull) ? lands[i] + landSeconds(pull) : pulling))

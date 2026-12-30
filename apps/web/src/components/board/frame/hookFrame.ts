@@ -14,6 +14,7 @@ import {
 } from '../view'
 import { clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
 import {
+  BARB,
   type Drag,
   HALF,
   HOOK_SECONDS,
@@ -68,7 +69,10 @@ const cellLength = (angle: number) => {
 }
 const CELL = cellLength(0)
 
-const TILT = { fly: 25, stuck: 62 }
+// barb는 끝이 받침 쪽을 보게 누운 각도
+const TILT = { fly: 25, stuck: 62, barb: 90 }
+// 날던 갈고리가 첫 물건 속에서 돌아눕는 깊이 칸, 두 자세 모두 물건 속에 가려지는 깊이
+const FLIP = 0.17
 // 밑동 높이 px, 막대와 숯 더미는 낮은 몸에 끝이 박히는 높이
 const BASE = { fly: 9, low: 2.3 }
 // 사슬을 밑동 아래로 내려 단 px
@@ -103,6 +107,9 @@ const blockOf = ({ at, direction }: HookedEvent, { pull, x, y }: Drag): Block =>
 
 const lengthOf = (a: Spot3, b: Spot3) => Math.hypot(b[0] - a[0], b[1] - a[1])
 
+// 줄을 따라 간 칸
+const aheadOf = ([x, y]: Spot3, direction: Direction) => x * AIM[direction].u + y * AIM[direction].v
+
 const between = (a: Spot3, b: Spot3, f: number): Spot3 => [
   lerp(a[0], b[0], f),
   lerp(a[1], b[1], f),
@@ -132,6 +139,7 @@ const SOCKET: Spot3 = [HOOK.post.u, HOOK.post.v, HOOK.post.top - HANG]
 interface Hook {
   at: Spot3
   pose: HookPose
+  barbed: boolean // 꿰뚫고 돌아누운 자세
   bite: number
   lit: Point // 갈고리 칸에서 잰 자리
   chain: Spot3[] // 받침 구멍에서 밑동까지 사슬이 꺾이는 점
@@ -141,7 +149,7 @@ interface Target {
   last?: Drag // 갈고리가 박힌 맨 끝 물건
   near: number // 물건이나 벽 가운데에서 박히는 면까지 칸
   low: boolean // 낮은 몸에 박히는 것
-  through: Spot3[] // 그 앞에 꿰인 물건마다 앞뒤 면 한가운데
+  through: Spot3[] // 여럿을 꿰뚫을 때 물건마다 앞뒤 면 한가운데
 }
 
 // 그 순간의 갈고리
@@ -156,8 +164,13 @@ const hookNow = ({ shot, now, sinkAt }: HookView, { last, near, low, through }: 
     : smooth(clamp01(now < times.free ? (now - times.hit) / stick : 1 - (now - times.free) / free))
   const lift = last ? Math.max(0, last.lift) - (sinkAt?.(last.x, last.y) ?? 0) : 0
   const face = (last ? apart(event.at, last) : reach) - near
-  const s = miss ? reach : baseBefore(face, bite)
-  const z = Math.max(BASE.low, (low ? BASE.low : BASE.fly) + lift)
+  const [entry, exit] = [through[0], through.at(-1)]
+  const s = miss
+    ? reach
+    : exit
+      ? aheadOf(exit, direction) + lerp(BARB.out, BARB.caught, bite)
+      : baseBefore(face, bite)
+  const z = exit ? exit[2] : Math.max(BASE.low, (low ? BASE.low : BASE.fly) + lift)
 
   const leaving = now < times.hit
   const since = leaving ? now - times.start : times.home - now
@@ -166,22 +179,28 @@ const hookNow = ({ shot, now, sinkAt }: HookView, { last, near, low, through }: 
   const q = clamp01((since - wait) / (whole - wait))
   const flown = leaving && !miss ? (easeIn(q) + smooth(q)) / 2 : smooth(q)
   const { post } = HOOK
+  // 받침이 쏘는 쪽에 있어 빈손 한 칸이 가파르게 꺾이는 두 방향은 줄과 나란한 길
+  const straight = miss && reach === 1 && post.u * u + post.v * v > 0
   const path: Spot3[] = [
     [post.u, post.v, post.top + PLUCK * smooth(clamp01(since / rise))],
     ...through,
-    [u * s, v * s, z],
+    straight ? [u === 0 ? post.u : u * s, v === 0 ? post.v : v * s, z] : [u * s, v * s, z],
   ]
   const { at, passed } = walkTo(path, flown)
   const spun = Math.min(TURN.cells, lengthOf(path[0], path[1]) * TURN.share)
   const turned = easeOut(clamp01(lengthOf(path[0], at) / spun))
-  const ahead = Math.max(0, at[0] * u + at[1] * v)
+  const ahead = Math.max(0, aheadOf(at, direction))
+  const barbed = exit !== undefined && ahead > aheadOf(entry, direction) + FLIP
   return {
     at,
-    pose: {
-      angle: lerp(HOOK.stand, FACE_ANGLE[direction], turned),
-      tilt: lerp(TILT.fly, TILT.stuck, bite) * flown,
-      fly: turned,
-    },
+    pose: barbed
+      ? { angle: FACE_ANGLE[direction] + 180, tilt: TILT.barb, fly: 1 }
+      : {
+          angle: lerp(HOOK.stand, FACE_ANGLE[direction], turned),
+          tilt: lerp(TILT.fly, TILT.stuck, bite) * flown,
+          fly: turned,
+        },
+    barbed,
     bite,
     lit: { x: u * ahead, y: v * ahead },
     chain: [SOCKET, ...[...passed, at].map(([x, y, h]): Spot3 => [x, y, h - HANG])],
@@ -355,7 +374,7 @@ export const hookScene = (view: HookView): HookScene => {
   const last = held.at(-1)
   const blocks = held.map((drag) => blockOf(event, drag))
   const near = last ? halfOf(last.pull, direction) : coal ? WALL.coal : WALL.side
-  const through = held.slice(0, -1).flatMap(({ pull, x, y, lift }, i) => {
+  const through = (held.length > 1 ? held : []).flatMap(({ pull, x, y, lift }, i) => {
     const z = lift - sinkAt(x, y) + TALL[pull.kind] / 2 + HANG
     return [blocks[i].near, blocks[i].far].map((d): Spot3 => [u * d, v * d, z])
   })
@@ -379,20 +398,30 @@ export const hookScene = (view: HookView): HookScene => {
     next: solids.find((b) => b.near >= d),
   })
 
-  if (hook.bite > 0 && !front) {
+  // 끝이 박힌 면이 보이는 쪽, 앞면에 박히면 뒤쪽 방향이고 뒷면에 걸리면 앞쪽 방향
+  if (hook.bite > 0 && front === hook.barbed) {
     const struck = solids[solids.length - 1]
-    const face = (struck.near - s) * CELL
+    const plane = hook.barbed ? struck.far : struck.near
+    const face = (plane - s) * (hook.barbed ? -CELL : CELL)
     const spot =
       end === 'wall'
         ? place(Math.round(s + hookBounds(hook.pose.tilt, 1).ahead[0] / CELL + 1e-6))
-        : { cell: cellAt(struck.first), layer: 'over' as const }
+        : { cell: cellAt(hook.barbed ? struck.last : struck.first), layer: 'over' as const }
     put(spot.cell, spot.layer, {
       kind: 'mark',
-      lit: { x: at.x + u * struck.near, y: at.y + v * struck.near },
+      lit: { x: at.x + u * plane, y: at.y + v * plane },
       at: hook.at,
       pose: { ...hook.pose, span: [-Infinity, face] },
     })
   }
+
+  // 사슬이 지난 앞뒤 면 중 화면에 보이는 쪽
+  path.slice(1, -1).forEach((spot, i) => {
+    if ((i % 2 === 1) !== front) return
+    const block = blocks[Math.floor(i / 2)]
+    const cell = cellAt(front ? block.last : block.first)
+    put(cell, 'over', { kind: 'hole', lit: cell, at: spot, angle: FACE_ANGLE[direction] })
+  })
 
   let left = path.slice(1).reduce((sum, p, i) => sum + chainLength(path[i], p), 0)
   path.slice(1).forEach((to, i) => {
@@ -426,10 +455,11 @@ export const hookScene = (view: HookView): HookScene => {
   })
 
   const lit = { x: at.x + hook.lit.x, y: at.y + hook.lit.y }
-  // 줄 쪽으로 도는 동안은 줄 방향으로 짧은 앞뒤 범위
+  // 줄 쪽으로 도는 동안은 줄 방향으로 짧은 앞뒤 범위, 돌아누우면 반대쪽
   const facing = Math.cos(((hook.pose.angle - FACE_ANGLE[direction]) * Math.PI) / 180)
-  const unit = cellLength(hook.pose.angle) / Math.max(0.01, facing)
-  const [rear, tip] = hookBounds(hook.pose.tilt, 1).ahead.map((px) => s + px / unit)
+  const unit = cellLength(hook.pose.angle) / (hook.barbed ? -1 : Math.max(0.01, facing))
+  const ends = hookBounds(hook.pose.tilt, 1).ahead.map((px) => s + px / unit)
+  const [rear, tip] = [Math.min(...ends), Math.max(...ends)]
   const edges = [rear, ...solids.flatMap((b) => [b.near, b.far]), tip]
   for (let i = 0; i < edges.length; i += 2) {
     const [from, to] = [Math.max(rear, edges[i]), Math.min(tip, edges[i + 1])]
@@ -439,6 +469,7 @@ export const hookScene = (view: HookView): HookScene => {
       solids[i / 2 - 1],
       solids[i / 2],
     )
+    const span = [from, to].map((d) => (d - s) * unit)
     cells.unshift(spot.cell)
     put(spot.cell, spot.layer, {
       kind: 'hook',
@@ -446,7 +477,7 @@ export const hookScene = (view: HookView): HookScene => {
       at: hook.at,
       pose:
         from > rear || to < tip
-          ? { ...hook.pose, span: [(from - s) * unit, (to - s) * unit] }
+          ? { ...hook.pose, span: [Math.min(...span), Math.max(...span)] }
           : hook.pose,
     })
   }
