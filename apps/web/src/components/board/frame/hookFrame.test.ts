@@ -201,31 +201,31 @@ describe('hookScene', () => {
     expect(table(at(times.hit), direction, ['hook'])).toEqual(['hook 1 over'])
   })
 
-  // 줄 가운데에서 옆으로 비킨 칸, 받침에서 시작해 빈손으로 멈출 때까지
-  const besides = (direction: Direction, n: number) => {
-    const pits = Object.fromEntries([2, 3, 4, 5, 6].filter((c) => c > n).map((c) => [c, -1]))
-    const { at, times } = shot(direction, {}, carved(direction, pits))
-    return Array.from({ length: 21 }, (_, i) => {
-      const [hook] = spots(at(lerp(times.start, times.hit, i / 20)), 'hook')
+  // 받침에서 나가 멈췄다 돌아오는 동안 줄 가운데에서 옆으로 비킨 칸 거리
+  const besides = (direction: Direction, state: Partial<GameState>, line = {}) => {
+    const { at, times } = shot(direction, state, carved(direction, line))
+    return Array.from({ length: 41 }, (_, i) => {
+      const [hook] = spots(at(lerp(times.start, times.home, i / 41)), 'hook')
       if (hook?.kind !== 'hook') throw new Error('빈 순간')
       return Math.abs(hook.at[0] * AIM[direction].v) + Math.abs(hook.at[1] * AIM[direction].u)
     })
   }
 
-  it.each(['right', 'up'] as const)(
-    '%s 빈손 한 칸은 받침에서 줄과 나란히 나가 대각선으로 꺾이지 않는다',
-    (direction) => {
-      for (const beside of besides(direction, 1)) expect(beside).toBeCloseTo(0.345, 5)
+  it.each(DIRECTIONS.flatMap((d) => [1, 2, 3, 6].map((n) => [d, n] as const)))(
+    '%s 빈손 %i칸은 받침에서 줄과 나란히 나가 대각선으로 꺾이지 않는다',
+    (direction, n) => {
+      const pits = Object.fromEntries([2, 3, 4, 5, 6].filter((c) => c > n).map((c) => [c, -1]))
+
+      for (const beside of besides(direction, {}, pits)) expect(beside).toBeCloseTo(0.345, 5)
     },
   )
 
-  it.each([
-    ['left', 1],
-    ['down', 1],
-    ['right', 2],
-    ['up', 2],
-  ] as const)('%s 빈손 %i칸은 칸 가운데까지 나간다', (direction, n) => {
-    expect(besides(direction, n).at(-1)).toBeCloseTo(0, 5)
+  it.each(DIRECTIONS)('%s 끌 물건과 벽에는 한가운데에 박힌다', (direction) => {
+    const box = besides(direction, { boxes: [onLine(direction, 2)] })
+    const wall = besides(direction, {}, { 2: 1 })
+
+    expect(Math.min(...box)).toBeCloseTo(0, 5)
+    expect(Math.min(...wall)).toBeCloseTo(0, 5)
   })
 
   it.each(DIRECTIONS)('%s 230 사슬은 물건 속을 비우고 물건 사이마다 이어진다', (direction) => {

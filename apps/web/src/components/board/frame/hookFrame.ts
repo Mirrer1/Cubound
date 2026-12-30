@@ -179,12 +179,11 @@ const hookNow = ({ shot, now, sinkAt }: HookView, { last, near, low, through }: 
   const q = clamp01((since - wait) / (whole - wait))
   const flown = leaving && !miss ? (easeIn(q) + smooth(q)) / 2 : smooth(q)
   const { post } = HOOK
-  // 받침이 쏘는 쪽에 있어 빈손 한 칸이 가파르게 꺾이는 두 방향은 줄과 나란한 길
-  const straight = miss && reach === 1 && post.u * u + post.v * v > 0
   const path: Spot3[] = [
     [post.u, post.v, post.top + PLUCK * smooth(clamp01(since / rise))],
     ...through,
-    straight ? [u === 0 ? post.u : u * s, v === 0 ? post.v : v * s, z] : [u * s, v * s, z],
+    // 빈손은 받침에서 줄과 나란한 자리, 박힐 때는 면 한가운데
+    miss ? [u === 0 ? post.u : u * s, v === 0 ? post.v : v * s, z] : [u * s, v * s, z],
   ]
   const { at, passed } = walkTo(path, flown)
   const spun = Math.min(TURN.cells, lengthOf(path[0], path[1]) * TURN.share)
