@@ -1,7 +1,9 @@
 import { chromium } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
 
-// 판 속도 검사, 4173 미리보기에서 풀이를 처음부터 두며 수마다 누른 뒤 0.9초 동안 멈칫한 시간
+// 판 속도 검사, 4173 미리보기에서 풀이를 처음부터 두며 수마다 누른 뒤 연출 끝까지 멈칫한 시간
 // 쓰기: pnpm perf <판 id> [잴 수, 쉼표] [폭x높이@배율], 기본은 모든 수와 PC 1920x1080
 const [stage, marks = '', size = '1920x1080@1'] = process.argv.slice(2)
 
@@ -9,7 +11,7 @@ const [stage, marks = '', size = '1920x1080@1'] = process.argv.slice(2)
 const LOST = 400
 // 한 프레임 실패 기준 ms, 21월드 판 83 안팎
 const FREEZE = 200
-// 한 수를 재는 ms, 다음 수 누르기 전 구간
+// 한 수를 재는 최소 ms, 다음 수 누르기 전 구간
 const WINDOW = 900
 const KEY = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }
 
@@ -34,6 +36,39 @@ if (!path || !up) {
   )
   process.exit(1)
 }
+
+// 수마다 재는 ms, 규칙 재생으로 구한 연출 시간과 최소 중 긴 쪽
+const spansOf = async (file) => {
+  const server = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    configFile: false,
+    logLevel: 'error',
+    cacheDir: 'node_modules/.cache/cubound/vite',
+    server: { middlewareMode: true, watch: null, hmr: false, ws: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
+  })
+  const { createState, move } = await server.ssrLoadModule('/src/game/rules/index.ts')
+  const { durationOf, swampTime } = await server.ssrLoadModule(
+    '/src/components/board/frame/index.ts',
+  )
+  let game = createState(JSON.parse(readFileSync(file, 'utf8')))
+  const spans = path.map((direction) => {
+    const { state, events } = move(game, direction)
+    const seconds = durationOf(events, swampTime(game, state))
+    game = state
+    return Math.max(WINDOW, Math.ceil(seconds * 1000) + 150)
+  })
+  await server.close()
+  return spans
+}
+
+const [world, number] = stage.split('-')
+const stageFile = new URL(
+  `../src/stages/world-${world}/${number.padStart(2, '0')}.json`,
+  import.meta.url,
+)
+const spans = await spansOf(existsSync(devFile) ? devFile : stageFile)
 const targets = marks ? marks.split(',').map(Number) : path.map((_, i) => i + 1)
 
 // 다음 키를 누른 뒤 span ms 동안 rAF 간격, 한 프레임 17ms를 넘긴 시간 합과 가장 긴 간격
@@ -77,9 +112,10 @@ const play = async (browser, measure) => {
   await page.waitForTimeout(3000)
   const records = new Map()
   for (let move = 1; move <= Math.max(...measure); move++) {
-    if (measure.includes(move)) await page.evaluate(arm, WINDOW)
+    const span = spans[move - 1]
+    if (measure.includes(move)) await page.evaluate(arm, span)
     await page.keyboard.press(KEY[path[move - 1]])
-    await page.waitForTimeout(WINDOW + 50)
+    await page.waitForTimeout(span + 50)
     if (measure.includes(move)) records.set(move, await page.evaluate(() => window.__rec))
   }
   await page.close()
