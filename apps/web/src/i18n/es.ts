@@ -95,7 +95,7 @@ export const es: Partial<Texts> = {
   'guide.bossSkull': 'Cuando oscurece, la calavera camina hacia la meta',
   'guide.bossSkullFirst': 'Si la calavera llega primero, no puedes entrar en la meta',
   'guide.hook': 'El gancho atrae el objeto que haya en la dirección en que lo pisas',
-  'guide.hookPierce': 'El gancho ensarta todo lo que alcanza y lo atrae',
+  'guide.hookPierce': 'El gancho atraviesa los objetos y los atrae todos',
   'guide.selectStage': 'Pulsa una tarjeta para empezar el nivel',
   'guide.selectLocked': 'Supera un nivel para abrir el siguiente',
   'guide.selectStars': 'Al superar un nivel, sus estrellas se llenan',

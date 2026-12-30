@@ -95,7 +95,7 @@ export const ko: Partial<Texts> = {
   'guide.bossSkull': '어두워지면 해골이 목표로 걸어가요',
   'guide.bossSkullFirst': '해골이 먼저 도착하면 목표에 들어갈 수 없어요',
   'guide.hook': '갈고리는 밟은 방향에 있는 물건을 끌어와요',
-  'guide.hookPierce': '갈고리는 닿는 물건을 모두 꿰어 끌어와요',
+  'guide.hookPierce': '갈고리가 물건을 뚫고 지나가 모두 끌어와요',
   'guide.selectStage': '카드를 누르면 스테이지를 시작해요',
   'guide.selectLocked': '스테이지를 클리어하면 다음 스테이지가 열려요',
   'guide.selectStars': '스테이지를 클리어하면 별이 채워져요',

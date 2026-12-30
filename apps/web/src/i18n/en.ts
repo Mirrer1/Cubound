@@ -93,7 +93,7 @@ export const en = {
   'guide.bossSkull': 'When it gets dark, the skull walks to the goal',
   'guide.bossSkullFirst': "If the skull gets there first, you can't enter the goal",
   'guide.hook': 'Step onto a hook and it pulls in the object ahead',
-  'guide.hookPierce': 'The hook skewers everything it reaches and pulls it all in',
+  'guide.hookPierce': 'The hook passes through objects and pulls them all in',
   'guide.selectStage': 'Press a card to start the stage',
   'guide.selectLocked': 'Clear a stage to open the next one',
   'guide.selectStars': 'Clear a stage and its stars fill in',

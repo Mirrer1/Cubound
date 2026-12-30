@@ -95,7 +95,7 @@ export const zhHans: Partial<Texts> = {
   'guide.bossSkull': '天黑时，骷髅会走向终点',
   'guide.bossSkullFirst': '骷髅先到的话，就无法进入终点',
   'guide.hook': '踩上钩子，就会把前方的物体拉过来',
-  'guide.hookPierce': '钩子会把碰到的物体全部穿起来拉过来',
+  'guide.hookPierce': '钩子会穿过物体，把它们全部拉过来',
   'guide.selectStage': '点击卡片就会开始关卡',
   'guide.selectLocked': '通关关卡，下一关就会打开',
   'guide.selectStars': '通关后，星星会被点亮',

@@ -95,7 +95,7 @@ export const ja: Partial<Texts> = {
   'guide.bossSkull': '暗くなると骸骨がゴールへ歩いていきます',
   'guide.bossSkullFirst': '骸骨が先に着くと、ゴールに入れません',
   'guide.hook': '鉤は踏んだ方向にある物を引き寄せます',
-  'guide.hookPierce': '鉤は届く物をすべて貫いて引き寄せます',
+  'guide.hookPierce': '鉤は物を突き抜けて、すべて引き寄せます',
   'guide.selectStage': 'カードを押すとステージが始まります',
   'guide.selectLocked': 'ステージをクリアすると次のステージが開きます',
   'guide.selectStars': 'ステージをクリアすると星が埋まります',
