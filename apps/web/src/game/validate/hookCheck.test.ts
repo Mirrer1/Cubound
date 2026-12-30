@@ -67,6 +67,13 @@ describe('checkHooks', () => {
     expect(on({ rules: { pierce: 1 } })).toContain('rules.pierce는 참이나 거짓이어야 한다')
   })
 
+  it('사다리는 꿰뚫는 판이 아닐 때만 같이 둘 수 있다', () => {
+    const entities = [...HOOK_VALID.entities, { type: 'ladder', x: 2, y: 1 }]
+
+    expect(on({ entities })).toEqual([])
+    expect(on({ entities, rules: { pierce: true } })).toEqual(['rules.pierce 판에 사다리가 있다'])
+  })
+
   it('시작 칸, 목표 칸, 무너지는 칸, 불 칸에 둘 수 없다', () => {
     const reserved = 'entities[0]이 시작이나 목표 칸에 있다'
 

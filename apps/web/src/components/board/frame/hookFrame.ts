@@ -11,8 +11,10 @@ import {
   type Spot3,
   chainLength,
   hookBounds,
+  ladderHead,
 } from '../view'
 import { clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
+import { type LadderPart, ladderPieces, ladderStrips } from './hookLadderFrame'
 import {
   BARB,
   type Drag,
@@ -22,6 +24,7 @@ import {
   type HookedEvent,
   LIFT,
   apart,
+  asideOf,
   dragCell,
   dragSpots,
   dragsAt,
@@ -32,10 +35,10 @@ import {
 } from './hookTimeFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { barCells, same } from '@/game/rules'
-import type { Direction, Point, Stage } from '@/game/types'
+import type { Direction, HookPull, Point, Stage } from '@/game/types'
 
 // lit은 어둠에서 빛을 재는 칸 좌표
-export type HookPart = { lit: Point } & HookItem
+export type HookPart = ({ lit: Point } & HookItem) | LadderPart
 
 export interface HookLayers {
   under: HookPart[]
@@ -73,7 +76,7 @@ const CELL = cellLength(0)
 const TILT = { fly: 25, stuck: 62, barb: 90 }
 // 날던 갈고리가 첫 물건 속에서 돌아눕는 깊이 칸, 두 자세 모두 물건 속에 가려지는 깊이
 const FLIP = 0.17
-// 밑동 높이 px, 막대와 숯 더미는 낮은 몸에 끝이 박히는 높이
+// 밑동 높이 px, 막대와 숯 더미와 사다리는 낮은 몸에 끝이 박히는 높이
 const BASE = { fly: 9, low: 2.3 }
 // 사슬을 밑동 아래로 내려 단 px
 const HANG = 1
@@ -84,7 +87,13 @@ const TURN = { cells: 1.6, share: 0.8 }
 // 벽이 칸 가운데에서 갈고리 쪽으로 나온 칸
 const WALL = { coal: 0.4, side: 0.5 }
 
-const TALL = { box: TILE.layer, skull: SKULL_SIZE.height, keg: KEG_HEIGHT, bar: BAR_HEIGHT }
+// 꿰뚫는 판에 서는 것만
+const TALL: Partial<Record<HookPull['kind'], number>> = {
+  box: TILE.layer,
+  skull: SKULL_SIZE.height,
+  keg: KEG_HEIGHT,
+  bar: BAR_HEIGHT,
+}
 
 // 사슬이 지나는 줄을 막는 것, 갈고리 칸에서 잰 칸 거리
 interface Block {
@@ -94,15 +103,21 @@ interface Block {
   last: number
 }
 
-const blockOf = ({ at, direction }: HookedEvent, { pull, x, y }: Drag): Block => {
+const blockOf = ({ at, direction }: HookedEvent, { pull, x, y, fallen }: Drag): Block => {
   const s = apart(at, { x, y })
-  const half = halfOf(pull, direction)
+  const half = halfOf(pull, direction, fallen)
   if (pull.kind === 'bar' && isAlong(pull.from.dir, direction)) {
     const [near, far] = [s - half, s + pull.from.length - 1 + half]
     return { near, far, first: Math.round(near + 0.01), last: Math.round(far - 0.01) }
   }
   const cell = apart(at, dragCell({ x, y }))
-  return { near: s - half, far: s + half, first: cell, last: cell }
+  // 사다리 너머로는 벽처럼 그릴 것이 없음
+  return {
+    near: s - half,
+    far: pull.kind === 'ladder' ? Infinity : s + half,
+    first: cell,
+    last: cell,
+  }
 }
 
 const lengthOf = (a: Spot3, b: Spot3) => Math.hypot(b[0] - a[0], b[1] - a[1])
@@ -179,11 +194,14 @@ const hookNow = ({ shot, now, sinkAt }: HookView, { last, near, low, through }: 
   const q = clamp01((since - wait) / (whole - wait))
   const flown = leaving && !miss ? (easeIn(q) + smooth(q)) / 2 : smooth(q)
   const { post } = HOOK
+  const aside = last ? asideOf(last, direction) : { x: 0, y: 0 }
   const path: Spot3[] = [
     [post.u, post.v, post.top + PLUCK * smooth(clamp01(since / rise))],
     ...through,
     // 빈손은 받침에서 줄과 나란한 자리, 박힐 때는 면 한가운데
-    miss ? [u === 0 ? post.u : u * s, v === 0 ? post.v : v * s, z] : [u * s, v * s, z],
+    miss
+      ? [u === 0 ? post.u : u * s, v === 0 ? post.v : v * s, z]
+      : [u * s + aside.x, v * s + aside.y, z],
   ]
   const { at, passed } = walkTo(path, flown)
   const spun = Math.min(TURN.cells, lengthOf(path[0], path[1]) * TURN.share)
@@ -229,9 +247,10 @@ export const hookLookOf = (scene: HookScene | null, p: Point, movers: Point[]): 
   behind: movers.some((m) => m.x > p.x + 0.01),
 })
 
-// 떠서 오는 물건이 바닥에 닿았을 때 차지하는 네 모서리, 칸 좌표
-const footprint = (drag: Drag): Point[] => {
+// 떠서 오는 물건이 바닥에 닿았을 때 차지하는 모양, 칸 좌표
+const footprints = (drag: Drag): Point[][] => {
   const { pull, turn } = drag
+  if (pull.kind === 'ladder') return ladderStrips(drag, ladderHead(pull.from), drag.fallen)
   const spots = dragSpots(drag)
   const [tail, head] = [spots[0], spots[spots.length - 1]]
   const [long, wide] =
@@ -239,7 +258,7 @@ const footprint = (drag: Drag): Point[] => {
       ? [(spots.length - 1) / 2 + BAR.reach, BAR.base.width / 2]
       : [HALF[pull.kind], HALF[pull.kind]]
   const [hx, hy] = pull.kind === 'bar' && AIM[pull.from.dir].u === 0 ? [wide, long] : [long, wide]
-  return [
+  const corners = [
     [-1, -1],
     [1, -1],
     [1, 1],
@@ -248,6 +267,7 @@ const footprint = (drag: Drag): Point[] => {
     const p = spin({ x: a * hx, y: b * hy }, turn)
     return { x: (tail.x + head.x) / 2 + p.x, y: (tail.y + head.y) / 2 + p.y }
   })
+  return [corners]
 }
 
 // 볼록한 모양에서 칸 하나 안에 든 부분
@@ -317,7 +337,7 @@ export const hookScene = (view: HookView): HookScene => {
   // 걸친 칸과 앞 칸 차례로 그리는 칸, 같은 깊이는 나중 칸이 먼저 그려져 막대는 화면 앞쪽 조각부터 넣는 순서
   const cells = drags.flatMap((drag) => {
     const { pull } = drag
-    const list = cellsUnder([...footprint(drag), ...dragSpots(drag).map(dragCell)])
+    const list = cellsUnder([...footprints(drag).flat(), ...dragSpots(drag).map(dragCell)])
     if (pull.kind !== 'bar') return list
     const axis = AIM[pull.from.dir].u === 0 ? 'y' : 'x'
     return list.sort((a, b) => b[axis] - a[axis])
@@ -341,19 +361,21 @@ export const hookScene = (view: HookView): HookScene => {
 
   for (const drag of drags) {
     if (drag.pull.kind === 'skull' || drag.lift <= 0) continue
-    const corners = footprint(drag)
-    for (const cell of cellsUnder(corners)) {
-      const spots = inCell(corners, cell)
-      if (heights[cell.y]?.[cell.x] !== level || spots.length < 3) continue
-      put(cell, 'under', {
-        kind: 'shadow',
-        lit: cell,
-        sink: sinkAt(cell.x, cell.y),
-        spots: spots.map((p) => [p.x - at.x, p.y - at.y]),
-        opacity: (0.25 * drag.lift) / LIFT.height,
-      })
+    for (const corners of footprints(drag)) {
+      for (const cell of cellsUnder(corners)) {
+        const spots = inCell(corners, cell)
+        if (heights[cell.y]?.[cell.x] !== level || spots.length < 3) continue
+        put(cell, 'under', {
+          kind: 'shadow',
+          lit: cell,
+          sink: sinkAt(cell.x, cell.y),
+          spots: spots.map((p) => [p.x - at.x, p.y - at.y]),
+          opacity: (0.25 * drag.lift) / LIFT.height,
+        })
+      }
     }
   }
+  for (const { cell, part } of ladderPieces(scene, sinkAt)) put(cell, 'over', part)
   if (!scene.out) return scene
   if (hasNoRoom(event)) {
     const [x, y, z] = SOCKET
@@ -372,12 +394,14 @@ export const hookScene = (view: HookView): HookScene => {
   const held = dragsAt(shot, Math.min(now, times.free))
   const last = held.at(-1)
   const blocks = held.map((drag) => blockOf(event, drag))
-  const near = last ? halfOf(last.pull, direction) : coal ? WALL.coal : WALL.side
+  const near = last ? halfOf(last.pull, direction, last.fallen) : coal ? WALL.coal : WALL.side
   const through = (held.length > 1 ? held : []).flatMap(({ pull, x, y, lift }, i) => {
-    const z = lift - sinkAt(x, y) + TALL[pull.kind] / 2 + HANG
+    const z = lift - sinkAt(x, y) + (TALL[pull.kind] ?? 0) / 2 + HANG
     return [blocks[i].near, blocks[i].far].map((d): Spot3 => [u * d, v * d, z])
   })
-  const hook = hookNow(view, { last, near, low: coal || last?.pull.kind === 'bar', through })
+  const kind = last?.pull.kind
+  const low = coal || kind === 'bar' || kind === 'ladder'
+  const hook = hookNow(view, { last, near, low, through })
   const s = hook.at[0] * u + hook.at[1] * v
   const path = hook.chain
   const solids = [
@@ -397,8 +421,8 @@ export const hookScene = (view: HookView): HookScene => {
     next: solids.find((b) => b.near >= d),
   })
 
-  // 끝이 박힌 면이 보이는 쪽, 앞면에 박히면 뒤쪽 방향이고 뒷면에 걸리면 앞쪽 방향
-  if (hook.bite > 0 && front === hook.barbed) {
+  // 끝이 박힌 면이 보이는 쪽, 앞면에 박히면 뒤쪽 방향이고 뒷면에 걸리면 앞쪽 방향, 사다리는 박힐 면이 없는 예외
+  if (hook.bite > 0 && front === hook.barbed && kind !== 'ladder') {
     const struck = solids[solids.length - 1]
     const plane = hook.barbed ? struck.far : struck.near
     const face = (plane - s) * (hook.barbed ? -CELL : CELL)

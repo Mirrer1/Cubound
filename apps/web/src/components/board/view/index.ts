@@ -50,6 +50,14 @@ export {
   tiltOnTop,
   type TopTilt,
 } from './cubeView'
+export {
+  ladderGrip,
+  ladderHead,
+  ladderLines,
+  type LadderPose,
+  ladderPose,
+  ladderTone,
+} from './ladderView'
 export { blend, checker, darken, dim, shade } from './shadeView'
 export { baseOf, floorFaces, floorTier, tierScale } from './tierView'
 export {

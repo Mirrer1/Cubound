@@ -103,6 +103,9 @@ export interface Zone {
 // (x, y) 칸에서 direction 쪽 높은 칸에 기대 놓인 사다리
 export type LeaningLadder = Point & { direction: Direction }
 
+// 바닥에 놓인 사다리, dir이 있으면 ↑ ↓로 길게 누운 모습, 그림에만 쓰는 값
+export type FloorLadder = Point & { dir?: 'down' }
+
 // 무너지는 칸이 앞으로 견디는 횟수, -1은 이미 무너진 칸
 export type Crack = Point & { left: number }
 
@@ -184,7 +187,7 @@ export interface GameState {
   vines: VineSpot[]
   struggles: number // 지금 선 늪 칸에서 버둥거린 수
   sinks: number // 늪에 빠진 횟수
-  ladders: Point[]
+  ladders: FloorLadder[]
   leaningLadders: LeaningLadder[]
   seeds: Point[]
   planted: PlantedSeed[] // 아직 솟을 차례가 남은 심은 칸
@@ -207,6 +210,13 @@ export type HookPull =
       to: Point
       result: 'slid' | 'fell' | 'filled'
       drop?: number // 떨어진 층 수
+    }
+  | {
+      kind: 'ladder'
+      from: FloorLadder | LeaningLadder
+      to: FloorLadder | LeaningLadder
+      result: 'slid' | 'fell'
+      drop?: number
     }
   | {
       kind: 'bar'

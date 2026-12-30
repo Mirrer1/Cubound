@@ -652,6 +652,21 @@ describe('slotOf 큐브 앞 사다리', () => {
     expect(game.player).toEqual({ x: 4, y: 0 })
     expect(slotsOf(game, at, events, 0).slot('3-0').ladderOver).toBe('right:1')
   })
+
+  it.each<Direction>(['right', 'down'])(
+    '%s 낮은 칸 위로 사슬이 지나는 동안 그 칸 앞쪽에 기댄 사다리도 사슬 위에 한 번 더 그린다',
+    (direction) => {
+      const p = onLine(direction, 2)
+      const { prev, game, events } = hookShot(
+        direction,
+        { leaningLadders: [{ ...p, direction }] },
+        { heights: carved(direction, { 2: -1 }).heights.map((row) => row.map((h) => h + 1)) },
+      )
+      const over = (t: number) => slotsOf(game, prev, events, t).slot(`${p.x}-${p.y}`).ladderOver
+
+      expect([0, 0.5, 1].map(over)).toEqual(['', `${direction}:1`, ''])
+    },
+  )
 })
 
 describe('slotOf 메워지는 구덩이 옆 칸', () => {

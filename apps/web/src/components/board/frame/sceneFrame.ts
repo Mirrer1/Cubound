@@ -17,6 +17,7 @@ import { laidHeights } from './fillFrame'
 import { fireScene } from './fireFrame'
 import { lockRect, stepRects } from './guideFrame'
 import { hookScene } from './hookFrame'
+import { ladderSeats } from './hookLadderFrame'
 import { dragFade, pulledFrames } from './hookTimeFrame'
 import { slideChain } from './iceFrame'
 import {
@@ -554,6 +555,7 @@ export const sceneFrame = ({
     cubeHeat,
     pickedUp,
     placed,
+    pulledTo: ladderSeats(hook),
     carried,
     carriedOpacity,
     carriedBase,

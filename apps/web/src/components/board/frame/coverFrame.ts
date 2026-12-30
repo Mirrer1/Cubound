@@ -11,10 +11,11 @@ import {
   veilPoint,
 } from '../view'
 import { clamp01, lerp } from './curveFrame'
+import type { LadderPart } from './hookLadderFrame'
 import { dragCell } from './hookTimeFrame'
 import { type NightScene } from './nightFrame'
 import { TILE, toScreen } from '@/game/iso'
-import { same, standHeight } from '@/game/rules'
+import { same, standHeight, step } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
 
 export interface NightCell {
@@ -241,17 +242,31 @@ export const litBetween = (veilOf: VeilOf, { x, y }: Point, level: number) => {
   return a === b ? a : lerp(a, b, clamp01(x - back.x + (y - back.y)))
 }
 
+// 걸친 두 칸과 두 층 사이의 어둠 값
+const litNear = ({ veilOf }: Pick<NightScene, 'veilOf'>, at: Point, level: number) => {
+  const low = Math.floor(level + 1e-6)
+  const [below, above] = [low, low + 1].map((h) => litBetween(veilOf, at, h))
+  return lerp(below, above, clamp01(level - low))
+}
+
+// 갈고리에 걸린 사다리의 어둠 값, 기댄 만큼은 기댄 칸 빛과 견준 밝은 쪽
+export const ladderLit = (
+  night: Pick<NightScene, 'veilOf'>,
+  { lit, level, direction, fallen }: LadderPart,
+) => {
+  const own = litNear(night, lit, level)
+  if (fallen >= 1) return own
+  const wall = litBetween(night.veilOf, step(lit, direction), level + 1)
+  return lerp(Math.min(own, wall), own, fallen)
+}
+
 // 갈고리에 끌려오는 것의 어둠 값, 지금 걸친 두 칸의 빛이라 앉은 뒤 멈춘 그림과 같은 값
 // 갈고리 판은 모든 바닥이 제 색을 직접 어둡게 해 잘라 낼 막 제외
 export const draggedCover = (
   night: NightScene,
   to: Point,
   { level, ...at }: Point & { level: number },
-): MovingCover => {
-  const low = Math.floor(level + 1e-6)
-  const [below, above] = [low, low + 1].map((h) => litBetween(night.veilOf, at, h))
-  return { to, cells: [], d: '', opacity: lerp(below, above, clamp01(level - low)) }
-}
+): MovingCover => ({ to, cells: [], d: '', opacity: litNear(night, at, level) })
 
 // 걸어가거나 밀려 가는 해골을 따라가는 덮개, 세기는 출발 칸 값에서 도착 칸 값으로 간 몫만큼
 // 걷기는 상자처럼 출발 칸 수 처음 빛과 도착 칸 수 끝 빛 사이, 밀리기는 화약통처럼 큐브 빛만 출발 칸과 도착 칸에 둔 빛 사이

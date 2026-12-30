@@ -15,6 +15,7 @@ import type {
   Carried,
   Crack,
   Direction,
+  FloorLadder,
   GameState,
   Gaze,
   HeldLift,
@@ -60,7 +61,7 @@ export interface Session {
   vines?: VineSpot[] // 예전 저장에는 없는 값
   struggles?: number // 예전 저장에는 없는 값
   sinks?: number // 예전 저장에는 없는 값
-  ladders: Point[]
+  ladders: FloorLadder[]
   leaningLadders: LeaningLadder[]
   seeds?: Point[] // 예전 저장에는 없는 값
   planted?: PlantedSeed[] // 예전 저장에는 없는 값
@@ -274,7 +275,7 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
   const boxCount = countOf(stage, 'box')
   const ladderCount = countOf(stage, 'ladder')
   const boxes = listOf<Point>(saved.boxes, onFloor, boxCount)
-  const ladders = listOf<Point>(saved.ladders, onFloor, ladderCount)
+  const ladders = listOf<FloorLadder>(saved.ladders, onFloor, ladderCount)
   const leaningLadders = listOf<LeaningLadder>(saved.leaningLadders, isLeaning, ladderCount)
   // 콩나무가 아니면 한 번 솟고 끝나 늘 0인 층
   const mostRises = stage.rules?.seedGrow ? 2 : 0
@@ -432,7 +433,7 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
         : (savedVines as VineSpot[]).map(({ id, grown, stopped }) => ({ id, grown, stopped })),
     struggles: (struggles as number) ?? 0,
     sinks: sinks as number,
-    ladders: ladders.map(({ x, y }) => ({ x, y })),
+    ladders: ladders.map(({ x, y, dir }) => (dir === 'down' ? { x, y, dir } : { x, y })),
     leaningLadders: leaningLadders.map(({ x, y, direction }) => ({ x, y, direction })),
     seeds: seeds.map(({ x, y }) => ({ x, y })),
     planted: planted.map(({ x, y, left, rises }) => ({ x, y, left, rises })),

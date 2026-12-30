@@ -29,7 +29,9 @@ export const crumble = (
     const was = restingOn(before, crack)
     const now = restingOn(after, crack)
     const swapped = landed.some((p) => same(p, crack))
-    if (crack.left < 0 || (was === now && !swapped)) return crack
+    // 기댄 사다리가 붙들던 빈 칸, 갈고리에 끌려간 수에 무너지는 자리
+    const held = now === null && holdsLadder(before, crack)
+    if (crack.left < 0 || (was === now && !swapped && !held)) return crack
 
     const { x, y } = crack
     if (now !== null) {

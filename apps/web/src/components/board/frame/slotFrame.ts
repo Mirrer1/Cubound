@@ -106,7 +106,7 @@ export interface Slot extends Look {
   behindGoal: BehindGoal | null
   content: boolean // 칸 위에 그 순간 장면 값으로 얹어 그리는 것
   shade: ShadeLook | null // 막 대신 타일 색 자체를 어둡게 칠하는 평범한 바닥 칸
-  ladderOver: string // 큐브 위에 한 번 더 그리는 앞쪽에 기댄 사다리, "방향:투명도"를 |로 이은 값
+  ladderOver: string // 큐브나 갈고리 위에 한 번 더 그리는 앞쪽에 기댄 사다리, "방향:투명도"를 |로 이은 값
   ladderDim: number | null // 그 사다리 어둠 값, 칸 그림의 기댄 사다리와 같음
 }
 
@@ -521,13 +521,14 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
             Math.round(lerp(darkening[0], darkening[1], smooth(frame.scene.progress)) * 100) / 100,
         }
       : skulled
-  // 큐브와 같은 칸에서 큐브보다 화면 앞쪽에 기댄 사다리
-  const ladderOver = drawn.over.drawCube
-    ? leaningOf(drawn.look.ladder.leaning)
-        .filter((l) => l.direction === 'down' || l.direction === 'right')
-        .map((l) => `${l.direction}:${l.opacity}`)
-        .join('|')
-    : ''
+  // 큐브나 갈고리와 같은 칸에서 그보다 화면 앞쪽에 기댄 사다리
+  const ladderOver =
+    drawn.over.drawCube || drawn.over.hook
+      ? leaningOf(drawn.look.ladder.leaning)
+          .filter((l) => l.direction === 'down' || l.direction === 'right')
+          .map((l) => `${l.direction}:${l.opacity}`)
+          .join('|')
+      : ''
   return {
     ...drawn,
     cell,

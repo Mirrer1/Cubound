@@ -7,12 +7,13 @@ import {
   HOOK_SECONDS,
   dragFade,
   dragsAt,
+  halfOf,
   hookTouch,
   pulledFrames,
   spin,
 } from './hookTimeFrame'
 import { HOOK_STAGE, carved, hookShot, onLine } from './testStages'
-import type { Bar, Direction } from '@/game/types'
+import type { Bar, Direction, LeaningLadder } from '@/game/types'
 
 const near = (list: number[]) => list.map((n) => Math.round(n * 1000) / 1000)
 const DIRECTIONS: Direction[] = ['right', 'down', 'left', 'up']
@@ -30,6 +31,14 @@ describe('hookTimes', () => {
     const t = hookShot('right', { boxes: [onLine('right', 3)] }, carved('right', { 1: -1 })).times
 
     expect(near([t.seated - t.down, t.free - t.down])).toEqual([HOOK_SECONDS.fill, 0])
+  })
+
+  it('사다리는 들고 있든 아니든 상자와 같은 시간에 끌려온다', () => {
+    const box = hookShot('up', { boxes: [onLine('up', 5)] }).times
+    const ladders = [onLine('up', 5)]
+
+    expect(hookShot('up', { ladders }).times).toEqual(box)
+    expect(hookShot('up', { ladders, carrying: 'ladder' }).times).toEqual(box)
   })
 
   it('두 층 떨어지는 물건은 한 층마다 시간이 는다', () => {
@@ -131,6 +140,32 @@ describe('hookTimes', () => {
   })
 })
 
+describe('halfOf', () => {
+  it('사다리는 가까운 가로대나 옆대까지 거리다', () => {
+    const ladder = { kind: 'ladder' as const, from: onLine('right', 3), to: onLine('right', 1) }
+    const half = (direction: Direction) => halfOf({ ...ladder, result: 'slid' }, direction)
+
+    expect(near(DIRECTIONS.map(half))).toEqual([0.3, 0.26, 0.3, 0.26])
+  })
+
+  it('기댄 사다리는 앞벽이면 가운데 너머의 가로대, 옆벽이면 가까운 옆대까지 거리다', () => {
+    const half = (direction: Direction, fallen: number) =>
+      halfOf(
+        {
+          kind: 'ladder',
+          from: { ...onLine('up', 3), direction },
+          to: { ...onLine('up', 1), dir: 'down' },
+          result: 'slid',
+        },
+        'up',
+        fallen,
+      )
+
+    expect(near([half('up', 0), half('left', 0)])).toEqual([-0.34, 0.17])
+    expect(near([half('up', 1), half('left', 1)])).toEqual([0.3, 0.26])
+  })
+})
+
 describe('hookTouch', () => {
   it('떠난 칸은 끌리기 시작하는 때, 앉는 칸은 다 앉은 때다', () => {
     const { event, times } = hookShot('right', { boxes: [onLine('right', 4)] })
@@ -165,6 +200,29 @@ describe('dragsAt', () => {
       expect(Math.abs(d.x - list[i].x)).toBeLessThan(0.1)
       expect(Math.abs(d.lift - list[i].lift)).toBeLessThan(1.4)
     })
+  })
+
+  it.each([2, 5])('%i칸 앞의 기댄 사다리는 끌리기 시작해 한 칸 끌리는 동안 눕는다', (n) => {
+    const ladder: LeaningLadder = { ...onLine('left', n), direction: 'up' }
+    const { event, times } = hookShot('left', { leaningLadders: [ladder] })
+    const at = (now: number) => dragsAt({ event, times }, now)[0].fallen
+    const laid = times.drag + HOOK_SECONDS.drag + HOOK_SECONDS.dragCell
+
+    expect(near([at(0), at(times.drag), at(laid), at(times.end)])).toEqual([0, 0, 1, 1])
+    expect(at((times.drag + laid) / 2)).toBeCloseTo(0.5)
+    expect(laid).toBeLessThanOrEqual(times.down + 1e-9)
+  })
+
+  it('못 끌려온 사다리는 내내 기대 있고 바닥 사다리는 처음부터 누워 있다', () => {
+    const pits = carved('left', { 1: -1, 2: -1 })
+    const ladder = onLine('left', 3)
+    const stuck = hookShot('left', { leaningLadders: [{ ...ladder, direction: 'up' }] }, pits)
+    const floor = hookShot('left', { ladders: [ladder] })
+    const fallen = (shot: typeof stuck) =>
+      [0, 0.5, 1].map((t) => dragsAt(shot, shot.times.end * t)[0].fallen)
+
+    expect(fallen(stuck)).toEqual([0, 0, 0])
+    expect(fallen(floor)).toEqual([1, 1, 1])
   })
 
   const barFrom = (cells: { x: number; y: number }[]): Bar => ({

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Bar, Direction, GameEvent, GameState, Point, Stage } from '../types'
+import type {
+  Bar,
+  Direction,
+  FloorLadder,
+  GameEvent,
+  GameState,
+  LeaningLadder,
+  Point,
+  Stage,
+} from '../types'
 import { move } from './moveRule'
 import { createState, rawHeight } from './stateRule'
 
@@ -162,7 +171,6 @@ describe('move 사슬이 지나는 길', () => {
   it.each<[string, Stage, Partial<GameState>]>([
     ['구덩이', lane('000~00000'), {}],
     ['낮은 칸의 상자', lane('111011111'), { boxes: [on(3), on(6)] }],
-    ['땅에 놓인 사다리', LANE, { ladders: [on(3)] }],
     ['낮은 칸의 막대', lane('111001111'), { bars: [bar({ x: 3 })] }],
     ['다리로 놓인 막대', lane('000~~0000'), { bars: [bar({ x: 3 })] }],
     ['내려간 발판', withEntities({ type: 'lift', x: 3, y: 0, id: 'a' }), {}],
@@ -276,7 +284,7 @@ describe('move 끌려온 것이 앉는 자리', () => {
   })
 
   it.each<[string, Stage, Partial<GameState>]>([
-    ['사다리', LANE, { boxes: [on(5)], ladders: [on(2)] }],
+    ['낮은 칸의 사다리', lane('110111111'), { boxes: [on(5)], ladders: [on(2)] }],
     ['집', { ...LANE, goal: on(2) }, { boxes: [on(5)] }],
     [
       '낮은 칸의 닫힌 문',
@@ -383,9 +391,217 @@ describe('move 갈고리에 걸린 막대', () => {
   })
 
   it('바로 앞에 못 놓이면 지나온 자리 중 가장 가까운 곳에 놓인다', () => {
-    // (2,0)의 사다리, 위아래로 받칠 땅이 없는 (2,0)과 (2,1)의 구덩이
-    expect(pulledTo(LANE, { bars: [bar({})], ladders: [on(2)] })).toBe(3)
+    // (2,0)의 집, 위아래로 받칠 땅이 없는 (2,0)과 (2,1)의 구덩이
+    expect(pulledTo({ ...LANE, goal: on(2) }, { bars: [bar({})] })).toBe(3)
     expect(pulledTo(lane('00~000000', '00~000000'), { bars: [CROSS] })).toBe(3)
+  })
+})
+
+describe('move 갈고리에 걸린 사다리', () => {
+  const DOOR = { type: 'door' as const, x: 2, y: 0, id: 'a' }
+
+  const pulled = (stage: Stage, state: Partial<GameState>) => {
+    const result = enter(stage, state)
+    return { state: result.state, pulls: hookedOf(result.events)?.pulls }
+  }
+
+  it('상자처럼 바로 앞 칸까지 끌려오고 머리 위로는 올라오지 않는다', () => {
+    const { state, events } = enter(LANE, { ladders: [on(5)] })
+
+    expect(state).toMatchObject({ player: on(1), moves: 1, carrying: null, ladders: [on(2)] })
+    expect(events).toEqual([
+      { type: 'moved', from: on(0), to: on(1) },
+      {
+        type: 'hooked',
+        at: on(1),
+        direction: 'right',
+        reach: 4,
+        end: 'caught',
+        pulls: [{ kind: 'ladder', from: on(5), to: on(2), result: 'slid' }],
+      },
+    ])
+    expect(move(state, 'right').state).toMatchObject({ carrying: 'ladder', ladders: [] })
+  })
+
+  it.each<[Direction, Point, Point, Point]>([
+    ['up', { x: 3, y: 4 }, { x: 3, y: 0 }, { x: 3, y: 2 }],
+    ['right', { x: 2, y: 3 }, { x: 6, y: 3 }, { x: 4, y: 3 }],
+    ['down', { x: 3, y: 2 }, { x: 3, y: 6 }, { x: 3, y: 4 }],
+    ['left', { x: 4, y: 3 }, { x: 0, y: 3 }, { x: 2, y: 3 }],
+  ])('%s 쪽 사다리도 앞 칸까지 온다', (direction, player, ladder, seat) => {
+    const stage: Stage = {
+      ...LANE,
+      heights: rows(...Array<string>(7).fill('0000000')),
+      goal: { x: 0, y: 0 },
+      entities: [{ type: 'hook', x: 3, y: 3 }],
+    }
+
+    expect(move(at(stage, { player, ladders: [ladder] }), direction).state.ladders).toEqual([seat])
+  })
+
+  it('이미 들고 있어도 똑같이 앞 칸에 놓인다', () => {
+    const { state, pulls } = pulled(LANE, { carrying: 'ladder', ladders: [on(5)] })
+
+    expect(state).toMatchObject({ carrying: 'ladder', ladders: [on(2)] })
+    expect(pulls).toEqual([{ kind: 'ladder', from: on(5), to: on(2), result: 'slid' }])
+  })
+
+  it('바로 앞 칸의 사다리는 그대로 있다', () => {
+    const { state, pulls } = pulled(LANE, { ladders: [on(2)] })
+
+    expect(state).toMatchObject({ carrying: null, ladders: [on(2)] })
+    expect(pulls).toEqual([{ kind: 'ladder', from: on(2), to: on(2), result: 'slid' }])
+  })
+
+  it.each<[string, Partial<GameState>]>([
+    ['놓인', { ladders: [on(3)] }],
+    ['기댄', { leaningLadders: [{ ...on(3), direction: 'right' }] }],
+  ])('낮은 칸에 %s 사다리는 그대로 두고 그 뒤의 상자를 끈다', (_, state) => {
+    const result = pulled(lane('111011111'), { boxes: [on(6)], ...state })
+
+    expect(result.state).toMatchObject({ carrying: null, ...state })
+    expect(result.pulls).toMatchObject([{ kind: 'box', from: on(6), to: on(2) }])
+  })
+
+  it('누운 방향은 끌려와도 그대로다', () => {
+    const { state, pulls } = pulled(LANE, { ladders: [{ ...on(5), dir: 'down' }] })
+
+    expect(state.ladders).toEqual([{ ...on(2), dir: 'down' }])
+    expect(pulls).toMatchObject([{ from: { dir: 'down' }, to: { dir: 'down' } }])
+  })
+
+  it('높은 칸에 놓인 사다리에는 못 닿고 벽에 박힌다', () => {
+    const { state, events } = enter(lane('000100000'), { ladders: [on(3)] })
+
+    expect(state.ladders).toEqual([on(3)])
+    expect(hookedOf(events)).toMatchObject({ reach: 2, end: 'wall', pulls: [] })
+  })
+
+  it('가까운 것 하나만 걸려 사다리 뒤의 상자와 상자 뒤의 사다리는 그대로다', () => {
+    const front = enter(LANE, { ladders: [on(4)], boxes: [on(6)] }).state
+    const behind = enter(LANE, { ladders: [on(6)], boxes: [on(4)] }).state
+
+    expect(front).toMatchObject({ ladders: [on(2)], boxes: [on(6)] })
+    expect(behind).toMatchObject({ ladders: [on(6)], boxes: [on(2)] })
+  })
+
+  it('낮은 땅에는 떨어지고 구덩이는 못 메워 그 앞에서 멈춘다', () => {
+    const state = { ladders: [on(5)] }
+
+    expect(pulled(lane('220222222'), state).pulls).toEqual([
+      { kind: 'ladder', from: on(5), to: on(2), result: 'fell', drop: 2 },
+    ])
+    expect(pulled(lane('00~~00000'), state).pulls).toMatchObject([{ to: on(4), result: 'slid' }])
+    expect(pulled(lane('00~~~0000'), state).pulls).toMatchObject([{ to: on(5), result: 'slid' }])
+  })
+
+  it.each<[string, Stage, Partial<GameState>]>([
+    ['스위치', withEntities({ type: 'switch', x: 2, y: 0, target: 'a' }), {}],
+    [
+      '열린 문',
+      withEntities(DOOR, { type: 'switch', x: 8, y: 0, target: 'a' }),
+      { boxes: [on(8)] },
+    ],
+    ['내려간 발판', withEntities({ type: 'lift', x: 2, y: 0, id: 'a' }), {}],
+    ['다른 갈고리', withEntities({ type: 'hook', x: 2, y: 0 }), {}],
+    ['무너지는 칸', LANE, { cracks: [{ ...on(2), left: 2 }] }],
+    ['집', { ...LANE, goal: on(2) }, {}],
+    ['화로', { ...LANE, fire: ['..@......', '.........'] }, {}],
+    ['낮은 칸의 상자', lane('110111111'), { boxes: [on(2)] }],
+  ])('맨바닥이 아닌 칸은 건너뛰고 그다음 칸에 놓인다 (%s)', (_, stage, state) => {
+    expect(pulled(stage, { ladders: [on(5)], ...state }).pulls).toMatchObject([
+      { kind: 'ladder', to: on(3) },
+    ])
+  })
+
+  it('무너져 상자로 메운 칸은 맨바닥이다', () => {
+    const cracks = [{ ...on(2), left: -1 }]
+
+    expect(pulled(LANE, { ladders: [on(5)], cracks }).pulls).toMatchObject([{ to: on(2) }])
+  })
+})
+
+describe('move 갈고리에 걸린 기댄 사다리', () => {
+  const leaning = (x: number, direction: Direction): LeaningLadder => ({ ...on(x), direction })
+
+  it.each<[Direction, Point, LeaningLadder, FloorLadder]>([
+    ['right', { x: 2, y: 3 }, { x: 5, y: 3, direction: 'right' }, { x: 4, y: 3 }],
+    ['right', { x: 2, y: 3 }, { x: 6, y: 3, direction: 'up' }, { x: 4, y: 3, dir: 'down' }],
+    ['right', { x: 2, y: 3 }, { x: 6, y: 3, direction: 'down' }, { x: 4, y: 3, dir: 'down' }],
+    ['left', { x: 4, y: 3 }, { x: 1, y: 3, direction: 'left' }, { x: 2, y: 3 }],
+    ['left', { x: 4, y: 3 }, { x: 0, y: 3, direction: 'up' }, { x: 2, y: 3, dir: 'down' }],
+    ['up', { x: 3, y: 4 }, { x: 3, y: 1, direction: 'up' }, { x: 3, y: 2, dir: 'down' }],
+    ['up', { x: 3, y: 4 }, { x: 3, y: 0, direction: 'left' }, { x: 3, y: 2 }],
+    ['down', { x: 3, y: 2 }, { x: 3, y: 5, direction: 'down' }, { x: 3, y: 4, dir: 'down' }],
+    ['down', { x: 3, y: 2 }, { x: 3, y: 6, direction: 'right' }, { x: 3, y: 4 }],
+  ])(
+    '%s 쪽으로 쏘면 벽에서 떨어져 앞 칸에 기댔던 방향 그대로 눕는다 (%#)',
+    (direction, player, ladder, seat) => {
+      const stage: Stage = {
+        ...LANE,
+        heights: rows(...Array<string>(7).fill('0000000')),
+        goal: { x: 0, y: 0 },
+        entities: [{ type: 'hook', x: 3, y: 3 }],
+      }
+      const { state, events } = move(at(stage, { player, leaningLadders: [ladder] }), direction)
+
+      expect(state).toMatchObject({ carrying: null, ladders: [seat], leaningLadders: [] })
+      expect(hookedOf(events)?.pulls).toEqual([
+        { kind: 'ladder', from: ladder, to: seat, result: 'slid' },
+      ])
+    },
+  )
+
+  it('앞 칸에 누운 사다리는 한 걸음 가서 줍는다', () => {
+    const { state } = enter(LANE, { leaningLadders: [leaning(5, 'up')] })
+
+    expect(move(state, 'right').state).toMatchObject({ carrying: 'ladder', ladders: [] })
+  })
+
+  it.each<[string, LeaningLadder, Partial<GameState>]>([
+    ['바로 앞 칸이면', leaning(2, 'up'), {}],
+    ['놓일 맨바닥이 없으면', leaning(3, 'right'), { cracks: [{ ...on(2), left: 2 }] }],
+  ])('%s 벽에 기댄 채 그대로 있다', (_, ladder, more) => {
+    const { state, events } = enter(LANE, { leaningLadders: [ladder], ...more })
+
+    expect(state).toMatchObject({ ladders: [], leaningLadders: [ladder] })
+    expect(hookedOf(events)).toMatchObject({
+      reach: ladder.x - 1,
+      end: 'caught',
+      pulls: [{ kind: 'ladder', from: ladder, to: ladder, result: 'slid' }],
+    })
+  })
+
+  it('낮은 땅에는 떨어져 눕는다', () => {
+    const { state, events } = enter(lane('220222222'), { leaningLadders: [leaning(5, 'up')] })
+
+    expect(state.ladders).toEqual([{ ...on(2), dir: 'down' }])
+    expect(hookedOf(events)?.pulls).toMatchObject([{ result: 'fell', drop: 2 }])
+  })
+
+  it('사다리 칸에 선 해골과 놓인 사다리가 먼저 걸리고 기댄 사다리는 남는다', () => {
+    const leaningLadders = [leaning(5, 'up')]
+    const skull = enter(LANE, { skulls: [on(5)], leaningLadders }).state
+    const floor = enter(LANE, { ladders: [on(5)], leaningLadders }).state
+
+    expect(skull).toMatchObject({ skulls: [on(2)], ladders: [], leaningLadders })
+    expect(floor).toMatchObject({ ladders: [on(2)], leaningLadders })
+  })
+
+  it('가까운 기댄 사다리가 걸리고 그 뒤의 막대와 상자와 사다리는 그대로다', () => {
+    const behind = { bars: [bar({ x: 4 })], boxes: [on(6)], ladders: [on(7)] }
+    const { state } = enter(LANE, { leaningLadders: [leaning(3, 'up')], ...behind })
+
+    expect(state).toMatchObject({ ...behind, ladders: [on(7), { ...on(2), dir: 'down' }] })
+    expect(state.leaningLadders).toEqual([])
+  })
+
+  it('한 칸에 기댄 사다리가 둘이면 놓은 차례와 무관하게 같은 것이 걸린다', () => {
+    const both = [leaning(5, 'up'), leaning(5, 'right')]
+    const rest = (leaningLadders: LeaningLadder[]) => enter(LANE, { leaningLadders }).state
+
+    expect(rest(both).leaningLadders).toHaveLength(1)
+    expect(rest(both).leaningLadders).toEqual(rest([...both].reverse()).leaningLadders)
   })
 })
 

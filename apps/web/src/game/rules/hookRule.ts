@@ -4,6 +4,7 @@ import { boxLanding } from './boxRule'
 import { barAt, barCells, hasBox, hasKeg, hasSkull, same, step } from './cellRule'
 import { isFireBlocked } from './fireRule'
 import { kegLanding } from './kegRule'
+import { ladderAt, ladderLanding, laidAt } from './ladderRule'
 import { floorAt, isBridge, rawHeight } from './stateRule'
 import { isClosedDoor } from './switchRule'
 
@@ -64,13 +65,15 @@ const hitAt = (state: GameState, cell: Point, level: number): Hit | null => {
   if (floorAt(state, cell) !== level) return null
   if (hasBox(state, cell)) return { kind: 'box', cell, bar }
   if (hasSkull(state, cell)) return { kind: 'skull', cell, bar }
+  if (ladderAt(state, cell)) return { kind: 'ladder', cell, bar }
   return hasKeg(state, cell) ? { kind: 'keg', cell, bar } : null
 }
 
 // 밀 때처럼 앉을 수 있는 가장 가까운 칸, 구덩이는 상자 한정
 const seatOf = (state: GameState, kind: Kind, seats: Point[], level: number) => {
+  const landing = kind === 'keg' ? kegLanding : kind === 'ladder' ? ladderLanding : boxLanding
   for (const to of seats) {
-    const floor = kind === 'keg' ? kegLanding(state, to, level) : boxLanding(state, to, level)
+    const floor = landing(state, to, level)
     if (floor !== null && (floor >= 0 || kind === 'box')) return { to, floor }
   }
   return null
@@ -78,7 +81,7 @@ const seatOf = (state: GameState, kind: Kind, seats: Point[], level: number) => 
 
 const dragItem = (
   state: GameState,
-  kind: Exclude<Kind, 'bar'>,
+  kind: Exclude<Kind, 'bar' | 'ladder'>,
   from: Point,
   seats: Point[],
   level: number,
@@ -107,6 +110,26 @@ const dragItem = (
       floor < level
         ? { kind, from, to, result: 'fell', drop: level - floor }
         : { kind, from, to, result: 'slid' },
+  }
+}
+
+// 벽에 기댄 사다리도 떨어져 끌려오고, 놓일 칸이 없으면 기댄 채
+const dragLadder = (state: GameState, cell: Point, seats: Point[], level: number): Pulled => {
+  const from = ladderAt(state, cell)!
+  const seat = seatOf(state, 'ladder', seats, level)
+  if (!seat) return { state, pull: { kind: 'ladder', from, to: from, result: 'slid' } }
+
+  const to = laidAt(from, seat.to)
+  return {
+    state: {
+      ...state,
+      ladders: [...state.ladders.filter((l) => l !== from), to],
+      leaningLadders: state.leaningLadders.filter((l) => l !== from),
+    },
+    pull:
+      seat.floor < level
+        ? { kind: 'ladder', from, to, result: 'fell', drop: level - seat.floor }
+        : { kind: 'ladder', from, to, result: 'slid' },
   }
 }
 
@@ -153,7 +176,9 @@ export const shoot = (before: GameState, state: GameState, direction: Direction)
     const pulled =
       hit.kind === 'bar'
         ? dragBar(next, hit, direction, seats.length)
-        : dragItem(next, hit.kind, hit.cell, seats, level)
+        : hit.kind === 'ladder'
+          ? dragLadder(next, hit.cell, seats, level)
+          : dragItem(next, hit.kind, hit.cell, seats, level)
     next = pulled.state
     pulls.push(pulled.pull)
     const covered = cellsOf(pulled.pull, 'to')

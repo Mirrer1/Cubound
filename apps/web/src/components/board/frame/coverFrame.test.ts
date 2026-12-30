@@ -6,6 +6,7 @@ import {
   bridgeLight,
   cubeCover,
   draggedCover,
+  ladderLit,
   litBetween,
   movingBoxCover,
   movingSkullCover,
@@ -18,7 +19,7 @@ import { nightScene } from './nightFrame'
 import { EMBER_STAGE, NIGHT_STAGE, SKULL_STAGE, nightAt as at } from './testStages'
 import { TILE } from '@/game/iso'
 import { move } from '@/game/rules'
-import type { GameEvent, Point, Stage } from '@/game/types'
+import type { Direction, GameEvent, Point, Stage } from '@/game/types'
 
 describe('nightCellOf', () => {
   it('큐브 칸은 칸 덮개 없이 옆면 빛을 따로 넘기고, 큐브 덮개는 큐브 그림이 따라간다', () => {
@@ -204,6 +205,25 @@ describe('litBetween', () => {
     expect(litBetween(veilOf, { x: 2, y: 0 }, 0)).toBe(0.2)
     expect(litBetween(veilOf, { x: 2.5, y: 0 }, 0)).toBeCloseTo(0.5)
     expect(litBetween(veilOf, { x: 3, y: 0 }, 0)).toBe(0.8)
+  })
+})
+
+describe('ladderLit', () => {
+  it('기댄 동안은 발 칸과 기댄 칸 중 밝은 쪽이고 눕는 만큼 지금 칸 빛으로 옮겨 간다', () => {
+    const wall = 0.2
+    const veilOf = (p: Point, h: number) => ({
+      top: [p.y === 0 && h === 1 ? wall : 0.8],
+      sides: [],
+    })
+    const dim = (fallen: number, direction: Direction = 'up') =>
+      ladderLit(
+        { veilOf },
+        { kind: 'ladder', lit: { x: 3, y: 1 }, x: 0, y: 0, level: 0, direction, fallen },
+      )
+
+    expect([dim(0), dim(1)]).toEqual([0.2, 0.8])
+    expect(dim(0.25)).toBeCloseTo(0.35)
+    expect(dim(0, 'down')).toBe(0.8)
   })
 })
 

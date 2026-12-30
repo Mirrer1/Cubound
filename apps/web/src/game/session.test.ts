@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createState, isLiftRaised, move, tideLeft, windLeft } from './rules'
 import { LURE_STAGE } from './rules/testStages'
 import { SESSION_VERSION, restoreSession, toSession } from './session'
-import type { Direction, Stage } from './types'
+import type { Direction, Point, Stage } from './types'
 
 const STAGE: Stage = {
   version: 1,
@@ -133,6 +133,16 @@ describe('restoreSession', () => {
 
   it('사다리가 스테이지보다 많으면 버린다', () => {
     expect(restoreSession(saved({ ...MID, ladders: [{ x: 0, y: 1 }] }), STAGE)).toBeNull()
+  })
+
+  it('바닥 사다리의 누운 방향을 이어가고 모르는 방향은 처음 놓인 방향으로 읽는다', () => {
+    const stage: Stage = { ...STAGE, entities: [...STAGE.entities, { type: 'ladder', x: 0, y: 1 }] }
+    const back = (dir?: unknown) =>
+      restoreSession(saved({ ...MID, ladders: [{ x: 0, y: 1, dir } as Point] }), stage)?.ladders
+
+    expect(back('down')).toEqual([{ x: 0, y: 1, dir: 'down' }])
+    expect(back()).toEqual([{ x: 0, y: 1 }])
+    expect(back('left')).toEqual([{ x: 0, y: 1 }])
   })
 
   it('든 것이 참과 거짓이던 예전 저장은 참을 사다리로 읽는다', () => {

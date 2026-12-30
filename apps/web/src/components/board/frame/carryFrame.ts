@@ -6,7 +6,7 @@ import { elapsedAt } from './progressFrame'
 import { LADDER_SECONDS, NO_SWAMP, type SwampTime, pickUpAt } from './timeFrame'
 import { windLeaning } from './windFrame'
 import { TILE } from '@/game/iso'
-import type { GameEvent, GameState, LeaningLadder, Point } from '@/game/types'
+import type { FloorLadder, GameEvent, GameState, LeaningLadder, Point } from '@/game/types'
 
 // 구를 때 머리 위 물건의 가장 큰 기울기 라디안, 그 기울기가 풀리는 구르기 몫, 튀어 오르는 높이 px
 const CARRY_LEAN = { max: 0.31, until: 0.6 }
@@ -96,7 +96,8 @@ export const ladderTilt = (bump: TopTilt | undefined): TopTilt | undefined =>
   bump && ((u, v, z) => bump(u, v, z + 2))
 
 export interface LadderLook {
-  flat: number // 바닥에 놓인 사다리 투명도, 0이면 사다리 없는 칸
+  flat: number // 바닥에 → ←로 길게 놓인 사다리 투명도, 0이면 사다리 없는 칸
+  across: number // ↑ ↓로 길게 누운 사다리 투명도
   leaning: string // "방향:투명도"를 |로 이은 값
 }
 
@@ -104,6 +105,7 @@ interface LadderScene {
   before: GameState
   dropping: boolean
   placed: GameEvent | undefined
+  pulledTo: (FloorLadder | LeaningLadder)[] // 갈고리에 걸려 아직 움직이는 그림인 사다리가 앉을 칸
   ownT: number
   pickUpPhase: number
 }
@@ -115,27 +117,21 @@ export const ladderLookOf = (
   cell: { p: Point },
   pickedHere: boolean,
 ): LadderLook => {
-  const hadLadder = has(scene.before.ladders, cell.p)
-  const flatLadder = scene.dropping
-    ? has(ladders, cell.p)
-      ? hadLadder
-        ? 1
-        : back
-      : hadLadder
-        ? 1 - back
-        : 0
-    : has(ladders, cell.p)
-      ? 1
-      : pickedHere && hadLadder
-        ? 1 - scene.pickUpPhase
-        : 0
+  const flatOf = (dir?: 'down') => {
+    const [had, here] = [scene.before.ladders, ladders].map((list) =>
+      list.some((l) => same(l, cell.p) && l.dir === dir),
+    )
+    if (scene.dropping) return here ? (had ? 1 : back) : had ? 1 - back : 0
+    if (here) return has(scene.pulledTo, cell.p) ? 0 : 1
+    return pickedHere && had ? 1 - scene.pickUpPhase : 0
+  }
   const placedOpacity = (l: Point) =>
     scene.placed?.type === 'placed' && same(scene.placed.ladder, l) ? scene.ownT : 1
-  const sameLeaning = (a: LeaningLadder) => (b: LeaningLadder) =>
-    same(a, b) && a.direction === b.direction
+  const sameLeaning = (a: LeaningLadder) => (b: FloorLadder | LeaningLadder) =>
+    same(a, b) && 'direction' in b && a.direction === b.direction
   const leaning = [
     ...leaningLadders
-      .filter((l) => same(l, cell.p))
+      .filter((l) => same(l, cell.p) && !scene.pulledTo.some(sameLeaning(l)))
       .map((l) => {
         const kept = scene.before.leaningLadders.some(sameLeaning(l))
         return `${l.direction}:${scene.dropping ? (kept ? 1 : back) : placedOpacity(l)}`
@@ -153,7 +149,8 @@ export const ladderLookOf = (
   ].join('|')
 
   return {
-    flat: flatLadder,
+    flat: flatOf(),
+    across: flatOf('down'),
     leaning,
   }
 }

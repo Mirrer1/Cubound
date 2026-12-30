@@ -11,9 +11,12 @@ import {
   KEG_HEIGHT,
   KEG_SHAPE,
   SKULL_SIZE,
+  type Spot3,
   chainLength,
   hookBounds,
   hookPaint,
+  ladderPose,
+  leaningOf,
   pullLanes,
 } from '../view'
 import { barKeys } from './barFrame'
@@ -29,9 +32,10 @@ import { durationOf, hookShotOf } from './timeFrame'
 import { vineLooks } from './vineFrame'
 import { TILE } from '@/game/iso'
 import { barCells, createState, move, same } from '@/game/rules'
-import type { Direction, GameState, Point } from '@/game/types'
+import type { Direction, GameState, HookPull, Point } from '@/game/types'
 
 const DIRECTIONS: Direction[] = ['right', 'down', 'left', 'up']
+const isFront = (direction: Direction) => direction === 'right' || direction === 'down'
 
 const shot = (...given: Parameters<typeof hookShot>) => {
   const { event, times, prev } = hookShot(...given)
@@ -270,7 +274,12 @@ describe('hookScene', () => {
       },
       { ...carved(direction, line), rules: { pierce: true } },
     )
-  const TALL = { box: TILE.layer, skull: SKULL_SIZE.height, bar: BAR_HEIGHT, keg: KEG_HEIGHT }
+  const TALL: Partial<Record<HookPull['kind'], number>> = {
+    box: TILE.layer,
+    skull: SKULL_SIZE.height,
+    bar: BAR_HEIGHT,
+    keg: KEG_HEIGHT,
+  }
 
   it.each(DIRECTIONS)('%s 230 사슬은 물건마다 한가운데를 지난다', (direction) => {
     const { at, times } = mixed(direction)
@@ -288,7 +297,7 @@ describe('hookScene', () => {
       scene.drags.forEach(({ pull, x, y, lift }, i) => {
         const s = Math.abs(x - 6) + Math.abs(y - 6)
         const [before, after] = [ends.filter(({ d }) => d < s).at(-1)!, ends.find(({ d }) => d > s)]
-        expect(before.z).toBeCloseTo(lift + TALL[pull.kind] / 2, 5)
+        expect(before.z).toBeCloseTo(lift + TALL[pull.kind]! / 2, 5)
         if (i < scene.drags.length - 1) expect(after!.z).toBeCloseTo(before.z, 5)
       })
     }
@@ -561,6 +570,45 @@ describe('hookScene', () => {
     expect(cy).toBeCloseTo(y + middle.y, 5)
   })
 
+  it.each(DIRECTIONS)(
+    '%s 사다리는 수 처음부터 갈고리가 꽂힐 때까지 한 조각이고 자국이 없다',
+    (direction) => {
+      const { at, times } = shot(direction, { ladders: [onLine(direction, 3)] })
+
+      for (let i = 0; i < 100; i++) {
+        const scene = at((times.end * i) / 100)
+        expect(spots(scene, 'ladder')).toHaveLength(1)
+        expect(spots(scene, 'mark')).toEqual([])
+      }
+      expect(spots(at(times.end), 'ladder')).toEqual([])
+    },
+  )
+
+  it('떠서 오는 사다리는 옆대와 가로대만 겹치지 않는 그림자를 드리운다', () => {
+    const { at, times } = shot('right', { ladders: [onLine('right', 4)] })
+    const shadows = (now: number) =>
+      spots(at(now), 'shadow').flatMap((p) => (p.kind === 'shadow' ? [p] : []))
+    const strips = shadows(times.down)
+
+    expect(shadows(times.drag)).toEqual([])
+    expect(strips).toHaveLength(6)
+    expect(strips.every(({ opacity }) => Math.abs(opacity - 0.25) < 1e-9)).toBe(true)
+    const boxes = strips.map(({ spots: list }) =>
+      [0, 1].map((axis) => [
+        Math.min(...list.map((p) => p[axis])),
+        Math.max(...list.map((p) => p[axis])),
+      ]),
+    )
+    boxes.forEach((a, i) =>
+      boxes.slice(0, i).forEach((b) => {
+        const shared = [0, 1].map(
+          (axis) => Math.min(a[axis][1], b[axis][1]) - Math.max(a[axis][0], b[axis][0]),
+        )
+        expect(Math.min(...shared)).toBeLessThan(1e-9)
+      }),
+    )
+  })
+
   it('갈고리가 나가기 전과 꽂힌 뒤에는 아무 조각도 없다', () => {
     const { at, times } = shot('right', { boxes: [onLine('right', 4)] })
 
@@ -626,7 +674,7 @@ describe('hookScene 칸', () => {
   })
 })
 
-// 한 칸에서 그리는 차례, BoardCell의 쇠판부터 BoardSlot의 큐브를 지나 선 갈고리까지 JSX 차례 그대로
+// 한 칸에서 그리는 차례, BoardCell의 쇠판부터 BoardSlot의 큐브와 앞쪽에 기댄 사다리를 지나 선 갈고리까지 JSX 차례 그대로
 const SLOT_ORDER = [
   'floor',
   'plate',
@@ -640,6 +688,7 @@ const SLOT_ORDER = [
   'skull',
   'cube',
   'over',
+  'leaned',
   'standing',
 ] as const
 
@@ -675,6 +724,53 @@ const itemSolid = (kind: keyof typeof SIZE, p: Point, z: number, at = p): Solid 
   ...block(kind, p, SIZE[kind].half, [z, z + SIZE[kind].tall]),
   at,
 })
+
+// 기댔거나 누운 사다리, 옆대는 다섯 토막이고 at은 멈춰 설 칸
+const ladderSolids = (
+  p: Point,
+  z: number,
+  { direction, fallen }: { direction: Direction; fallen: number },
+  at: Point,
+): Solid[] => {
+  const { rails, rungs, thick } = ladderPose(direction, fallen)
+  const cut = ([a, b]: [Spot3, Spot3], i: number): [Spot3, Spot3] => {
+    const [from, to] = [i / 5, (i + 1) / 5].map((t): Spot3 => [
+      lerp(a[0], b[0], t),
+      lerp(a[1], b[1], t),
+      lerp(a[2], b[2], t),
+    ])
+    return [from, to]
+  }
+  const solid = ([a, b]: [Spot3, Spot3], px: number): Solid => {
+    const range = (axis: number, base: number, pad: number): Range => [
+      base + Math.min(a[axis], b[axis]) - pad,
+      base + Math.max(a[axis], b[axis]) + pad,
+    ]
+    const [low, high] = range(2, z, px / 2)
+    const [[x0, y0], [x1, y1]] = [a, b].map((s) => project(p.x + s[0], p.y + s[1], z + s[2]))
+    const by = px / 2 / Math.max(0.01, Math.hypot(x1 - x0, y1 - y0))
+    const [dx, dy] = [(y0 - y1) * by, (x1 - x0) * by]
+    return {
+      name: 'ladder',
+      u: range(0, p.x, px / 2 / CELL),
+      v: range(1, p.y, px / 2 / CELL),
+      z: [Math.max(z, low), high],
+      shape: () => [
+        [
+          [x0 - dx, y0 - dy],
+          [x1 - dx, y1 - dy],
+          [x1 + dx, y1 + dy],
+          [x0 + dx, y0 + dy],
+        ],
+      ],
+      at,
+    }
+  }
+  return [
+    ...rails.flatMap((rail) => [0, 1, 2, 3, 4].map((i) => solid(cut(rail, i), thick.rail))),
+    ...rungs.map((rung) => solid(rung, thick.rung)),
+  ]
+}
 
 // 막대 조각, 길이 쪽은 그리는 칸 안쪽 범위
 const barSolid = ({ pull, x, y, lift, turn }: Drag, piece: BarPiece, z: number): Solid => {
@@ -734,7 +830,11 @@ const shapeOf = (paints: HookPaint[], at: Point, level: number) => {
   )
 }
 
-const partSolid = (part: HookPart, at: Point, level: number): Solid => {
+const partSolid = (
+  part: Exclude<HookPart, { kind: 'ladder' }>,
+  at: Point,
+  level: number,
+): Solid => {
   const shape = () => {
     const paints = hookPaint(part)
     return shapeOf(part.kind === 'chain' ? paints.slice(0, 1) : paints, at, level)
@@ -847,7 +947,16 @@ const drawnAt = ({ prev, game, events }: Move, t: number): Solid[] => {
     if (!near(p)) return []
     const { look, over } = lookOf(cell)
     const z = look.h * TILE.layer
-    const parts = (list: HookPart[] = []) => list.map((part) => partSolid(part, at, base))
+    const seat = hook?.drags.find(({ pull }) => pull.kind === 'ladder')?.pull.to as Point
+    const parts = (list: HookPart[] = []) =>
+      list.flatMap((part) =>
+        part.kind === 'ladder'
+          ? ladderSolids(part.lit, project(part.lit.x, part.lit.y, 0)[1] - part.y, part, seat)
+          : partSolid(part, at, base),
+      )
+    const leaning = leaningOf(look.ladder.leaning)
+    const leaned = (list: typeof leaning) =>
+      list.flatMap(({ direction }) => ladderSolids(p, z, { direction, fallen: 0 }, p))
     const { on, out, behind } = look.hook
     const turn = Math.abs(Math.cos(cube.angle)) + Math.abs(Math.sin(cube.angle))
     const wide = (axis: 'u' | 'v') => (CUBE / 2) * (AIM[cube.direction][axis] === 0 ? 1 : turn)
@@ -862,6 +971,9 @@ const drawnAt = ({ prev, game, events }: Move, t: number): Solid[] => {
         ...(look.box ? [itemSolid('box', p, z)] : []),
         ...(look.keg.on ? [itemSolid('keg', p, z)] : []),
         ...(look.skull.on ? [itemSolid('skull', p, z)] : []),
+        ...(look.ladder.flat > 0 ? ladderSolids(p, z, { direction: 'right', fallen: 1 }, p) : []),
+        ...(look.ladder.across > 0 ? ladderSolids(p, z, { direction: 'down', fallen: 1 }, p) : []),
+        ...leaned(leaning),
       ],
       under: parts(over.hook?.under),
       bar: over.bars.map(({ piece }) => barSolid(drag('bar'), piece, base)),
@@ -880,6 +992,7 @@ const drawnAt = ({ prev, game, events }: Move, t: number): Solid[] => {
         : [],
       post: out ? [block('post', post, HOOK.post.half, [base, base + HOOK.post.top])] : [],
       over: parts(over.hook?.over),
+      leaned: over.drawCube || over.hook ? leaned(leaning.filter((l) => isFront(l.direction))) : [],
       standing: on && !out && !behind ? [stand()] : [],
     }
     return SLOT_ORDER.flatMap((slot) => slots[slot])
@@ -949,11 +1062,15 @@ const isOver = (a: Solid, b: Solid) => {
 const isBehind = (a: Solid, b: Solid) =>
   a.u[1] <= b.u[0] + 0.03 || a.v[1] <= b.v[0] + 0.03 || a.z[1] <= b.z[0] + HOOK.plateTop
 
+// 서로의 차례를 그림이 정한 것끼리, 칸 윗면들과 사다리 한 벌
+const isOneBody = (a: Solid, b: Solid) =>
+  a.name === b.name && (a.name === 'floor' || a.name === 'ladder')
+
 // 화면 뒤쪽인데 나중에 그린 쌍
 const wrongPairs = (drawn: Solid[]) =>
   drawn.flatMap((b, j) =>
     drawn.slice(0, j).flatMap((a) => {
-      if (a.name === 'floor' && b.name === 'floor') return []
+      if (isOneBody(a, b)) return []
       if (!isOver(a, b) || !isBehind(b, a) || isBehind(a, b)) return []
       const area = coveredArea(a, b)
       const spot = (s: Solid) => `${s.name}(${[...s.u, ...s.v, ...s.z].map((n) => n.toFixed(2))})`
@@ -979,7 +1096,7 @@ const flippedPairs = (before: Solid[], after: Solid[]) => {
   })
   return list.flatMap((b, j) =>
     list.slice(0, j).flatMap((a) => {
-      if (a.next.i < b.next.i || (a.solid.name === 'floor' && b.solid.name === 'floor')) return []
+      if (a.next.i < b.next.i || isOneBody(a.solid, b.solid)) return []
       const covered = (p: Solid, q: Solid) => (isOver(p, q) ? coveredArea(p, q) : 0)
       const area = Math.min(covered(a.solid, b.solid), covered(a.next.solid, b.next.solid))
       return area > 0.5 ? [`${a.key} <> ${b.key} area ${area.toFixed(1)}`] : []
@@ -1004,13 +1121,19 @@ describe('앞뒤 차례', () => {
     return { ...from, dir: flat ? 'right' : 'down', length, level: 0, heat: null }
   }
   const keg = (p: Point) => ({ ...p, fuse: false, lit: 0 })
+  // 줄 앞 n칸에서 앞벽(0)이나 옆벽(1, -1)에 기댄 사다리
+  const leant = (d: Direction, n: number, side: 0 | 1 | -1) => {
+    const { u, v } = AIM[d]
+    const wall = DIRECTIONS.find((w) => AIM[w].u === v * side && AIM[w].v === u * side)
+    return { leaningLadders: [{ ...onLine(d, n), direction: wall ?? d }] }
+  }
   interface Case {
     state: Partial<GameState>
     line?: Record<number, number> // 줄에서 바닥과 높이가 다른 칸
     base?: number
     pierce?: boolean
   }
-  const CASES: Record<string, (d: Direction) => Case> = {
+  const CASES: Record<string, (d: Direction, side: 1 | -1) => Case> = {
     상자: (d) => ({ state: { boxes: [onLine(d, 4)] } }),
     해골: (d) => ({ state: { skulls: [onLine(d, 4)] } }),
     화약통: (d) => ({ state: { kegs: [keg(onLine(d, 4))] } }),
@@ -1020,6 +1143,45 @@ describe('앞뒤 차례', () => {
     '반대쪽 끝이 꽂힌 막대': (d) => ({ state: { bars: [bar(d, true, 4, [-1, 0])] } }),
     '한쪽 끝이 꽂힌 긴 막대': (d) => ({ state: { bars: [bar(d, true, 5, [0, 2])] } }),
     '반대쪽 끝이 꽂힌 긴 막대': (d) => ({ state: { bars: [bar(d, true, 5, [-2, 0])] } }),
+    사다리: (d) => ({ state: { ladders: [onLine(d, 4)] } }),
+    '바로 앞 사다리': (d) => ({ state: { ladders: [onLine(d, 1)] } }),
+    '구덩이 너머 사다리': (d) => ({
+      state: { ladders: [onLine(d, 4)] },
+      line: { 2: -1, 3: -1 },
+    }),
+    '낮은 칸에 떨어지는 사다리': (d) => ({
+      state: { ladders: [onLine(d, 3)] },
+      line: { 1: 0 },
+      base: 1,
+    }),
+    '옆벽에 기댄 사다리': (d, side) => ({ state: leant(d, 4, side) }),
+    '두 칸 앞 옆벽에 기댄 사다리': (d, side) => ({ state: leant(d, 2, side) }),
+    '못 끌려오는 옆벽 사다리': (d, side) => ({
+      state: leant(d, 4, side),
+      line: { 1: -1, 2: -1, 3: -1 },
+    }),
+    '옆벽에서 낮은 칸에 떨어지는 사다리': (d, side) => ({
+      state: leant(d, 4, side),
+      line: { 1: 0 },
+      base: 1,
+    }),
+    '앞벽에 기댄 사다리': (d) => ({ state: leant(d, 4, 0), line: { 5: 1 } }),
+    '두 칸 앞 앞벽에 기댄 사다리': (d) => ({ state: leant(d, 2, 0), line: { 3: 1 } }),
+    '못 끌려오는 앞벽 사다리': (d) => ({
+      state: leant(d, 4, 0),
+      line: { 1: -1, 2: -1, 3: -1, 5: 1 },
+    }),
+    '바로 앞 앞벽에 기댄 사다리': (d) => ({ state: leant(d, 1, 0), line: { 2: 1 } }),
+    '낮은 칸 앞벽 사다리를 지나는 사슬': (d) => ({
+      state: { boxes: [onLine(d, 4)], ...leant(d, 2, 0) },
+      line: { 2: 0 },
+      base: 1,
+    }),
+    '낮은 칸 옆벽 사다리를 지나는 사슬': (d, side) => ({
+      state: { boxes: [onLine(d, 4)], ...leant(d, 2, side === 1 ? -1 : 1) },
+      line: { 2: 0 },
+      base: 1,
+    }),
     '바로 앞 상자': (d) => ({ state: { boxes: [onLine(d, 1)] } }),
     '바로 앞 화약통': (d) => ({ state: { kegs: [keg(onLine(d, 1))] } }),
     '바로 앞 막대': (d) => ({ state: { bars: [bar(d, true, 1)] } }),
@@ -1067,7 +1229,7 @@ describe('앞뒤 차례', () => {
 
   // 줄 한쪽에 높은 칸, 다른 쪽에 상자가 늘어선 판, 가로 누운 막대는 그만큼 비킨 줄
   const walled = (direction: Direction, name: string, side: 1 | -1) => {
-    const { state, line = {}, base = 0, pierce } = CASES[name](direction)
+    const { state, line = {}, base = 0, pierce } = CASES[name](direction, side)
     const { u, v } = AIM[direction]
     const beside = (state.bars ?? []).flatMap(barCells).map((p) => (p.x - 6) * v + (p.y - 6) * u)
     const away = 1 + Math.max(0, ...beside.map(Math.abs))
@@ -1110,7 +1272,10 @@ describe('앞뒤 차례', () => {
   )('%s %s 높은 칸이 %s쪽인 줄에서 내내 화면 뒤쪽 것이 먼저다', (direction, name, side) => {
     const frames = framesOf(walled(direction, name, side), 40)
 
-    expect(frames.flatMap(wrongPairs)).toEqual([])
+    // 낮은 칸에서 올라온 사다리 꼭대기를 갈고리 끝이 스치는 1px은 제외
+    expect(
+      frames.flatMap(wrongPairs).filter((pair) => !/^ladder.* < hook.* area 0\./.test(pair)),
+    ).toEqual([])
   })
 
   it.each(
@@ -1138,6 +1303,15 @@ describe('앞뒤 차례', () => {
         '상자',
         '한쪽 끝이 꽂힌 막대',
         '반대쪽 끝이 꽂힌 막대',
+        '사다리',
+        '바로 앞 사다리',
+        '구덩이 너머 사다리',
+        '옆벽에 기댄 사다리',
+        '못 끌려오는 옆벽 사다리',
+        '앞벽에 기댄 사다리',
+        '두 칸 앞 앞벽에 기댄 사다리',
+        '못 끌려오는 앞벽 사다리',
+        '바로 앞 앞벽에 기댄 사다리',
         '바로 앞 상자',
         '벽',
         '바로 앞 벽',

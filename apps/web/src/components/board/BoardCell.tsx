@@ -535,6 +535,11 @@ const BoardCell = ({
           <BoardLadder x={x} y={y} dim={shade?.ladder ?? cellVeil} />
         </g>
       )}
+      {ladder.across > 0 && (
+        <g opacity={ladder.across}>
+          <BoardLadder x={x} y={y} direction="down" fallen={1} dim={shade?.ladder ?? cellVeil} />
+        </g>
+      )}
       {drawLadders(ladders.filter((l) => !isBehind(l.direction)))}
       {seed.on > 0 && (
         <g opacity={seed.on}>

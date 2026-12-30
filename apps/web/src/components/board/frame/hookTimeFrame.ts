@@ -1,4 +1,4 @@
-import { AIM, BAR, CUBE, HOOK, KEG_SHAPE, SKULL_SIZE } from '../view'
+import { AIM, BAR, CUBE, HOOK, KEG_SHAPE, SKULL_SIZE, ladderGrip, ladderHead } from '../view'
 import { clamp01, easeIn, lerp, smooth } from './curveFrame'
 import { TILE } from '@/game/iso'
 import { barCells, same } from '@/game/rules'
@@ -51,6 +51,9 @@ export const LIFT = { height: 8, rise: 0.14 }
 // 끝이 꽂혀 끌려오는 막대의 반대쪽 끝이 가장 늦게 출발하는 몫, 멀리 끌려올수록 이른 출발
 const TRAIL = 0.4
 
+// 벽에서 떨어진 사다리가 눕는 초, 한 칸 끌리는 시간
+const TOPPLE = HOOK_SECONDS.drag + HOOK_SECONDS.dragCell
+
 // 여럿을 꿰뚫고 맨 끝 물건 뒷면에 되돌아 걸린 갈고리, 밑동이 그 면에서 나간 칸
 export const BARB = { out: 0.09, caught: -0.04 }
 
@@ -61,13 +64,18 @@ export const HALF = { box: CUBE / 2, skull: SKULL_SIZE.head / 2, keg: KEG_SHAPE.
 
 export const isAlong = (a: Direction, b: Direction) => (AIM[a].u === 0) === (AIM[b].u === 0)
 
-// 사슬이 걸린 칸 가운데에서 갈고리 쪽 면까지 칸 거리
-export const halfOf = (pull: HookPull, direction: Direction) =>
-  pull.kind !== 'bar'
-    ? HALF[pull.kind]
-    : isAlong(pull.from.dir, direction)
-      ? BAR.reach - BAR.body.inset / 2
-      : BAR.body.width / 2
+// 사슬이 걸린 칸 가운데에서 갈고리 쪽 면까지 칸 거리, 사다리는 가까운 가로대나 옆대까지
+export const halfOf = (pull: HookPull, direction: Direction, fallen = 1) => {
+  if (pull.kind === 'ladder') return ladderGrip(ladderHead(pull.from), direction, fallen).near
+  if (pull.kind !== 'bar') return HALF[pull.kind]
+  return isAlong(pull.from.dir, direction) ? BAR.reach - BAR.body.inset / 2 : BAR.body.width / 2
+}
+
+// 옆벽에 기댄 사다리가 선 쪽으로 갈고리가 줄에서 비킨 칸
+export const asideOf = ({ pull, fallen }: Drag, direction: Direction): Point =>
+  pull.kind === 'ladder'
+    ? ladderGrip(ladderHead(pull.from), direction, fallen).aside
+    : { x: 0, y: 0 }
 
 export const apart = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
 
@@ -205,6 +213,7 @@ export interface Drag {
   y: number
   lift: number // 갈고리 칸 바닥에서 뜬 px, 낮은 데로 내려가면 음수
   turn: number // 꽂힌 칸을 축으로 막대가 돈 라디안
+  fallen: number // 벽에 기댄 사다리가 누운 몫 0~1, 그 밖은 1
   land: number
   seat: number
   until: number // 멈춘 그림으로 바뀌는 때, 갈고리가 꽂힌 때나 낮은 데 앉은 때
@@ -234,12 +243,15 @@ export const dragsAt = ({ event, times }: HookShot, now: number): Drag[] => {
     const from = caughtAt(pull)
     const [land, seat] = [times.lands[i], times.seats[i]]
     const landed = now <= land ? 0 : easeIn(clamp01((now - land) / (seat - land)))
+    const leaned = pull.kind === 'ladder' && 'direction' in pull.from
+    const toppled = isDragged(pull) ? smooth(clamp01((now - times.drag) / TOPPLE)) : 0
     return {
       pull,
       x: lerp(from.x, from.x + pull.to.x - pull.from.x, gone),
       y: lerp(from.y, from.y + pull.to.y - pull.from.y, gone),
       lift: isDragged(pull) ? lerp(LIFT.height * up, -sinkOf(pull) * TILE.layer, landed) : 0,
       turn: isDragged(pull) ? trailOf(pull, event.direction, p) : 0,
+      fallen: leaned ? toppled : 1,
       land,
       seat,
       until: pull.kind !== 'bar' && pull.result !== 'slid' ? seat : times.end,

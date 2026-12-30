@@ -6,17 +6,18 @@ import {
   carriedOpacityOf,
   carriedRoll,
   carriedTilt,
+  ladderLookOf,
   ladderTilt,
   pickUpProgress,
   rollingTilt,
 } from './carryFrame'
 import { playerFrame } from './cubeFrame'
 import { swampTime } from './swampFrame'
-import { STAGE, gust } from './testStages'
+import { STAGE, gust, onLine, shootHook } from './testStages'
 import { durationOf } from './timeFrame'
 import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
-import type { GameEvent, Stage } from '@/game/types'
+import type { FloorLadder, GameEvent, GameState, Point, Stage } from '@/game/types'
 
 // 얼음을 타고 여러 칸 미끄러져 사다리가 놓인 칸에 멈추는 판
 const LADDER_ICE_STAGE: Stage = {
@@ -87,6 +88,69 @@ describe('carriedRoll', () => {
 
   it('연달아 구르는 동안에는 절반 높이로 튄다', () => {
     expect(carriedRoll(0.65, true).hop).toBeCloseTo(3)
+  })
+})
+
+describe('ladderLookOf', () => {
+  const P = { x: 1, y: 0 }
+  const lookOf = (
+    before: Partial<GameState>,
+    game: Partial<GameState>,
+    scene: Partial<Parameters<typeof ladderLookOf>[0]> = {},
+    pickedHere = false,
+  ) => {
+    const state = createState(STAGE)
+    return ladderLookOf(
+      {
+        before: { ...state, ...before },
+        dropping: false,
+        placed: undefined,
+        pulledTo: [],
+        ownT: 1,
+        pickUpPhase: 0.25,
+        ...scene,
+      },
+      { ...state, ...game },
+      0.75,
+      { p: P },
+      pickedHere,
+    )
+  }
+  const LAID: FloorLadder = { ...P, dir: 'down' }
+
+  it('누운 방향마다 따로 보이고 집는 동안에도 누운 방향 그대로 사라진다', () => {
+    const still = lookOf({ ladders: [LAID] }, { ladders: [LAID] })
+    const picked = lookOf({ ladders: [LAID] }, {}, {}, true)
+
+    expect(still).toMatchObject({ flat: 0, across: 1 })
+    expect(picked).toMatchObject({ flat: 0, across: 0.75 })
+    expect(lookOf({ ladders: [P] }, { ladders: [P] })).toMatchObject({ flat: 1, across: 0 })
+  })
+
+  it('재시작하면 끌려와 다르게 누웠던 사다리가 처음 방향으로 바뀌며 나타난다', () => {
+    const look = lookOf({ ladders: [LAID] }, { ladders: [P] }, { dropping: true })
+
+    expect(look).toMatchObject({ flat: 0.75, across: 0.25 })
+  })
+
+  it('갈고리에 걸린 기댄 사다리는 못 끌려와도 갈고리가 돌아올 때까지 움직이는 그림 몫이다', () => {
+    const [caught, other] = (['up', 'right'] as const).map((direction) => ({ ...P, direction }))
+    const state = { leaningLadders: [caught, other] }
+
+    expect(lookOf(state, state, { pulledTo: [caught] }).leaning).toBe('right:1')
+    expect(lookOf(state, state).leaning).toBe('up:1|right:1')
+  })
+
+  it('끌려오는 사다리가 앉을 칸은 다 앉기 전까지 비워 둔다', () => {
+    const { prev, game } = shootHook('right', { ladders: [onLine('right', 4)] })
+    const seat = onLine('right', 1)
+    const flat = (p: Point, pulledTo: Point[]) => {
+      const scene = { before: prev, dropping: false, placed: undefined, pulledTo }
+      return ladderLookOf({ ...scene, ownT: 1, pickUpPhase: 1 }, game, 1, { p }, false).flat
+    }
+
+    expect([flat(seat, [seat]), flat(seat, [])]).toEqual([0, 1])
+    expect(flat(onLine('right', 4), [seat])).toBe(0)
   })
 })
 

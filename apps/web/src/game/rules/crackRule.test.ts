@@ -392,6 +392,27 @@ describe('move 갈고리와 무너지는 칸', () => {
     expect(state.heights[0][3]).toBe(height)
   })
 
+  it.each<[number, number, number]>([
+    [0, -1, -1],
+    [1, 1, 0],
+  ])('기댄 사다리가 끌려가 빈 칸은 다 닳았을 때만 무너진다 (남은 %i)', (left, after, height) => {
+    const { state, events } = move(
+      {
+        ...createState({ ...HOOK_STAGE, rules: undefined }),
+        leaningLadders: [{ ...SPOT, direction: 'down' }],
+        cracks: [{ ...SPOT, left }],
+      },
+      'right',
+    )
+
+    expect(state).toMatchObject({ ladders: [{ x: 2, y: 0 }], leaningLadders: [] })
+    expect(leftAt(state, SPOT)).toBe(after)
+    expect(state.heights[0][3]).toBe(height)
+    expect(events.filter((e) => e.type === 'cracked')).toEqual(
+      left === 0 ? [{ type: 'cracked', at: SPOT, left: 0, gone: true }] : [],
+    )
+  })
+
   it('끌려온 막대가 계속 덮은 칸은 줄지 않는다', () => {
     const { state, events } = pull({ bars: [barAt(SPOT, 'right')] })
 

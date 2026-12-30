@@ -22,6 +22,7 @@ import {
   type Slot,
   type SlotFrame,
   barVeils,
+  ladderLit,
   litBetween,
   same,
   sameSlot,
@@ -178,16 +179,27 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
   const hookDim = (at: Point) => (night && hook ? litBetween(night.veilOf, at, hook.level) : null)
   const drawHook = (parts: HookPart[] = []) =>
     hook &&
-    parts.map((piece, i) => (
-      <BoardHook
-        key={i}
-        x={hook.x}
-        y={hook.y}
-        paints={hookPaint(piece)}
-        dim={hookDim(piece.lit)}
-        opacity={'opacity' in piece ? piece.opacity : 1}
-      />
-    ))
+    parts.map((piece, i) =>
+      piece.kind === 'ladder' ? (
+        <BoardLadder
+          key={i}
+          x={piece.x}
+          y={piece.y}
+          direction={piece.direction}
+          fallen={piece.fallen}
+          dim={night && ladderLit(night, piece)}
+        />
+      ) : (
+        <BoardHook
+          key={i}
+          x={hook.x}
+          y={hook.y}
+          paints={hookPaint(piece)}
+          dim={hookDim(piece.lit)}
+          opacity={'opacity' in piece ? piece.opacity : 1}
+        />
+      ),
+    )
 
   return (
     <>

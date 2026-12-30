@@ -130,6 +130,7 @@ export {
   barVeils,
   bridgeLight,
   cubeCover,
+  ladderLit,
   litBetween,
   movingBoxCover,
   movingKegCover,

@@ -9,8 +9,10 @@ const BANNED_ENTITIES: [string, string][] = [
 ]
 
 export const checkHooks = ({ data, entities, add }: CheckContext) => {
-  if (!entities.some((e) => isObject(e) && e.type === 'hook')) {
-    if (isObject(data.rules) && data.rules.pierce === true) add('rules.pierce 판에 갈고리가 없다')
+  const has = (type: string) => entities.some((e) => isObject(e) && e.type === type)
+  const pierce = isObject(data.rules) && data.rules.pierce === true
+  if (!has('hook')) {
+    if (pierce) add('rules.pierce 판에 갈고리가 없다')
     return
   }
 
@@ -20,7 +22,8 @@ export const checkHooks = ({ data, entities, add }: CheckContext) => {
   if (data.water !== undefined) add('갈고리 판에 물이 있다')
   if (data.shadow !== undefined) add('갈고리 판에 그림자 다리가 있다')
   if (isObject(data.rules) && data.rules.wind !== undefined) add('갈고리 판에 바람이 있다')
+  if (pierce && has('ladder')) add('rules.pierce 판에 사다리가 있다')
   BANNED_ENTITIES.forEach(([type, name]) => {
-    if (entities.some((e) => isObject(e) && e.type === type)) add(`갈고리 판에 ${name} 있다`)
+    if (has(type)) add(`갈고리 판에 ${name} 있다`)
   })
 }

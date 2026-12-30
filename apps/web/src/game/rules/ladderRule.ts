@@ -1,10 +1,40 @@
-import type { Direction, GameState, MoveResult, Point } from '../types'
+import type { Direction, FloorLadder, GameState, LeaningLadder, MoveResult, Point } from '../types'
+import { boxLanding } from './boxRule'
 import { hasBox, isFrozen, same } from './cellRule'
+import { fireAt } from './fireRule'
 import { climbsLeft, limitBlocked } from './limitRule'
 import { SEED_WAIT, canPlant, isPlanted } from './seedRule'
 import { isFloodable } from './sluiceRule'
 import { floorAt, standHeight } from './stateRule'
 import { arrive } from './walkRule'
+
+// 끌려온 사다리가 놓일 맨바닥, 판에 처음 놓을 수 있는 칸과 같은 기준
+export const ladderLanding = (state: GameState, p: Point, level: number): number | null => {
+  const floor = boxLanding(state, p, level)
+  const plain =
+    (fireAt(state.stage, p) ?? '.') === '.' &&
+    !state.cracks.some((c) => c.left >= 0 && same(c, p)) &&
+    !state.stage.entities.some(
+      (e) => ['switch', 'door', 'lift', 'hook'].includes(e.type) && same(e, p),
+    )
+  return floor !== null && floor >= 0 && plain ? floor : null
+}
+
+// 그 칸의 사다리, 놓인 것 먼저이고 기댄 것이 둘이면 놓은 차례와 무관한 하나
+export const ladderAt = (state: GameState, p: Point): FloorLadder | LeaningLadder | undefined =>
+  state.ladders.find((l) => same(l, p)) ??
+  state.leaningLadders
+    .filter((l) => same(l, p))
+    .sort((a, b) => a.direction.localeCompare(b.direction))[0]
+
+// to 칸에 놓인 모습, 기댔던 사다리는 기댄 방향 그대로 누움
+export const laidAt = (ladder: FloorLadder | LeaningLadder, { x, y }: Point): FloorLadder => {
+  const across =
+    'direction' in ladder
+      ? ladder.direction === 'up' || ladder.direction === 'down'
+      : ladder.dir === 'down'
+  return across ? { x, y, dir: 'down' } : { x, y }
+}
 
 // 한 층 높은 칸 쪽으로 미는 수의 결과, 기댄 사다리로 오르기와 사다리 놓기와 발밑에 씨앗 심기
 export const climbOrPlaceLadder = (
