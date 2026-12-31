@@ -1,4 +1,4 @@
-import type { Bar, Direction, GameState, Point } from '../types'
+import type { Bar, Direction, GameState, Point, Stage } from '../types'
 import { waterLevel } from './sluiceRule'
 
 const OFFSETS: Record<Direction, Point> = {
@@ -14,6 +14,10 @@ export const step = (p: Point, direction: Direction) => ({
   x: p.x + OFFSETS[direction].x,
   y: p.y + OFFSETS[direction].y,
 })
+
+// 아무것도 못 들어가는 말뚝과 눈 칸
+export const isSolid = (stage: Stage, p: Point) =>
+  stage.entities.some((e) => (e.type === 'post' || e.type === 'eye') && same(e, p))
 
 export const hasBox = (state: GameState, p: Point) => state.boxes.some((box) => same(box, p))
 

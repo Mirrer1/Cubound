@@ -2,6 +2,7 @@ import type { Stage } from '../types'
 import { checkBars } from './barCheck'
 import { checkCracks } from './crackCheck'
 import { checkEntities } from './entityCheck'
+import { checkEyes } from './eyeCheck'
 import { checkFire } from './fireCheck'
 import { checkGuides } from './guideCheck'
 import { checkHooks } from './hookCheck'
@@ -58,6 +59,7 @@ export const validateStage = (data: unknown): ValidateResult => {
   checkShadow(ctx)
   checkSkulls(ctx)
   checkHooks(ctx)
+  checkEyes(ctx)
   checkBest(ctx)
   checkRules(ctx)
   checkGuides(ctx)

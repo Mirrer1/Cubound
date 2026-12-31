@@ -1,5 +1,6 @@
 import { CUBE, type CubeRoll, cubeAbove } from '../view'
-import { lerp, smooth } from './curveFrame'
+import { clamp01, lerp, smooth } from './curveFrame'
+import { landingsOf } from './eyeTimeFrame'
 import { hookTouch } from './hookTimeFrame'
 import { kegGoneAt } from './kegFrame'
 import { boxPath, cellsOf, has, same, segmentsOf } from './pathFrame'
@@ -12,6 +13,7 @@ import {
   hookShotOf,
   playerSegments,
   sluiceStart,
+  throwOf,
   touchAt,
 } from './timeFrame'
 import { TILE } from '@/game/iso'
@@ -111,6 +113,25 @@ export const passDip = (events: GameEvent[], p: Point, t: number, swamp: SwampTi
   return dip
 }
 
+// 튕기는 큐브가 닿은 스위치가 닿기 전부터 떠난 뒤까지 꿈틀하는 초
+const THROWN_DIP = { before: 0.1, after: 0.12 }
+
+// 밟았거나 되짚으며 내려앉은 스위치가 눌렸다 올라오는 몫 0~1, 떠났다 돌아온 스위치가 올라왔다 눌리는 몫은 음수
+export const thrownDip = (events: GameEvent[], p: Point, t: number) => {
+  const thrown = throwOf(events)
+  if (!thrown) return 0
+  const { event, own, from, to } = thrown
+  const { arrive, leave } = touchAt(own, p)
+  const now = elapsedAt(events, NO_SWAMP, t)
+  const bump = (start: number, end: number) =>
+    Math.sin(Math.PI * clamp01((now - start) / (end - start)))
+  if (same(event.from, p) && arrive !== null)
+    return bump(arrive - THROWN_DIP.before, from + THROWN_DIP.after)
+  if (same(event.to, p) && leave !== null) return -bump(leave + PRESS_SECONDS, to - 0.02)
+  const landing = landingsOf(thrown).find((q) => same(q, p))
+  return landing ? bump(landing.at - THROWN_DIP.before, landing.at + THROWN_DIP.after) : 0
+}
+
 export const switchCells = (stage: Stage, target: string): Point[] =>
   stage.entities.filter((e) => e.type === 'switch' && e.target === target)
 
@@ -202,15 +223,27 @@ export const switchLookOf = (
     return `M-9999,-9999h19998v19998h-19998Z${outline ? ` M${outline}Z` : ''}`
   }
 
+  const isHeld = (state: GameState, p: Point) =>
+    has(state.boxes, p) ||
+    has(state.stones, p) ||
+    has(state.kegs, p) ||
+    has(state.skulls, p) ||
+    barCellsOf(state).has(`${p.x},${p.y}`)
+  const entered = throwOf(events)?.event.from
+  // 튕겨 나온 큐브의 스위치에 딸린 문이 내려갔다 돌아오는 몫, 혼자 열어 둔 문이 올라왔다 돌아오는 몫은 음수
+  const thrownDoorDip = (id: string) => {
+    const cells = switchCells(stage, id)
+    const dip = cells.map((p) => thrownDip(events, p, t)).find((v) => v !== 0) ?? 0
+    const isOpen = isDoorOpen(game, id)
+    if (isOpen !== isDoorOpen(scene.before, id) || isOpen !== dip < 0) return 0
+    const doors = stage.entities.filter((e) => e.type === 'door' && e.id === id)
+    const isKept = (p: Point) => isHeld(game, p) || (entered && same(entered, p))
+    return isOpen && [...cells, ...doors].some(isKept) ? 0 : dip
+  }
+
   return (cell: { p: Point; h: number }): { raised: number; device: SwitchLook } => {
     const entity = stage.entities.find((e) => same(e, cell.p))
-    const pressed = (state: GameState) =>
-      same(state.player, cell.p) ||
-      has(state.boxes, cell.p) ||
-      has(state.stones, cell.p) ||
-      has(state.kegs, cell.p) ||
-      has(state.skulls, cell.p) ||
-      barCellsOf(state).has(`${cell.p.x},${cell.p.y}`)
+    const pressed = (state: GameState) => same(state.player, cell.p) || isHeld(state, cell.p)
     const doorDepth = (state: GameState) =>
       entity?.type === 'door' && isDoorOpen(state, entity.id) ? 0 : TILE.layer
     // 상자가 얹힌 칸도 찾도록 entity와 따로 보는 발판
@@ -228,14 +261,18 @@ export const switchLookOf = (
         : entity?.type === 'switch' && scene.moving
           ? pressProgress(events, cell.p, pressed(game), t, swampSeconds)
           : scene.progress
+    // 밀려난 물건이 누르던 스위치는 꿈틀 대신 큐브가 튕겨 나갈 때 한 번 오르기
+    const isKept = pressed(scene.before) === pressed(game) || !(entered && same(entered, cell.p))
     const passing =
-      entity?.type === 'switch' && scene.moving ? passDip(events, cell.p, t, swampSeconds) : 0
+      entity?.type === 'switch' && scene.moving
+        ? passDip(events, cell.p, t, swampSeconds) + (isKept ? thrownDip(events, cell.p, t) : 0)
+        : 0
     const doorDip =
       entity?.type === 'door' && scene.moving
         ? Math.max(
             0,
             ...switchCells(stage, entity.id).map((p) => passDip(events, p, t, swampSeconds)),
-          )
+          ) + thrownDoorDip(entity.id)
         : 0
     const doorPhase =
       entity?.type === 'door'

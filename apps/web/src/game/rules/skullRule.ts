@@ -12,27 +12,34 @@ const SIDES: Direction[] = ['left', 'right', 'up', 'down']
 
 const isBeside = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1
 
-// 상자처럼 미는 해골, 구덩이 쪽은 막힘
+// 큐브는 제자리인 해골 한 칸 옮기기, 구덩이 쪽은 불가
+export const shoveSkull = (state: GameState, { x, y }: Point, direction: Direction) => {
+  const from = { x, y }
+  const level = floorAt(state, from) ?? 0
+  const to = step(from, direction)
+  const floor = boxLanding(state, to, level)
+  if (floor === null || floor < 0) return null
+
+  const pushed = { type: 'skullPushed' as const, from, to }
+  return {
+    state: { ...state, skulls: state.skulls.map((s) => (same(s, from) ? { ...s, ...to } : s)) },
+    event:
+      floor < level
+        ? { ...pushed, result: 'fell' as const, drop: level - floor }
+        : { ...pushed, result: 'slid' as const },
+  }
+}
+
+// 상자처럼 미는 해골
 export const pushSkull = (
   state: GameState,
   skull: Point,
   direction: Direction,
 ): MoveResult | null => {
-  const level = floorAt(state, skull) ?? 0
-  const to = step(skull, direction)
-  const floor = boxLanding(state, to, level)
-  if (floor === null || floor < 0) return null
-
-  const next: GameState = {
-    ...state,
-    skulls: state.skulls.map((s) => (same(s, skull) ? { ...s, ...to } : s)),
-    pushes: state.pushes + 1,
-  }
-  return walk(next, skull, level, direction, [
-    floor < level
-      ? { type: 'skullPushed', from: skull, to, result: 'fell', drop: level - floor }
-      : { type: 'skullPushed', from: skull, to, result: 'slid' },
-  ])
+  const shoved = shoveSkull(state, skull, direction)
+  if (!shoved) return null
+  const pushed: GameState = { ...shoved.state, pushes: state.pushes + 1 }
+  return walk(pushed, skull, floorAt(state, skull) ?? 0, direction, [shoved.event])
 }
 
 // 어둠에 큐브 바로 옆 같은 높이에 선 해골, 하나라도 있으면 붙잡힌 큐브
@@ -47,7 +54,7 @@ export const grabbers = (state: GameState): Point[] =>
     : []
 
 // 땅에 놓인 막대, 다리로 놓인 막대는 통과
-const isBarred = (state: GameState, p: Point) => {
+export const isBarred = (state: GameState, p: Point) => {
   const bar = barAt(state, p)
   return bar >= 0 && !isBridge(state, state.bars[bar])
 }
@@ -230,8 +237,10 @@ export const gazeSkulls = (state: GameState, events: GameEvent[]): GameState => 
   const holding = grabbers(state)
   const pulls = events.flatMap((e) => (e.type === 'hooked' ? e.pulls : []))
   const gazes = state.skulls.flatMap((s) => {
-    const walked = events.find((e) => e.type === 'skullWalked' && same(e.to, s))
     const pushed = events.find((e) => e.type === 'skullPushed' && same(e.to, s))
+    // 튕겨 나온 큐브에 밀린 해골은 밀리기 전까지 걸은 해골
+    const stop = pushed?.type === 'skullPushed' && pushed.spotted ? pushed.from : s
+    const walked = events.find((e) => e.type === 'skullWalked' && same(e.to, stop))
     const hung = pulls.find((p) => same(p.to, s))
     const was = pushed?.type === 'skullPushed' ? pushed.from : (hung?.from ?? s)
     const direction = holding.some((h) => same(h, s))

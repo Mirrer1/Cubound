@@ -5,7 +5,7 @@ import {
   fillingCellKey,
   heightNow,
   laidHeights,
-  landingCellKey,
+  landingKeys,
   wallHeight,
 } from './fillFrame'
 import type { VineFrame, VineLook } from './vineFrame'
@@ -137,7 +137,7 @@ describe('wallHeight', () => {
   })
 })
 
-describe('landingCellKey', () => {
+describe('landingKeys', () => {
   const FILLED: GameEvent = {
     type: 'pushed',
     from: { x: 1, y: 0 },
@@ -145,12 +145,22 @@ describe('landingCellKey', () => {
     result: 'filled',
   }
 
+  const SHOVED: GameEvent = { ...FILLED, type: 'boxShoved', to: { x: 1, y: 1 } }
+  const box = { x: 1.5, y: 0 }
+
   it('상자가 움직이는 동안은 한 칸 안이어도 메우는 칸을 준다', () => {
-    expect(landingCellKey({ x: 1.5, y: 0 }, [FILLED])).toBe('2-0')
+    expect(landingKeys({ pushed: box, boxShoved: null }, [FILLED])).toBe('2-0')
   })
 
   it('상자가 내려앉고 나면 없다', () => {
-    expect(landingCellKey(null, [FILLED])).toBeNull()
+    expect(landingKeys({ pushed: null, boxShoved: null }, [FILLED])).toBe('')
+  })
+
+  it('튕겨 나온 큐브에 밀린 상자는 먼저 밀린 상자와 따로 센다', () => {
+    const both = [FILLED, SHOVED]
+
+    expect(landingKeys({ pushed: box, boxShoved: box }, both)).toBe('2-0 1-1')
+    expect(landingKeys({ pushed: null, boxShoved: box }, both)).toBe('1-1')
   })
 })
 

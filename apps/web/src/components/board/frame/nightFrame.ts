@@ -1,5 +1,6 @@
 import { NIGHT_PRE, type NightLight } from '../view'
 import { clamp01, easeIn, easeOut } from './curveFrame'
+import { GAZE } from './eyeTimeFrame'
 import { FIRE } from './fireFrame'
 import { blastAt } from './kegFrame'
 import { totalSeconds } from './pathFrame'
@@ -13,6 +14,8 @@ import {
   hookShotOf,
   moveSeconds,
   playerSegments,
+  restSeconds,
+  throwOf,
 } from './timeFrame'
 import { type Veil, cubeArrived, nightLights, snap, veilMap } from './veilFrame'
 import { DARK_FROM, NIGHT_CYCLE, isDark, isNightStage, nightBeat, same } from '@/game/rules'
@@ -39,11 +42,16 @@ export const nightDisplay = (game: GameState | null) => {
 // 멈춘 판의 어둠 그림 상태, keep은 막 세기 0인 그림, lit은 빛 지도까지 그린 그림, drop은 뗀 상태
 export type NightHold = 'keep' | 'lit' | 'drop'
 
+// 밝은 판을 어둡게 보여 주는 가이드
+const DARKENING = new Set(['shadowFade', 'eyeShut'])
+
 // 멈춘 판에서 바꿀 어둠 그림 상태, 어둠 2수 전 keep, 1수 전 lit, 밝은 수 drop, 어둠 동안 null
-export const nightHold = (state: GameState): NightHold | null => {
+// 판을 어둡게 할 가이드가 열려 있으면 어느 수든 lit
+export const nightHold = (state: GameState, guiding = false): NightHold | null => {
   if (!isNightStage(state.stage)) return null
   const beat = nightBeat(state)
   if (beat >= DARK_FROM) return null
+  if (guiding && state.stage.guides?.some(({ id }) => DARKENING.has(id))) return 'lit'
   return beat === DARK_FROM - 1 ? 'lit' : beat === DARK_FROM - 2 ? 'keep' : 'drop'
 }
 
@@ -58,26 +66,35 @@ export interface NightBeat {
   ease: string
 }
 
-// 가이드가 보여 줄 박자로 옮긴 판, 어둠 1수 전은 밝은 첫 수, 다리가 사라지는 단계는 첫 어둠 수, 어두운 판처럼 지금 그대로면 null
+// 가이드가 보여 줄 박자로 옮긴 판, 어둠 1수 전은 밝은 첫 수, 다리가 사라지거나 눈이 감기는 단계는 첫 어둠 수, 어두운 판처럼 지금 그대로면 null
 export const guideNightOf = (game: GameState, guideId: string | undefined): GameState | null => {
   if (guideId === undefined || !isNightStage(game.stage) || isDark(game)) return null
   const beat = nightBeat(game)
-  if (guideId === 'shadowFade') return { ...game, moves: game.moves + DARK_FROM - beat }
-  return beat === DARK_FROM - 1 ? { ...game, moves: game.moves + NIGHT_CYCLE - beat } : null
+  if (DARKENING.has(guideId)) return { ...game, moves: game.moves + DARK_FROM - beat }
+  return beat === DARK_FROM - 1 ? { ...game, moves: game.moves - beat } : null
 }
 
 // 어둠이 바뀌기 시작하는 때와 걸리는 초, 큐브가 닿는 때가 끝이고 큐브가 제자리인 수는 그 수 연출 전체
 // 닿은 뒤 이어지는 불 번짐과 무너짐은 안 기다림, 판 전체를 다시 칠하는 무거운 장면이 길어지는 문제 방지(21-9 36수)
-const shiftOf = (events: GameEvent[], swamp: SwampTime) => {
+// 눈에 들킨 수는 밝아지는 때가 튕겨 나가기 전이고 어두워지는 때가 튕겨 나가는 동안, 눈이 도는 수는 다 도는 동안
+export const nightShift = (
+  events: GameEvent[],
+  swamp: SwampTime,
+  phase: NightPhase,
+): { delay: number; seconds: number } => {
+  const thrown = throwOf(events)
+  if (thrown && phase === 'light') return nightShift(thrown.own, swamp, phase)
+  if (thrown) return { delay: thrown.from, seconds: thrown.to - thrown.from }
   const all = durationOf(events, swamp)
   const arrive = swamp.lead + totalSeconds(playerSegments(events)) + swamp.tail
   const hook = hookShotOf(events)
   const dawn = dawnAt(events, arrive, hook)
-  if (dawn !== null) return { delay: dawn, seconds: SKULL.dawn }
+  const turning = events.some((e) => e.type === 'awoke' && e.turned) ? GAZE.turn : 0
+  if (dawn !== null) return { delay: dawn, seconds: Math.max(SKULL.dawn, turning) }
   const walk = hook && walkFrom(events, arrive, hook)
   if (walk !== null) return { delay: walk, seconds: all - walk }
   const end = nightfallAt(events, arrive) ?? arrive
-  return { delay: 0, seconds: end > 0 ? Math.min(all, end) : all }
+  return { delay: 0, seconds: end > 0 ? Math.min(all, Math.max(end, turning)) : all }
 }
 
 // 해골이 걷기를 기다려 어둠이 늦게 걷히는 수
@@ -98,7 +115,7 @@ export const nightVeils = (prev: GameState | null, game: GameState, events: Game
   const { delay, seconds } = settle
     ? { delay: moveSeconds(events, swamp), seconds: SHADOW_SECONDS }
     : events.length > 0
-      ? shiftOf(events, swamp)
+      ? nightShift(events, swamp, phase)
       : { delay: 0, seconds: GUIDE_FADE }
   // 어두워질 때도 처음에 확 바뀌고 끝에 잦아듦, 처음에 천천히 가다 끝에 확 바뀌면 끊겨 보임
   const ease = 'ease-out'
@@ -151,11 +168,21 @@ interface Leg {
 }
 
 // 폭발에 밀리는 수는 터지기를 기다리는 칸까지와 거기서 밀려 가는 두 구간, 그 밖은 한 구간
+// 눈에 들킨 수는 들킨 칸까지와 튕겨 나오는 두 구간
 const legOf = (
   { prev, game, events }: Pick<NightInput, 'prev' | 'game' | 'events'>,
   swamp: SwampTime,
   elapsed: number,
 ): Leg => {
+  const thrown = prev && throwOf(events)
+  if (thrown) {
+    const { event, own, rest, from } = thrown
+    const inside = { ...game, player: event.from, heights: prev.heights }
+    const after = { ...prev, player: event.from }
+    return elapsed < from
+      ? legOf({ prev, game: inside, events: own }, swamp, elapsed)
+      : legOf({ prev: after, game, events: rest }, swamp, restSeconds(events, thrown, elapsed))
+  }
   const blast = events.find((e) => e.type === 'blasted')
   if (!prev || blast?.type !== 'blasted') return { prev, game, blown: false }
   const at = blastAt(events, blastMove(events, swamp) - swamp.lead, prev.player) ?? 0
@@ -188,13 +215,13 @@ export const nightScene = ({
   if (!isNightStage(game.stage)) return null
   const from = nightPhase(prev ?? game)
   const to = nightPhase(game)
-  if (to === 'light' && (hold === 'drop' || (from === 'light' && hold !== 'keep'))) return null
+  if (to === 'light' && (hold === 'drop' || (from === 'light' && !hold))) return null
 
   // 되돌림과 메움이 있는 수는 이동 뒤에 걷힘
   const swamp = swampTime(prev, game)
   const move = moveSeconds(events, swamp)
   const elapsed = t * durationOf(events, swamp)
-  const shift = events.length > 0 ? shiftOf(events, swamp) : { delay: 0, seconds: 0 }
+  const shift = events.length > 0 ? nightShift(events, swamp, to) : { delay: 0, seconds: 0 }
   const p =
     shadowSeconds(events) > 0
       ? shadowProgress(elapsed, move)

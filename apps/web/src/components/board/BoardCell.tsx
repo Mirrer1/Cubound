@@ -3,6 +3,7 @@ import { type CSSProperties, type ReactElement, type ReactNode, memo, useMemo } 
 import BoardAmbient from './BoardAmbient'
 import BoardBox from './BoardBox'
 import BoardBrazier from './BoardBrazier'
+import BoardEye from './BoardEye'
 import BoardFire from './BoardFire'
 import BoardFloor from './BoardFloor'
 import BoardHook from './BoardHook'
@@ -11,6 +12,7 @@ import BoardKeg from './BoardKeg'
 import BoardLadder from './BoardLadder'
 import BoardPit from './BoardPit'
 import BoardSeed from './BoardSeed'
+import BoardSight from './BoardSight'
 import BoardSkull from './BoardSkull'
 import BoardSluice from './BoardSluice'
 import BoardSwitch from './BoardSwitch'
@@ -153,6 +155,7 @@ const BoardCell = ({
   trail,
   brazier,
   hook,
+  eye,
   keg,
   skull,
   vine,
@@ -403,6 +406,10 @@ const BoardCell = ({
       )}
       {device.entity && !device.overCube && <g>{switchShape}</g>}
       {hook.on && <BoardHook x={x} y={y} paints={HOOK_PLATE} dim={cellVeil} />}
+      {eye.floor && (
+        <BoardSight x={x} y={y} dim={cellVeil} fade={fade} fadeRef={fadeRef} {...eye} />
+      )}
+      {eye.on && <BoardEye x={x} y={y} tier={tier} dim={cellVeil} {...eye} />}
       {hook.behind && standing}
       {sluice.device && (
         <BoardSluice part="plate" x={x} y={y} depth={sluice.plate} open={sluice.open} />

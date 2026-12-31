@@ -1,6 +1,6 @@
 import { CUBE_HEAT, type Lane, cubeHeatBands, floatShownAt, rollingCubeFaces } from '../view'
 import { barScene } from './barFrame'
-import { boxFramesOf, movingBox } from './boxFrame'
+import { boxFramesOf, movingBox, shovedFrame } from './boxFrame'
 import { bowlLift, brazierScene } from './brazierFrame'
 import {
   carriedBaseOf,
@@ -13,7 +13,9 @@ import {
 import { barClip, crackClip, crackPhases, crackProgress, crackWears, standSink } from './crackFrame'
 import { SLIDE_DEG, playerFrame, squashTransform } from './cubeFrame'
 import { type Chain, easeOut, smooth } from './curveFrame'
-import { laidHeights } from './fillFrame'
+import { eyeScene, thrownView } from './eyeFrame'
+import { beforeShove } from './eyeTimeFrame'
+import { laidHeights, landingKeys } from './fillFrame'
 import { fireScene } from './fireFrame'
 import { lockRect, stepRects } from './guideFrame'
 import { hookScene } from './hookFrame'
@@ -41,7 +43,17 @@ import { fadeLanes, sluiceScene, tapFronts } from './sluiceFrame'
 import { boxSink, swampFrame } from './swampFrame'
 import { ridePhase } from './switchFrame'
 import { moorLooks, ropeMaskArea, tetherFrames } from './tetherFrame'
-import { type SwampTime, blastMove, hookShotOf, playerSegments, pullStart } from './timeFrame'
+import {
+  type SwampTime,
+  barShoveOf,
+  blastMove,
+  cubeArrive,
+  hookShotOf,
+  playerSegments,
+  pullStart,
+  shoveOf,
+  throwOf,
+} from './timeFrame'
 import { trailScene } from './trailFrame'
 import {
   behindCube,
@@ -104,10 +116,11 @@ export const sceneFrame = ({
   const before = moving ? prevGame : game
   const dropping = restarting && t < 1
   const shot = moving && !dropping ? hookShotOf(events) : null
-  // 갈고리가 나간 수는 큐브가 멈춰 서서 끝나 앞뒤 수와 이어 붙이기 제외
+  const thrown = moving && !dropping ? throwOf(events) : null
+  // 갈고리가 나간 수와 튕겨 나온 수는 큐브가 멈춰 서서 끝나 앞뒤 수와 이어 붙이기 제외
   const chain = {
-    in: linked.in && hookShotOf(prevEvents) === null,
-    out: linked.out && shot === null,
+    in: linked.in && hookShotOf(prevEvents) === null && throwOf(prevEvents) === null,
+    out: linked.out && shot === null && thrown === null,
   }
 
   const { stage, heights, boxes } = game
@@ -285,9 +298,14 @@ export const sceneFrame = ({
       heights: laidHeights(before.heights, heights, events),
       sinkAt: (x, y) => standSink(crackView, x, y),
     })
-  // 같은 수에 밀리는 동안은 미는 연출 몫
-  const pulledOf = (kind: 'box' | 'keg', pushed: { to: Point } | null) =>
-    hook ? pulledFrames(hook, kind).filter((frame) => !(pushed && same(pushed.to, frame.from))) : []
+  const shoved = thrown && shovedFrame(before, game, events, fire.elapsed, t)
+  // 큐브가 바로 밀지 않아 따로 움직이는 것, 같은 수에 밀리는 동안은 미는 연출 몫
+  const pulledOf = (kind: 'box' | 'keg', pushed: { to: Point } | null) => [
+    ...(hook
+      ? pulledFrames(hook, kind).filter((frame) => !(pushed && same(pushed.to, frame.from)))
+      : []),
+    ...(shoved?.kind === kind ? [shoved] : []),
+  ]
 
   const keg = kegScene({
     before,
@@ -300,6 +318,7 @@ export const sceneFrame = ({
     elapsed: fire.elapsed,
     move: blastMove(events, swampSeconds) - swampSeconds.lead,
     drags: hook?.drags,
+    shove: thrown && shoveOf(events),
   })
   const pushedKeg = movingKeg(keg, slideChain(events, chain))
   const kegFront =
@@ -352,7 +371,8 @@ export const sceneFrame = ({
     dropping,
     t,
     elapsed: fire.elapsed,
-    arrive: moving && game.skulls.length > 0 ? totalSeconds(playerSegments(events)) : 0,
+    arrive: moving && game.skulls.length > 0 ? cubeArrive(events) : 0,
+    thrown,
     hook: shot,
     ride: (p) => ridePhase(game, events, p, t, swampSeconds),
   })
@@ -421,6 +441,7 @@ export const sceneFrame = ({
     standSink(crackView, cube.x, cube.y) +
     iceSink(covers, game, cube.x, cube.y) -
     bowlLift(stage, cube.x, cube.y)
+  const barShove = thrown && barShoveOf(events)
   const bar = barScene({
     before,
     game,
@@ -438,6 +459,7 @@ export const sceneFrame = ({
     cube,
     sinkAt: (x, y) => standSink(crackView, x, y),
     hook: shot,
+    shove: barShove && { from: barShove.from, state: beforeShove(before, game, events)! },
   })
   const cubeFaces = rollingCubeFaces(
     cube.x,
@@ -491,7 +513,7 @@ export const sceneFrame = ({
   const moor = moorLooks(stage, tethers)
   const guides =
     guide && guideCell
-      ? stepRects(game, guide, guideCell, {
+      ? stepRects(guideNight ?? game, guide, guideCell, {
           x: cubeScreen.x,
           y: cubeScreen.y + cubeSink - cube.lift,
         })
@@ -517,7 +539,7 @@ export const sceneFrame = ({
     (!moving ||
       (early &&
         elapsedAt(events, swampSeconds, t) >=
-          totalSeconds(playerSegments(events)) + swampSeconds.tail))
+          (thrown?.to ?? totalSeconds(playerSegments(events))) + swampSeconds.tail))
 
   return {
     moving,
@@ -537,6 +559,7 @@ export const sceneFrame = ({
         ? { ...cube, last: true }
         : cube,
     cubeCell,
+    view: thrown ? thrownView(before, game, t) : cube,
     cubeLean,
     rowLean,
     cubeDrop,
@@ -548,7 +571,8 @@ export const sceneFrame = ({
     cubeClip: crackClip(crackView, before.heights, cube.x, cube.y),
     // 막대 남는 영역은 멈춘 자리 기준이라 도는 수에는 제외
     barClipAt: (p: Point) =>
-      moving && events.some((e) => e.type === 'barPushed' && e.pivot !== null)
+      moving &&
+      events.some((e) => (e.type === 'barPushed' || e.type === 'barShoved') && e.pivot !== null)
         ? null
         : barClip(crackView, before.heights, game.bars, p),
     cubeFaces,
@@ -583,7 +607,19 @@ export const sceneFrame = ({
     keg,
     kegFrames,
     hook,
+    landing: landingKeys({ pushed: box, boxShoved: shoved }, events),
     hooks: stage.entities.filter((e) => e.type === 'hook'),
+    eye: eyeScene({
+      before,
+      game,
+      events,
+      moving,
+      dropping,
+      t,
+      elapsed: fire.elapsed,
+      guide,
+      guideNight,
+    }),
     skull,
     skullFrames,
     cubeTint: game.skulls.length > 0 ? cubeTint(skull) : 0,

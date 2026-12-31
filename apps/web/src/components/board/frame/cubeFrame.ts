@@ -1,6 +1,8 @@
 import { shoveSegments } from './barFrame'
 import { crackSunk } from './crackFrame'
 import { type Chain, NO_CHAIN, clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
+import { thrownCube } from './eyeFrame'
+import type { Throw } from './eyeTimeFrame'
 import { slideChain, slideSpan, squashAt } from './iceFrame'
 import { blastLean, blastSegments, blastWarps } from './kegFrame'
 import {
@@ -34,12 +36,15 @@ import { wriggleAt } from './skullFrame'
 import { inSwamp, swampTime } from './swampFrame'
 import { ridePhase } from './switchFrame'
 import {
+  NO_SWAMP,
   blastMove,
   durationOf,
   hookShotOf,
   moveSeconds,
   playerSegments,
+  restSeconds,
   rises,
+  throwOf,
   warpAt,
 } from './timeFrame'
 import { carriedBy, carryOf, frontOf, slideFront, slidingCell, tramProgress } from './tramFrame'
@@ -61,6 +66,7 @@ export interface CubeFrame {
   angle: number
   cell: Point // 그리기 순서를 맞출 칸
   last?: boolean // 같은 깊이 칸들 맨 뒤 순서
+  under?: boolean // 같은 칸에서 움직이는 물건보다 먼저 그리는 순서
   squash: number // 진행 방향으로 눌린 정도, 0이면 평소 모양
   fade: number // 진하기, 1이면 평소, 0이면 투명
   lift: number // 버섯 갓에 받쳐지거나 튕겨 떠오른 화면 거리
@@ -303,6 +309,28 @@ const pathFrame = (
   return held
 }
 
+// 눈에 들킨 수, 들킬 때까지 내 이동과 튕겨 나오는 길과 그 뒤 폭발에 밀리는 길
+const thrownFrame = (
+  prev: GameState,
+  game: GameState,
+  events: GameEvent[],
+  thrown: Throw,
+  now: number,
+  chain: Chain,
+): CubeFrame => {
+  const { event, own, rest, from, to } = thrown
+  if (now < from) {
+    const inside = { ...game, player: event.from, heights: prev.heights }
+    return playerFrame(prev, inside, own, clamp01(now / durationOf(own)), { ...chain, out: false })
+  }
+  if (now < to) {
+    const direction = directionBetween(event.from, event.to)
+    return { ...thrownCube(prev, game, thrown, now), direction, squash: 0, fade: 1 }
+  }
+  const since = restSeconds(events, thrown, now)
+  return playerFrame({ ...prev, player: event.to }, game, rest, clamp01(since / durationOf(rest)))
+}
+
 export const playerFrame = (
   prev: GameState | null,
   game: GameState,
@@ -310,6 +338,10 @@ export const playerFrame = (
   t: number,
   chain: Chain = NO_CHAIN,
 ): CubeFrame => {
+  const thrown = prev && t < 1 ? throwOf(events) : null
+  if (prev && thrown)
+    return thrownFrame(prev, game, events, thrown, elapsedAt(events, NO_SWAMP, t), chain)
+
   const frame = pathFrame(prev, game, events, t, chain)
   // 밝아질 때 다리 위에서 오르기 전 칸으로 미끄러지는 자리
   const back = events.find((e) => e.type === 'returned')

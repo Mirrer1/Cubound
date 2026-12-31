@@ -4,6 +4,7 @@ import {
   BRAZIER,
   BRIDGE,
   CUBE,
+  EYE,
   HOOK,
   KEG_SHAPE,
   LADDER_TIP,
@@ -38,6 +39,7 @@ import {
   isLiftRaised,
   rawHeight,
   readMushrooms,
+  sights,
   warpExit,
   waterLevel,
 } from '@/game/rules'
@@ -90,6 +92,7 @@ const SPOTS: Record<Kind, ((game: GameState) => Spot[]) | null> = {
   whirlpool: null,
   sluice: null,
   hook: null,
+  eye: null,
 }
 
 const filledOf = ({ stage, heights, vines }: GameState) =>
@@ -188,6 +191,9 @@ const dropOf = (game: GameState, p: Point, surface: number, depth: number, pit =
   return Math.max(0, face({ x: p.x, y: p.y + 1 }), face({ x: p.x + 1, y: p.y }))
 }
 
+const isEye = ({ stage }: GameState, p: Point) =>
+  stage.entities.some((e) => e.type === 'eye' && same(e, p))
+
 // 칸 대신 그 둘레만 감쌀 작은 물건, 밑면과 윗면 폭은 칸 단위, 높이 px, 여백 배수
 // 씨앗은 밑동 폭 0.24, 머리 폭 0.13, 높이 11px, 바닥 사다리는 가로 폭 0.68, 뜬 높이 2px, 불씨는 화덕 폭 0.6
 const smallShape = (game: GameState, p: Point, kind: Kind | null) => {
@@ -208,6 +214,10 @@ const smallShape = (game: GameState, p: Point, kind: Kind | null) => {
   if (has([...game.boxes, ...game.kegs, ...game.skulls], p)) return null
   if (game.stage.entities.some((e) => e.type === 'post' && same(e, p)))
     return { foot: POST.width, head: POST.width, height: POST.height, margin: 2 }
+  if (isEye(game, p)) {
+    const height = EYE.low + EYE.height + EYE.bob
+    return { foot: EYE.plate * 2, head: EYE.half * 2, height, margin: 1 }
+  }
   if (has(game.seeds, p)) return { foot: 0.24, head: 0.13, height: 11, margin: 2 }
   if (has(readMushrooms(game.stage), p)) {
     const pose = mushroomPose(0, has(game.mushrooms, p) ? 0 : 1)
@@ -336,14 +346,28 @@ const shadowLevel = (game: GameState, p: Point) => {
   return c === undefined || c === '.' || (game.heights[p.y]?.[p.x] ?? 0) >= 0 ? null : Number(c)
 }
 
-// 어두운 판에서 안 보이는 가이드 대상 칸, 스스로 보이는 큐브, 해골, 그림자 다리는 null
+// 어두운 판에서 안 보이는 가이드 대상 칸, 스스로 보이는 큐브, 해골, 그림자 다리와 덜 어둡게 남는 눈은 null
 export const hiddenGuide = (game: GameState, guide: Guide | undefined): Point | null => {
   const p = guide && isDark(game) ? followGuide(game, guide) : undefined
-  return p && !has([game.player, ...game.skulls], p) && shadowLevel(game, p) === null ? p : null
+  if (!p || has([game.player, ...game.skulls], p) || isEye(game, p)) return null
+  return shadowLevel(game, p) === null ? p : null
 }
 
-// 그림자 다리 칸은 이어진 다리 칸 전부, 다리 윗면 높이에서 두께까지
-const shadowRect = (game: GameState, p: Point, level: number) => {
+// 눈과 바로 앞 칸 윗면을 함께 감싼 사각형, 어두운 판은 감긴 눈만
+const eyeRect = (game: GameState, p: Point) => {
+  const eye = cellRect(game, p, null)
+  const front = isDark(game) ? undefined : sights(game).find((e) => same(e, p))?.cells[0]
+  const tops = front ? [toScreen(front, game.heights[front.y][front.x])] : []
+  const [half, tall] = [TILE.width / 2 + GUIDE_MARGIN, TILE.height / 2 + GUIDE_MARGIN]
+  const x = Math.min(eye.x, ...tops.map((c) => c.x - half))
+  const y = Math.min(eye.y, ...tops.map((c) => c.y - tall))
+  const right = Math.max(eye.x + eye.width, ...tops.map((c) => c.x + half))
+  const bottom = Math.max(eye.y + eye.height, ...tops.map((c) => c.y + tall))
+  return { x, y, width: right - x, height: bottom - y }
+}
+
+// p와 이어진 그림자 다리 칸 전부
+const bridgeCells = (game: GameState, p: Point) => {
   const axis = bridgeAxis(game.stage.shadow!, game.heights, p)
   const d = axis === 'x' ? { x: 1, y: 0 } : { x: 0, y: 1 }
   const run = (sign: number) => {
@@ -354,7 +378,19 @@ const shadowRect = (game: GameState, p: Point, level: number) => {
     }
     return cells
   }
-  const cells = [...run(-1), p, ...run(1)]
+  return [...run(-1), p, ...run(1)]
+}
+
+// 어두운 판의 가이드가 비추어 더 밝게 보이는 그림자 다리 칸
+export const seenBridge = (game: GameState, guide: Guide | undefined): Point[] => {
+  const p = guide?.target
+  if (typeof p !== 'object' || !isDark(game) || shadowLevel(game, p) === null) return []
+  return bridgeCells(game, p)
+}
+
+// 그림자 다리 칸은 이어진 다리 칸 전부, 다리 윗면 높이에서 두께까지
+const shadowRect = (game: GameState, p: Point, level: number) => {
+  const cells = bridgeCells(game, p)
   const centers = cells.map((c) => toScreen(c, level))
   const xs = centers.map((c) => c.x)
   const ys = centers.map((c) => c.y)
@@ -400,6 +436,7 @@ export const guideRect = (game: GameState, p: Point, kind = kindAt(game.stage, p
   if (kind !== null && kind !== 'bar') return cellRect(game, p, kind)
   const level = shadowLevel(game, p)
   if (level !== null) return shadowRect(game, p, level)
+  if (isEye(game, p)) return eyeRect(game, p)
   const bar = game.bars.find((b) => has(barCells(b), p))
   return bar ? barRect(game, bar) : (liftRect(game, p) ?? cellRect(game, p, kind))
 }

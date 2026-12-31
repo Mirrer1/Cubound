@@ -15,7 +15,8 @@ import type { boardCells } from './cellFrame'
 import { crackAt, crackLeft, crumbleShown, sinkAt } from './crackFrame'
 import { crowFlight } from './crowFrame'
 import { clamp01, lerp, smooth } from './curveFrame'
-import { landingCellKey, wallHeight } from './fillFrame'
+import { type EyeLook, eyeLookOf } from './eyeFrame'
+import { wallHeight } from './fillFrame'
 import { type FireLook, NO_FIRE, fireLookOf } from './fireFrame'
 import { type HookLook, NO_HOOK, hookLookOf } from './hookFrame'
 import { frostAt } from './iceFrame'
@@ -128,6 +129,7 @@ export interface CellLook {
   trail: TrailLook
   brazier: BrazierLook
   hook: HookLook
+  eye: EyeLook
   keg: KegLook & {
     dust: number // 깎이는 칸 흙먼지가 인 뒤 흐른 초, -1이면 없음
     dustU: number // 화약통 반대쪽
@@ -174,7 +176,7 @@ export const cellLook = ({
   const walls = {
     heights,
     before: scene.before,
-    fillingKeys: [fillingKeys, landingCellKey(scene.box, events)].join(' '),
+    fillingKeys: [fillingKeys, scene.landing].join(' '),
     vineFrame: scene.vineFrame,
     railDirs,
   }
@@ -305,6 +307,11 @@ export const cellLook = ({
       tram !== null
 
     const h = cell.h - seedShift + raised - dropped
+    const hidden =
+      isFilled &&
+      (filling.includes(cell.key) || drawnHere) &&
+      scene.before.heights[cell.p.y][cell.p.x] < 0
+    const eye = eyeLookOf(scene.eye, cell.p)
     const look: CellLook = {
       x: cell.x,
       y: cellY,
@@ -313,10 +320,7 @@ export const cellLook = ({
       tier: floorTier(h, scale),
       goal: same(cell.p, stage.goal),
       faded: has(scene.faded, cell.p),
-      hidden:
-        isFilled &&
-        (filling.includes(cell.key) || drawnHere) &&
-        scene.before.heights[cell.p.y][cell.p.x] < 0,
+      hidden,
       box: stillBox,
       ground: {
         filled:
@@ -414,6 +418,7 @@ export const cellLook = ({
         p: cell.p,
       }),
       hook,
+      eye: hidden ? { ...eye, lane: '' } : eye,
       keg: {
         ...kegLookOf(scene.keg, cell.p),
         dust: dust?.s ?? -1,

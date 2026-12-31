@@ -21,6 +21,7 @@ export const checkRules = ({ data, add }: CheckContext) => {
         forge,
         trail,
         pierce,
+        turn,
       } = data.rules
       if (moveLimit !== undefined) {
         if (!(isInt(moveLimit) && moveLimit > 0)) add('rules.moveLimit은 양의 정수여야 한다')
@@ -80,6 +81,9 @@ export const checkRules = ({ data, add }: CheckContext) => {
       }
       if (pierce !== undefined && typeof pierce !== 'boolean') {
         add('rules.pierce는 참이나 거짓이어야 한다')
+      }
+      if (turn !== undefined && typeof turn !== 'boolean') {
+        add('rules.turn은 참이나 거짓이어야 한다')
       }
     }
   }

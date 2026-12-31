@@ -1,27 +1,44 @@
 import { describe, expect, it } from 'vitest'
 
-import { pullLanes } from '../view'
+import { BAR, CUBE, pullLanes } from '../view'
 import { movingBox } from './boxFrame'
 import { playerFrame } from './cubeFrame'
 import { type Chain, NO_CHAIN } from './curveFrame'
+import { CONTACT } from './eyeTimeFrame'
 import { guideRect, stepRects } from './guideFrame'
+import { kegLookOf } from './kegFrame'
 import { SECONDS, same } from './pathFrame'
 import { restartDrop } from './restartFrame'
 import { sceneFrame } from './sceneFrame'
 import { SKULL, skullTouch } from './skullFrame'
 import { swampTime } from './swampFrame'
 import {
+  EYE_STAGE,
   HOOK_STAGE,
   LOCK_STAGE,
   PLUG_STAGE,
   SLUICE_STAGE,
   WHIRL_STAGE,
+  backWays,
+  enterSight,
   hookShot,
   lastMove,
   onLine,
+  throwAtBar,
+  throwBeside,
+  throwInto,
 } from './testStages'
 import { tetherFrames } from './tetherFrame'
-import { SLUICE, durationOf, hookShotOf, sluiceStart } from './timeFrame'
+import {
+  SLUICE,
+  barShoveOf,
+  durationOf,
+  hookShotOf,
+  shoveOf,
+  sluiceStart,
+  throwOf,
+} from './timeFrame'
+import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState, Guide, Point, Stage } from '@/game/types'
 
@@ -515,4 +532,246 @@ describe('sceneFrame 갈고리가 나가는 수', () => {
       }
     },
   )
+})
+
+describe('sceneFrame 눈에 들킨 수', () => {
+  const LINKED = { in: true, out: true }
+
+  it('다음 입력이 기다려도 들킨 칸에 부드럽게 멈췄다 나오고 그다음 수는 멈춘 데서 출발한다', () => {
+    const { prev, game, events } = enterSight('up')
+    const at = (s: number, chain: Chain) =>
+      sceneOf(game, prev, events, s / durationOf(events), { chain }).cube.y
+    const next = move(game, 'left')
+    const start = (more: Parameters<typeof sceneOf>[4]) =>
+      sceneOf(next.state, game, next.events, 0.1, more).cube.x
+
+    expect(at(0.2, LINKED)).toBeCloseTo(at(0.2, { in: true, out: false }))
+    expect(start({ chain: LINKED, prevEvents: events })).toBeCloseTo(
+      start({ chain: { in: false, out: true } }),
+    )
+  })
+
+  it('화면이 비출 자리는 큐브를 따라 앞뒤로 가지 않고 온 칸에 머문다', () => {
+    const { prev, game, events } = enterSight('up')
+
+    for (const s of [0.1, 0.24, 0.35]) {
+      const { view, cube } = sceneOf(game, prev, events, s / durationOf(events))
+      expect(view).toMatchObject({ x: 3, y: 3 })
+      expect(cube.y).toBeLessThan(3)
+    }
+    const still = sceneOf(game, null, [], 1)
+    expect(still.view).toBe(still.cube)
+  })
+
+  const HEADINGS = ['right', 'down', 'left', 'up'] as const
+  const framesOf = (scene: ReturnType<typeof sceneOf>, kind: 'skulls' | 'kegs') =>
+    kind === 'skulls' ? scene.skullFrames : scene.kegFrames
+
+  it.each(
+    HEADINGS.flatMap((heading) =>
+      (['skulls', 'kegs'] as const).flatMap((kind) => [
+        ...(['back', 'right', 'left'] as const).map((way) => [heading, way, kind, 0] as const),
+        ...backWays(heading).map((way) => [heading, way, kind, 1] as const),
+      ]),
+    ),
+  )('%s 쪽 옆 칸에서 %s로 민 %s는 %s칸 되짚은 큐브와 겹치지 않는다', (...given) => {
+    const [heading, way, kind, back] = given
+    const { prev, game, events, start, end } = throwInto(heading, way, kind, 1, back)
+    const { from } = throwOf(events)!
+    const total = durationOf(events)
+    const axis = heading === 'up' || heading === 'down' ? 'y' : 'x'
+    const contact = CONTACT[kind === 'skulls' ? 'skull' : 'keg']
+
+    expect(game[kind]).toMatchObject([end])
+    for (let s = from; s < total; s += 0.01) {
+      const scene = sceneOf(game, prev, events, s / total)
+      const at = framesOf(scene, kind).find((f) => same(f.to, end))?.grid ?? end
+      const { cube } = scene
+      expect(Math.max(Math.abs(cube.x - at.x), Math.abs(cube.y - at.y))).toBeGreaterThan(
+        contact - (way === 'back' ? 0.045 : 0.01),
+      )
+      if (way !== 'back') expect(at[axis]).toBe(start[axis])
+    }
+  })
+
+  it.each(
+    HEADINGS.flatMap((heading) =>
+      (['right', 'left'] as const).flatMap((way) =>
+        (['skulls', 'kegs'] as const).map((kind) => [heading, way, kind] as const),
+      ),
+    ),
+  )('%s 쪽에서 %s 옆 낮은 칸으로 튕긴 %s는 턱을 벗어난 뒤 떨어진다', (heading, way, kind) => {
+    const { prev, game, events, start, end } = throwInto(heading, way, kind, 0)
+    const total = durationOf(events)
+
+    const last = shoveOf(events)?.to ?? total
+    const thingAt = (s: number) =>
+      framesOf(sceneOf(game, prev, events, s / total), kind).find((f) => same(f.to, end))!
+
+    expect(game[kind]).toMatchObject([end])
+    for (let s = throwOf(events)!.from; s < last; s += 0.01) {
+      const { grid, level } = thingAt(s)
+      const gone = Math.max(Math.abs(grid.x - start.x), Math.abs(grid.y - start.y))
+      if (gone < 0.75) expect(level).toBe(1)
+    }
+    expect(thingAt(last - 0.001).level).toBeCloseTo(0, 1)
+  })
+
+  it('밀린 상자는 수 처음부터 다 앉을 때까지 움직이는 그림이고 메우는 칸은 그동안 구덩이다', () => {
+    const heights = EYE_STAGE.heights.map((row, y) =>
+      row.map((h, x) => (x === 3 && y === 4 ? -1 : h)),
+    )
+    const { prev, game, events } = throwBeside(
+      'down',
+      { heights, goal: { x: 0, y: 0 } },
+      { boxes: [{ x: 3, y: 3 }] },
+    )
+    const { to } = shoveOf(events)!
+    const at = (s: number) => sceneOf(game, prev, events, s / durationOf(events))
+
+    for (const s of [0, to - 0.01]) {
+      expect(at(s).boxFrames).toMatchObject([{ to: { x: 3, y: 4 }, dragged: { x: 3 } }])
+      expect(at(s).landing).toBe('3-4')
+    }
+    expect(sceneOf(game, null, [], 1)).toMatchObject({ boxFrames: [], landing: '' })
+  })
+
+  it('밀린 화약통은 수 처음부터 다 앉을 때까지 움직이는 그림이고 그동안 도착 칸에는 없다', () => {
+    const { prev, game, events } = throwBeside(
+      'down',
+      {
+        entities: [
+          ...EYE_STAGE.entities,
+          { type: 'switch', x: 3, y: 4, target: 'a' },
+          { type: 'door', x: 6, y: 4, id: 'a' },
+        ],
+      },
+      { kegs: [{ x: 3, y: 3, fuse: true, lit: 3 }] },
+    )
+    const end = { x: 3, y: 4 }
+    const { to } = shoveOf(events)!
+    const at = (s: number) => sceneOf(game, prev, events, s / durationOf(events))
+
+    for (const s of [0, to - 0.01]) {
+      expect(at(s).kegFrames).toMatchObject([{ to: end, dragged: { x: 3 } }])
+      expect(kegLookOf(at(s).keg, end).on).toBe(false)
+    }
+    expect(at(0).kegFrames[0].look.cords).toBeCloseTo(3)
+    expect(at(to + 0.01).kegFrames).toEqual([])
+    expect(kegLookOf(at(to + 0.01).keg, end)).toMatchObject({ on: true, fuse: true })
+  })
+
+  it('집으로 튕겨 들어간 수는 집에 내려앉은 때부터 집에 든 모습이다', () => {
+    const { prev, game, events } = throwBeside('down', { goal: { x: 3, y: 3 } })
+    const { to } = throwOf(events)!
+    const at = (s: number) => sceneOf(game, prev, events, s / durationOf(events)).home
+
+    expect(game.cleared).toBe(true)
+    expect([at(to - 0.01), at(to)]).toEqual([false, true])
+  })
+})
+
+describe('sceneFrame 튕겨 나온 큐브가 민 막대', () => {
+  type Tips = [Point, Point]
+
+  // 높이 1에 놓인 막대 받침 두 끝의 칸 좌표
+  const tipsOf = ({ bar }: ReturnType<typeof sceneOf>) =>
+    bar.draws[0].tips.map(({ x, y }) => {
+      const across = x / (TILE.width / 2)
+      const down = (y + TILE.layer) / (TILE.height / 2)
+      return { x: (down + across) / 2, y: (down - across) / 2 }
+    }) as Tips
+
+  const apart = ([a, b]: Tips, [c, d]: Tips) =>
+    Math.max(Math.hypot(a.x - c.x, a.y - c.y), Math.hypot(b.x - d.x, b.y - d.y))
+
+  // 큐브 바닥과 막대 받침 사이의 틈, 겹치면 음수
+  const gapOf = (cube: Point, [a, b]: Tips) => {
+    const length = Math.hypot(b.x - a.x, b.y - a.y)
+    const [u, v] = [(b.x - a.x) / length, (b.y - a.y) / length]
+    const [dx, dy] = [(a.x + b.x) / 2 - cube.x, (a.y + b.y) / 2 - cube.y]
+    const [long, wide, half] = [length / 2, BAR.base.width / 2, CUBE / 2]
+    const spread = half * (Math.abs(u) + Math.abs(v))
+    return Math.max(
+      Math.abs(dx) - half - long * Math.abs(u) - wide * Math.abs(v),
+      Math.abs(dy) - half - long * Math.abs(v) - wide * Math.abs(u),
+      Math.abs(dx * u + dy * v) - long - spread,
+      Math.abs(dy * u - dx * v) - wide - spread,
+    )
+  }
+
+  const played = ({ prev, game, events }: ReturnType<typeof throwAtBar>) => {
+    const total = durationOf(events)
+    const at = (s: number) => sceneOf(game, prev, events, s / total)
+    const [first, last] = [prev, game].map((state) => tipsOf(sceneOf(state, null, [], 1)))
+    return { total, at, first, last }
+  }
+
+  it.each(
+    (['right', 'down', 'left', 'up'] as const).flatMap((heading) =>
+      (['along', 'right', 'left'] as const).map((lie) => [heading, lie] as const),
+    ),
+  )(
+    '%s 쪽 %s 막대는 닿기 전에는 제자리이고 닿은 뒤 큐브와 겹치지 않게 움직인다',
+    (heading, lie) => {
+      const moved = throwAtBar(heading, lie)
+      const { total, at, first, last } = played(moved)
+      const { from } = barShoveOf(moved.events)!
+
+      expect(apart(first, last)).toBeGreaterThan(0.9)
+      let tips = first
+      for (let s = 0; s < total; s += 0.005) {
+        const scene = at(s)
+        const now = tipsOf(scene)
+        if (s <= from) expect(apart(now, first)).toBeLessThan(1e-6)
+        expect([s, gapOf(scene.cube, now) > -0.01]).toEqual([s, true])
+        expect(apart(now, tips)).toBeLessThan(0.07)
+        tips = now
+      }
+      expect(apart(tips, last)).toBeLessThan(0.02)
+    },
+  )
+
+  it.each<[string, Record<string, number>]>([
+    ['한쪽 끝이 구덩이 위로 나가는', { '4-7': -1 }],
+    ['한쪽 끝이 낮은 땅에 닿는', { '4-7': 0 }],
+    ['낮은 땅으로 떨어지는', { '4-6': 0, '4-7': 0 }],
+    ['다리가 되는', { '4-6': -1, '4-7': -1 }],
+  ])('%s 막대도 멈춘 모습까지 끊기지 않고 이어진다', (_, levels) => {
+    const heights = Array.from({ length: 9 }, (_, y) =>
+      Array.from({ length: 9 }, (_, x) => levels[`${x}-${y}`] ?? 1),
+    )
+    const moved = throwAtBar('down', 'along', { heights })
+    const { total, at, first, last } = played(moved)
+
+    let tips = first
+    for (let s = 0; s < total; s += 0.005) {
+      const now = tipsOf(at(s))
+      expect(apart(now, tips)).toBeLessThan(0.11)
+      tips = now
+    }
+    expect(apart(tips, last)).toBeLessThan(0.03)
+  })
+
+  it('제 이동으로 돌린 막대를 튕겨 나오며 다시 밀어도 끊기지 않는다', () => {
+    const moved = throwAtBar(
+      'down',
+      'right',
+      {},
+      { bars: [{ x: 4, y: 4, dir: 'down', length: 2, level: 1, heat: null }] },
+    )
+    const { total, at, first, last } = played(moved)
+
+    expect(moved.events.flatMap((e) => (e.type.startsWith('bar') ? [e.type] : []))).toEqual([
+      'barPushed',
+      'barShoved',
+    ])
+    let tips = first
+    for (let s = 0; s < total; s += 0.005) {
+      const now = tipsOf(at(s))
+      expect(apart(now, tips)).toBeLessThan(0.07)
+      tips = now
+    }
+    expect(apart(tips, last)).toBeLessThan(0.02)
+  })
 })

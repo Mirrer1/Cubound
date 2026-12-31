@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { veilMiddle } from '../view'
 import { playerFrame } from './cubeFrame'
+import { GAZE } from './eyeTimeFrame'
 import {
   type NightHold,
   guideNightOf,
@@ -9,11 +10,21 @@ import {
   nightDisplay,
   nightHold,
   nightScene,
+  nightShift,
   nightVeils,
 } from './nightFrame'
 import { SKULL, skullTouch } from './skullFrame'
-import { EMBER_STAGE, NIGHT_STAGE, nightAt as at, hookShot } from './testStages'
-import { NO_SWAMP, durationOf, hookShotOf, moveSeconds } from './timeFrame'
+import {
+  EMBER_STAGE,
+  EYE_STAGE,
+  NIGHT_STAGE,
+  nightAt as at,
+  enterSight,
+  hookShot,
+  lastMove,
+  leaveSight,
+} from './testStages'
+import { NO_SWAMP, durationOf, hookShotOf, moveSeconds, throwOf } from './timeFrame'
 import { move } from '@/game/rules'
 import type { GameEvent, Point, Stage } from '@/game/types'
 
@@ -54,6 +65,15 @@ describe('nightHold', () => {
       null,
       'drop',
     ])
+  })
+
+  it('판을 어둡게 할 단계가 든 가이드를 여는 동안은 밝은 수에도 빛 지도까지 그린다', () => {
+    const guided = (id: string): Stage => ({ ...NIGHT_STAGE, guides: [{ id, target: 'night' }] })
+    const holds = (id: string) => [0, 2, 3, 4].map((m) => nightHold(at(m, guided(id)), true))
+
+    expect(holds('eyeShut')).toEqual(['lit', 'lit', 'lit', null])
+    expect(holds('night')).toEqual(['drop', 'keep', 'lit', null])
+    expect(nightHold(at(0, guided('eyeShut')))).toBe('drop')
   })
 
   it('20월드까지는 없다', () => {
@@ -102,6 +122,13 @@ describe('nightScene', () => {
     expect(rested?.field).toBe(0)
     expect(rested?.veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
     expect(scene(2, 3, 1, 'keep')?.veilOf({ x: 1, y: 1 }, 0).top).toEqual([1])
+  })
+
+  it('가이드가 열린 밝은 판도 막과 다리 없이 빛 지도까지 그려 둔다', () => {
+    const rested = scene(0, 0, 1, 'lit')
+
+    expect([rested?.field, rested?.bridge]).toEqual([0, 0])
+    expect(rested?.veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
   })
 
   it('어둠 1수 전은 칸 막 없이 다리만 반 진하기다', () => {
@@ -330,17 +357,24 @@ describe('guideNightOf', () => {
     ])
   })
 
-  it('다리가 사라지는 단계는 밝을 때 열면 첫 어둠 박자를 보여 주고 어두울 때는 그대로 둔다', () => {
-    expect(BEATS.map((beat) => phaseOf(beat, 'shadowFade'))).toEqual([
-      'dark',
-      'dark',
-      'dark',
-      'dark',
-      null,
-      null,
-      null,
-      null,
-    ])
+  it.each(['shadowFade', 'eyeShut'])(
+    '%s 단계는 밝을 때 열면 첫 어둠 박자를 보여 주고 어두울 때는 그대로 둔다',
+    (guideId) => {
+      expect(BEATS.map((beat) => phaseOf(beat, guideId))).toEqual([
+        'dark',
+        'dark',
+        'dark',
+        'dark',
+        null,
+        null,
+        null,
+        null,
+      ])
+    },
+  )
+
+  it('어둠 1수 전에 보여 주는 밝은 판은 지난 밝은 첫 수라 도는 눈이 제 쪽을 본다', () => {
+    expect(guideNightOf(at(11), 'eyeTurn')?.moves).toBe(8)
   })
 
   it('가이드를 닫으면 지금 박자 그대로', () => {
@@ -473,5 +507,50 @@ describe('갈고리가 나간 어둠 마지막 수', () => {
     expect(isSlowDawn(dark.game, dark.events)).toBe(false)
     expect(isSlowDawn(alone.game, alone.events)).toBe(false)
     expect(nightVeils(alone.prev, alone.game, alone.events)?.field).toMatchObject({ delay: 0 })
+  })
+})
+
+describe('눈에 들킨 수의 어둠', () => {
+  const p = (x: number, y: number) => ({ x, y })
+
+  it('밝아지는 수는 튕겨 나가기 전에 다 밝아지고 어두워지는 수는 튕겨 나가는 동안 어두워진다', () => {
+    const dawn = leaveSight().events
+    const dusk = enterSight('up', {}, { moves: 3 }).events
+    const light = nightShift(dawn, NO_SWAMP, 'light')
+    const dark = nightShift(dusk, NO_SWAMP, 'dark')
+
+    expect(light.delay + light.seconds).toBeLessThan(throwOf(dawn)!.from)
+    expect(dark.delay).toBeCloseTo(throwOf(dusk)!.from)
+    expect(dark.delay + dark.seconds).toBeCloseTo(durationOf(dusk))
+  })
+
+  it('도는 눈의 밝아지는 수는 눈이 다 돌 때까지 밝아진다', () => {
+    const dawn = (stage: Stage) => {
+      const { events } = lastMove(stage, ['right'], at(7, stage))
+      return nightShift(events, NO_SWAMP, 'light')
+    }
+
+    expect(dawn(EYE_STAGE)).toMatchObject({ delay: 0, seconds: expect.closeTo(0.24) })
+    expect(dawn({ ...EYE_STAGE, rules: { turn: true } })).toMatchObject({
+      delay: 0,
+      seconds: GAZE.turn,
+    })
+  })
+
+  it('어두워지는 수에 튕겨 나온 큐브의 칸은 걷는 수만큼 밝다', () => {
+    const veils = ({ prev, game, events }: ReturnType<typeof enterSight>) =>
+      Array.from({ length: 41 }, (_, i) => {
+        const cube = playerFrame(prev, game, events, i / 40)
+        const scene = nightScene({ prev, game, events, t: i / 40, cube })!
+        const cell = p(Math.round(cube.x), Math.round(cube.y))
+        return veilMiddle(scene.veilOf(cell, 1).top) * scene.field
+      })
+    const [thrown, walked] = [
+      enterSight('up', {}, { moves: 3 }),
+      lastMove(EYE_STAGE, ['right'], at(3, EYE_STAGE)),
+    ].map(veils)
+
+    expect(Math.max(...thrown)).toBeLessThan(Math.max(...walked) + 0.05)
+    expect(thrown.at(-1)).toBeCloseTo(walked.at(-1)!)
   })
 })

@@ -5,7 +5,7 @@ import BoardSlot, { type SlotScene } from './BoardSlot'
 import type { Slot } from './frame'
 import { TILE } from '@/game/iso'
 
-const GLOW = { opacity: 'calc(var(--veil) * 0.55)' }
+const GLOW = { opacity: 'calc(var(--veil) * 0.75)' }
 const LIT = { '--veil': 0 } as CSSProperties
 
 interface BoardGlimpseProps {

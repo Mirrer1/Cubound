@@ -1,12 +1,29 @@
 import { describe, expect, it } from 'vitest'
 
 import { movingBox } from './boxFrame'
+import { landingsOf } from './eyeTimeFrame'
 import { KEG, kegStart } from './kegFrame'
-import { passDip, pressProgress, ridePhase, switchCells, switchProgress } from './switchFrame'
-import { LIFT_STAGE, SLIDE_SWITCH_STAGE, hookShot, onLine } from './testStages'
-import { NO_SWAMP, SWITCH_SECONDS, durationOf, hookShotOf, moveSeconds } from './timeFrame'
+import {
+  passDip,
+  pressProgress,
+  ridePhase,
+  switchCells,
+  switchLookOf,
+  switchProgress,
+  thrownDip,
+} from './switchFrame'
+import {
+  LIFT_STAGE,
+  SLIDE_SWITCH_STAGE,
+  enterSight,
+  hookShot,
+  onLine,
+  throwBack,
+} from './testStages'
+import { NO_SWAMP, SWITCH_SECONDS, durationOf, hookShotOf, moveSeconds, throwOf } from './timeFrame'
+import { TILE } from '@/game/iso'
 import { createState, isLiftRaised, move } from '@/game/rules'
-import type { GameEvent, Point, Stage } from '@/game/types'
+import type { GameEvent, GameState, Point, Stage } from '@/game/types'
 
 describe('switchProgress', () => {
   const push = () => {
@@ -304,5 +321,126 @@ describe('갈고리가 나가는 수의 스위치', () => {
     expect(own.door(false, 0.15)).toBeCloseTo(0.5)
     expect(own.door(false, SWITCH_SECONDS)).toBeCloseTo(1)
     expect(both.door(false, both.times.seated)).toBeCloseTo(0)
+  })
+})
+
+describe('눈에 들킨 수의 스위치와 문', () => {
+  const [INSIDE, BESIDE, DOOR] = [
+    { x: 3, y: 2 },
+    { x: 3, y: 3 },
+    { x: 6, y: 4 },
+  ]
+  type Played = ReturnType<typeof enterSight>
+
+  // 스위치가 switches에 있고 그 문이 door에 있는 판에서 위로 (3, 2)에 들었다 나오는 수
+  const enter = (switches: Point[], door = DOOR, state: Partial<GameState> = {}) =>
+    enterSight(
+      'up',
+      {
+        entities: [
+          ...switches.map((p) => ({ type: 'switch' as const, ...p, target: 'a' })),
+          { type: 'door', ...door, id: 'a' },
+        ],
+      },
+      state,
+    )
+
+  const looks = ({ prev, game, events }: Played, p: Point) =>
+    Array.from({ length: 121 }, (_, i) => {
+      const look = switchLookOf(
+        {
+          before: prev,
+          moving: true,
+          dropping: false,
+          progress: i / 120,
+          home: false,
+          cube: { cell: BESIDE, ...BESIDE, direction: 'up', angle: 0, lift: 0 },
+          cubeLevel: 1,
+          cubeSink: 0,
+          cubeSquash: '',
+          bar: { roll: null },
+        },
+        { stage: game.stage, game, events, t: i / 120, swampSeconds: NO_SWAMP, back: 0 },
+      )
+      return look({ p, h: 1 }).device
+    })
+  const doors = (played: Played, door = DOOR) => looks(played, door).map((d) => d.doorDepth)
+  const plates = (played: Played, p: Point) => looks(played, p).map((d) => d.switchDepth)
+
+  it('들어섰던 스위치는 절반 눌렸다 올라오고 문은 4분의 1만 내려갔다 돌아온다', () => {
+    const played = enter([INSIDE])
+    const [plate, door] = [plates(played, INSIDE), doors(played)]
+
+    for (const depth of [plate[0], plate[120]]) expect(depth).toBeCloseTo(9)
+    expect(Math.min(...plate)).toBeCloseTo(5.5, 1)
+    for (const depth of [door[0], door[120]]) expect(depth).toBeCloseTo(TILE.layer)
+    expect(Math.min(...door)).toBeCloseTo(TILE.layer * 0.75, 1)
+  })
+
+  it('떠났다 돌아온 스위치는 절반 올라왔다 눌리고 혼자 열어 둔 문도 4분의 1만 올라온다', () => {
+    const played = enter([BESIDE])
+    const [plate, door] = [plates(played, BESIDE), doors(played)]
+
+    for (const depth of [plate[0], plate[120]]) expect(depth).toBeCloseTo(2)
+    expect(Math.max(...plate)).toBeCloseTo(5.5, 1)
+    for (const depth of [door[0], door[120]]) expect(depth).toBeCloseTo(0)
+    expect(Math.max(...door)).toBeCloseTo(TILE.layer / 4, 1)
+  })
+
+  it.each<[string, Played, Point]>([
+    [
+      '상자가 누른 다른 스위치',
+      enter([BESIDE, { x: 0, y: 0 }], DOOR, { boxes: [{ x: 0, y: 0 }] }),
+      DOOR,
+    ],
+    ['들어선 다른 스위치', enter([BESIDE, INSIDE]), DOOR],
+    ['들어선 큐브', enter([BESIDE], INSIDE), INSIDE],
+  ])('%s가 열어 두는 문은 스위치를 떠났다 돌아와도 그대로다', (_, played, door) => {
+    expect(Math.max(...doors(played, door).map(Math.abs))).toBe(0)
+  })
+
+  it('들어선 스위치는 얼음에 지나칠 때처럼 0.28초 동안 꿈틀한다', () => {
+    const { events } = enter([INSIDE])
+    const total = durationOf(events)
+    const moving = Array.from({ length: 1000 }, (_, i) => (total * i) / 1000).filter(
+      (s) => thrownDip(events, INSIDE, s / total) > 0.001,
+    )
+
+    expect(moving.at(-1)! - moving[0]).toBeCloseTo(0.28, 2)
+  })
+
+  it('되짚다 내려앉는 스위치는 닿을 때 절반 눌렸다 올라온다', () => {
+    for (const [cells, back] of [
+      [1, 1],
+      [2, 2],
+      [3, 2],
+    ]) {
+      const at = throwBack('right', 'down', cells).at(-back, 0)
+      const played = throwBack('right', 'down', cells, 1, [{ type: 'switch', ...at, target: 'a' }])
+      const landing = landingsOf(throwOf(played.events)!)[back - 1]
+      const plate = plates(played, at)
+      const touched = Math.round((landing.at / durationOf(played.events)) * 120)
+
+      expect(plate[touched]).toBeCloseTo(5.5, 0)
+      expect(plate[120]).toBeCloseTo(9)
+      expect(plate[touched - 25]).toBeCloseTo(9, 1)
+    }
+  })
+
+  it('들어선 칸과 온 칸이 아닌 스위치는 그대로다', () => {
+    const { events } = enter([INSIDE])
+
+    for (let t = 0; t <= 1; t += 0.05) expect(thrownDip(events, { x: 0, y: 0 }, t)).toBe(0)
+  })
+
+  it('밀려난 상자가 누르던 스위치는 큐브가 튕겨 나갈 때 올라오고 그 문이 닫힌다', () => {
+    const played = enter([INSIDE], DOOR, { boxes: [INSIDE] })
+    const [plate, door] = [plates(played, INSIDE), doors(played)]
+    const leave = (throwOf(played.events)!.from / durationOf(played.events)) * 120
+
+    expect(played.game.boxes).toEqual([{ x: 3, y: 1 }])
+    plate.slice(0, Math.floor(leave)).forEach((depth) => expect(depth).toBeCloseTo(2))
+    expect([plate[120], door[0], door[120]]).toEqual([9, 0, TILE.layer])
+    for (let i = 1; i <= 120; i += 1) expect(plate[i]).toBeGreaterThanOrEqual(plate[i - 1])
   })
 })

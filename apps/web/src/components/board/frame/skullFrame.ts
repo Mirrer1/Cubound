@@ -1,6 +1,7 @@
 import { AIM, SKULL_REST, type SkullPose } from '../view'
 import { bridgedAt, pulledBarEnd } from './barFrame'
 import { clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
+import { type Throw, swerveGone } from './eyeTimeFrame'
 import { type HookShot, dragCell, dragsAt, isDragged } from './hookTimeFrame'
 import { has, same } from './pathFrame'
 import { restartDrop, restartDuration } from './restartFrame'
@@ -75,6 +76,8 @@ const walkSeconds = (rise: number) =>
 const landOf = (e: Pushed) =>
   e.result === 'fell' ? SKULL.drop + SKULL.perLayer * ((e.drop ?? 1) - 1) : SKULL.slide
 
+const NO_SHOVE = { start: 0, late: 0 }
+
 interface Motion {
   event: Walked | Pushed | Dragged
   since: number // 이 구간으로 그리기 시작하는 때, 끌려온 뒤 걷는 해골은 다시 맞춰진 때
@@ -117,9 +120,17 @@ const readyAt = (hook: HookShot | null, drags: Motion[]) =>
 
 // 해골마다 이번 수에 움직이는 구간, 큐브가 연 문으로 드는 걸음이 있으면 다 같이 문이 열린 뒤
 // 해골이 연 문으로 드는 해골은 앞서 걸은 해골이 다 닿고 문이 열린 뒤, 그 빈자리로 드는 해골도 같은 때
-const motionsOf = (events: GameEvent[], arrive: number, hook: HookShot | null = null): Motion[] => {
+// shove는 눈에 튕겨 나온 큐브에 해골이 밀리기 시작하는 때, 걸어온 해골은 다 걸은 뒤
+const motionsOf = (
+  events: GameEvent[],
+  arrive: number,
+  hook: HookShot | null = null,
+  shove = NO_SHOVE,
+): Motion[] => {
   const pushes = events.flatMap<Motion>((e) =>
-    e.type === 'skullPushed' ? [{ event: e, since: 0, start: 0, end: landOf(e) + SKULL.mend }] : [],
+    e.type === 'skullPushed' && !e.spotted
+      ? [{ event: e, since: 0, start: 0, end: landOf(e) + SKULL.mend }]
+      : [],
   )
   const drags = dragsOf(hook, pushes)
   const opened = hook?.event.pulls.some(isDragged) ? hook.times.seated : arrive
@@ -142,7 +153,20 @@ const motionsOf = (events: GameEvent[], arrive: number, hook: HookShot | null = 
     const since = drags.find((m) => same(m.event.to, e.from))?.end ?? 0
     walks.push({ event: e, since, start, end: start + walkSeconds(e.rise) })
   }
-  return [...pushes, ...drags, ...walks]
+  const moved = [...pushes, ...drags, ...walks]
+  const shoved = events.flatMap<Motion>((e) =>
+    e.type === 'skullPushed' && e.spotted
+      ? [
+          {
+            event: e,
+            since: moved.find((m) => same(m.event.to, e.from))?.end ?? 0,
+            start: shove.start,
+            end: shove.start + landOf(e) + shove.late + SKULL.mend,
+          },
+        ]
+      : [],
+  )
+  return [...moved, ...shoved]
 }
 
 // 해골이 걷기 시작하는 가장 이른 때, 걷는 해골이 없으면 null
@@ -150,6 +174,10 @@ export const walkFrom = (events: GameEvent[], arrive: number, hook: HookShot | n
   const walks = motionsOf(events, arrive, hook).filter((m) => m.event.type === 'skullWalked')
   return walks.length === 0 ? null : Math.min(...walks.map((m) => m.start))
 }
+
+// 튕겨 나온 큐브에 닿은 해골이 밀리기 시작하는 때와 늦게 멈추는 몫, 밀리지 않는 수는 0
+export const shoveStart = (thrown: Throw | null) =>
+  thrown ? { start: thrown.hit - SKULL.touch, late: thrown.swerve?.late ?? 0 } : NO_SHOVE
 
 const SKULL_EVENTS = new Set([
   'skullWalked',
@@ -180,7 +208,11 @@ export const isLateDawn = (events: GameEvent[]) =>
 // 그 수에 해골이 다 걷고 어둠이 걷히기 시작하는 때
 export const dawnAt = (events: GameEvent[], arrive: number, hook: HookShot | null = null) =>
   isLateDawn(events)
-    ? Math.max(...motionsOf(events, arrive, hook).map((m) => m.end)) + SKULL.pause
+    ? Math.max(
+        ...motionsOf(events, arrive, hook)
+          .filter(({ event }) => !(event.type === 'skullPushed' && event.spotted))
+          .map((m) => m.end),
+      ) + SKULL.pause
     : null
 
 // 붙잡기가 시작하는 때, 큐브가 다 오고 붙잡는 해골도 다 와서 고개를 돌린 뒤
@@ -207,13 +239,18 @@ const grabFromOf = (events: GameEvent[], arrive: number, hook: HookShot | null =
 }
 
 // arrive는 큐브가 제 길을 다 간 때
-export const skullEnd = (events: GameEvent[], arrive: number, hook: HookShot | null = null) => {
+export const skullEnd = (
+  events: GameEvent[],
+  arrive: number,
+  hook: HookShot | null = null,
+  shove = NO_SHOVE,
+) => {
   if (!isSkullMove(events)) return 0
   const grab = grabFromOf(events, arrive, hook)
   const dawn = dawnAt(events, arrive, hook)
   return Math.max(
     0,
-    ...motionsOf(events, arrive, hook).map((m) => m.end),
+    ...motionsOf(events, arrive, hook, shove).map((m) => m.end),
     dawn === null ? 0 : dawn + SKULL.dawn,
     grab === null ? 0 : grab + SKULL.grab,
     ...events.map((e) =>
@@ -236,14 +273,16 @@ export const skullTouch = (
   p: Point,
   arrive: number,
   hook: HookShot | null = null,
+  shove = NO_SHOVE,
 ) => {
   let at: number | null = null
   let leave: number | null = null
-  for (const { event, start, end } of motionsOf(events, arrive, hook)) {
+  for (const { event, start, end } of motionsOf(events, arrive, hook, shove)) {
     if (event.type === 'skullDragged') continue
     const pushed = event.type === 'skullPushed'
     if (same(event.from, p)) leave = start + (pushed ? SKULL.touch : 0)
-    if (same(event.to, p)) at = pushed ? landOf(event) : end
+    if (same(event.to, p))
+      at = pushed ? start + landOf(event) + (event.spotted ? shove.late : 0) : end
   }
   return { arrive: at, leave }
 }
@@ -257,6 +296,7 @@ interface SkullView {
   t: number
   elapsed: number // 이동이 시작한 뒤로 흐른 초
   arrive: number // 큐브가 제 길을 다 간 때
+  thrown?: Throw | null // 눈에 들킨 큐브가 튕겨 나가는 구간
   hook?: HookShot | null
   ride?: (p: Point) => number // 그 칸 발판이 오르내린 몫 0~1
 }
@@ -271,6 +311,7 @@ export const skullScene = ({
   t,
   elapsed,
   arrive,
+  thrown = null,
   hook = null,
   ride = () => 0,
 }: SkullView) => {
@@ -283,8 +324,9 @@ export const skullScene = ({
     dropping,
     t,
     s: live ? elapsed : Infinity,
-    motions: live ? motionsOf(events, arrive, hook) : [],
+    motions: live ? motionsOf(events, arrive, hook, shoveStart(thrown)) : [],
     grabFrom: live ? grabFromOf(events, arrive, hook) : null,
+    thrown,
     ride,
     restore: dropping
       ? smooth(clamp01((t * restartDuration(game.boxes.length, game.stones.length)) / 0.24))
@@ -315,8 +357,8 @@ export const NO_SKULL: SkullLook = {
 
 const REST: SkullLook = { ...NO_SKULL, on: true }
 
-// a쪽에서 b쪽으로 가까운 쪽으로 돌리는 고개 각도, 없으면 앞
-const swing = (a: Direction | undefined, b: Direction | undefined, p: number) => {
+// a쪽에서 b쪽으로 가까운 쪽으로 돌리는 각도, 없으면 앞
+export const swing = (a: Direction | undefined, b: Direction | undefined, p: number) => {
   const [from, to] = [AIM[a ?? 'down'].angle, AIM[b ?? 'down'].angle]
   return from + (((((to - from + 180) % 360) + 360) % 360) - 180) * p
 }
@@ -326,12 +368,12 @@ const gazeOf = (state: GameState, p: Point) => state.gazes.find((g) => same(g, p
 const faceToward = (from: Point, to: Point): Direction =>
   to.x > from.x ? 'right' : to.x < from.x ? 'left' : to.y > from.y ? 'down' : 'up'
 
-// 큐브가 닿으면 갈라지고 land에 멈춘 뒤 다시 맞춰지는 모습
-const crumbleLook = (s: number, land: number): SkullLook => ({
+// 큐브가 닿으면 갈라지고 land에 멈춘 뒤 다시 맞춰지는 모습, late는 밀리기 시작한 뒤에 닿는 초
+const crumbleLook = (s: number, land: number, late = 0): SkullLook => ({
   ...REST,
   split: track(s, [
-    [SKULL.touch, 0],
-    [SKULL.crumble, 0.05],
+    [SKULL.touch + late, 0],
+    [SKULL.crumble + late, 0.05],
     [land, 0.05],
     [land + SKULL.mend, 0],
   ]),
@@ -457,6 +499,18 @@ const startGaze = (scene: SkullScene, p: Point) => {
   return gazeOf(scene.before, pushed?.event.from ?? from)
 }
 
+// p에 온 뒤 튕겨 나온 큐브에 다시 밀린 해골이 멈춘 칸
+const restOf = ({ motions }: SkullScene, p: Point) =>
+  motions.find(({ event }) => event.type === 'skullPushed' && event.spotted && same(event.from, p))
+    ?.event.to ?? p
+
+// 튕겨 나온 큐브에 밀리는 해골이 이 수에 그 칸으로 걸어온 쪽
+const cameBy = ({ motions }: SkullScene, event: Walked | Pushed) => {
+  if (event.type !== 'skullPushed' || !event.spotted) return undefined
+  const walk = motions.find((m) => m.event.type === 'skullWalked' && same(m.event.to, event.from))
+  return walk && faceToward(walk.event.from, walk.event.to)
+}
+
 const standingLook = (scene: SkullScene, p: Point): SkullLook => {
   const { before, game, events, dropping, s } = scene
   const now = has(game.skulls, p)
@@ -531,7 +585,7 @@ export interface SkullFrame {
   toLevel: number
   sunk: boolean // 떠난 칸 높이 아래로 내려간 동안
   low: boolean // 도착 칸 윗면보다 낮은 동안
-  waiting: boolean // 문이 열리기를 기다리는 동안
+  waiting: boolean // 문이 열리거나 큐브가 튕겨 오기를 기다리는 동안
   ground: number // 그림자 진하기, 층 사이에 뜬 동안 옅어짐
   pushed: boolean
   boss: boolean
@@ -604,6 +658,8 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
     ? standHeight(scene.before, seat.from) - seat.drop
     : standHeight(scene.before, event.from)
   const pushed = event.type === 'skullPushed'
+  const thrown = pushed && event.spotted ? scene.thrown : null
+  const swerve = thrown?.swerve
   const toLevel = pushed
     ? fromLevel - (event.result === 'fell' ? (event.drop ?? 1) : 0)
     : fromLevel + event.rise
@@ -612,11 +668,14 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
   let hop = 0
   let look = REST
   if (pushed) {
-    const land = landOf(event)
-    gone = easeOut(clamp01((s - SKULL.touch) / (SKULL.slide - SKULL.touch)))
+    const late = swerve?.late ?? 0
+    const land = landOf(event) + late
+    gone = thrown?.swerve
+      ? swerveGone(thrown, scene.s)
+      : easeOut(clamp01((s - SKULL.touch) / (SKULL.slide - SKULL.touch)))
     if (event.result === 'fell')
-      level = lerp(fromLevel, toLevel, easeIn(clamp01((s - 0.18) / (land - 0.18))))
-    look = crumbleLook(s, land)
+      level = lerp(fromLevel, toLevel, easeIn(clamp01((s - 0.18 - late) / (land - 0.18 - late))))
+    look = crumbleLook(s, land, thrown ? thrown.touch - thrown.hit : 0)
   } else {
     const secs = walkSeconds(event.rise)
     const p = clamp01(s / secs)
@@ -643,9 +702,10 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
       }
     }
   }
+  const rest = restOf(scene, event.to)
   const heading = swing(
-    startGaze(scene, event.from),
-    gazeOf(scene.game, event.to),
+    cameBy(scene, event) ?? startGaze(scene, event.from),
+    gazeOf(scene.game, rest),
     pushed ? turnAt(scene) : smooth(clamp01(s / SKULL.turn)),
   )
   const bite = scene.s - (scene.grabFrom ?? 0)
@@ -668,9 +728,9 @@ const frameOf = (scene: SkullScene, motion: Motion): SkullFrame => {
     toLevel: lift ? standHeight(scene.game, event.to) : toLevel,
     sunk: level + riding < fromLevel,
     low: level < toLevel,
-    waiting: s < 0,
+    waiting: scene.s < (thrown?.last ?? start),
     pushed,
-    boss: isBoss(scene.game, event.to),
+    boss: isBoss(scene.game, rest),
     ground:
       (1 - clamp01(4 * Math.min(frac, 1 - frac))) *
       lerp(skullGround(scene.before, event.from), skullGround(scene.game, event.to), gone),

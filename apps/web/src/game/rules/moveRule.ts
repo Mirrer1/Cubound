@@ -4,6 +4,8 @@ import { pushBox } from './boxRule'
 import { burnFlame, torch } from './brazierRule'
 import { barAt, hasBox, hasKeg, hasSkull, hasStone, isOpenWater, isWater, step } from './cellRule'
 import { crumble } from './crackRule'
+import { isDark } from './darkRule'
+import { bounce, isSpotted, settleEyes } from './eyeRule'
 import { burnFire, isFireBlocked } from './fireRule'
 import { landings, shoot } from './hookRule'
 import { meltStones, pushStone, settleIce } from './iceStoneRule'
@@ -146,9 +148,16 @@ const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveRes
     ...fireEvents,
   ])
   const { state: shaded, events: shadowEvents } = settleShadow(before, barred)
+  const { state: thrown, events: eyeEvents } = settleEyes(before, shaded, [...events, ...kegEvents])
+  // 튕겨 나온 큐브가 스위치를 떠나거나 밟아 오르내린 발판 위 막대
+  const { state: watched, events: restEvents } = eyeEvents.some((e) => e.type === 'spotted')
+    ? settleBars(before, trailed, thrown, [])
+    : { state: thrown, events: [] }
   // 물에 잠긴 골은 언 칸이나 배로 올라서도 못 들어가는 집
   const moved =
-    shaded.cleared && isWater(shaded, shaded.stage.goal) ? { ...shaded, cleared: false } : shaded
+    watched.cleared && isWater(watched, watched.stage.goal)
+      ? { ...watched, cleared: false }
+      : watched
 
   const doorEvents: GameEvent[] = doors(before.stage)
     .map((door) => ({
@@ -164,7 +173,7 @@ const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveRes
     .map((lift) => ({ type: 'lift', id: lift.id, up: isLiftRaised(moved, lift.id) }))
 
   return {
-    state: gazeSkulls(moved, [...events, ...skullEvents]),
+    state: gazeSkulls(moved, [...events, ...skullEvents, ...eyeEvents]),
     events: [
       ...events,
       ...skullEvents,
@@ -182,6 +191,8 @@ const tick = (before: GameState, acted: GameState, events: GameEvent[]): MoveRes
       ...kegEvents,
       ...barEvents,
       ...shadowEvents,
+      ...eyeEvents,
+      ...restEvents,
       ...doorEvents,
       ...liftEvents,
       ...sluiceEvents(before, moved),
@@ -236,6 +247,10 @@ export const move = (state: GameState, direction: Direction): MoveResult => {
     : acted.state
 
   const { state: shot, events: hookEvents } = shoot(state, spent, direction)
+  if (isSpotted(shot) && !isDark(state)) {
+    const bounced = bounce(state, spent, acted.events)
+    return tick(state, bounced.state, bounced.events)
+  }
   const ticked = tick(state, shot, [...acted.events, ...hookEvents])
   if (!floodsPlayer(state, ticked.state)) return ticked
   return state.stage.rules?.tide

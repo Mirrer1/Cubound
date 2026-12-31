@@ -17,7 +17,8 @@ import {
   tramCover,
 } from './coverFrame'
 import { lerp, smooth } from './curveFrame'
-import { type FillView, heightNow, landingCellKey } from './fillFrame'
+import { type FillView, heightNow } from './fillFrame'
+import { seenBridge } from './guideFrame'
 import {
   type NightBeat,
   type NightHold,
@@ -31,7 +32,7 @@ import { type BridgeLook, sinkingNow } from './shadowFrame'
 import { skullGround } from './skullFrame'
 import { TILE } from '@/game/iso'
 import { isDark, rawHeight, standHeight, step } from '@/game/rules'
-import type { Entity, GameEvent, GameState, Point } from '@/game/types'
+import type { Entity, GameEvent, GameState, Guide, Point } from '@/game/types'
 
 type Cell = ReturnType<typeof boardCells>[number]
 type Scene = ReturnType<typeof sceneFrame>
@@ -44,6 +45,7 @@ interface SlotView {
   events: GameEvent[]
   guideNight: GameState | null // 가이드가 지금 박자 대신 보여 주는 장면
   guideFrom: GameState | null // 가이드가 열리거나 닫혀 어둠이 바뀌기 전 장면, 수 없이 이어 바꿈
+  guide?: Guide
   hold?: NightHold // 멈춘 판에서 정한 어둠 그림 상태
   beat: NightBeat | null
   bridges: Map<string, BridgeLook>
@@ -90,6 +92,7 @@ export interface SlotFrame {
   pushedTo: Point | null // 이 수에 상자가 밀려 오는 칸
   walkedTo: Point[] // 이 수에 해골이 걸어 오는 칸
   floor: FillView // 상자가 앉기 전의 메우는 칸을 구덩이로 두는 땅 높이
+  seenBridge: Point[]
 }
 
 export interface Slot extends Look {
@@ -100,6 +103,7 @@ export interface Slot extends Look {
   shownBridge: number
   bridgeFloor: number | null // 가이드가 열리고 닫힐 때 칸 어둠과 같은 박자로 바뀌는 그림자 다리의 가장 옅은 진하기, 가이드가 아니면 null
   bridgeLit: number
+  bridgeSeen: boolean // 어두운 판의 가이드가 비추는 다리
   bridgeBox: ReturnType<typeof stillBoxCover> | null
   bareSkull: { y: number; opacity: number | null; ground: number } | null // 다리 위에 멈춘 해골의 윗면 자리, 어둠 값, 그림자 진하기
   veil: NightCell | null
@@ -134,6 +138,7 @@ export const slotFrame = ({
   events,
   guideNight,
   guideFrom,
+  guide,
   hold,
   beat,
   bridges,
@@ -196,8 +201,9 @@ export const slotFrame = ({
     floor: {
       heights: game.heights,
       before: scene.before,
-      fillingKeys: [landingCellKey(scene.box, events), scene.hook?.filling].join(' '),
+      fillingKeys: [scene.landing, scene.hook?.filling].join(' '),
     },
+    seenBridge: seenBridge(guideNight ?? game, guide),
     guideShift: guideFrom !== null,
     game,
     beat,
@@ -538,6 +544,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     shownBridge: bridge ? (frame.guideShift ? 1 : (night?.bridge ?? 0)) : 0,
     bridgeFloor: frame.guideShift ? bridgeShown(game) : null,
     bridgeLit: bridge ? bridgeLight(night, cell.p, bridge.level) : 0,
+    bridgeSeen: frame.seenBridge.some((p) => same(p, cell.p)),
     bridgeBox,
     bareSkull,
     veil,
@@ -565,6 +572,7 @@ export const sameSlot = (a: Slot, b: Slot) =>
   a.shownBridge === b.shownBridge &&
   a.bridgeFloor === b.bridgeFloor &&
   a.bridgeLit === b.bridgeLit &&
+  a.bridgeSeen === b.bridgeSeen &&
   sameOrBundle(a.bridge, b.bridge) &&
   sameOrBundle(a.bridgeBox, b.bridgeBox) &&
   sameOrBundle(a.bareSkull, b.bareSkull) &&

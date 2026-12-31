@@ -36,6 +36,7 @@ import {
 import {
   type AmbientKind,
   LEAN_LOOP,
+  SIGHT_RAMPS,
   type ViewBox,
   ambientCells,
   ambientPlan,
@@ -147,9 +148,9 @@ const Board = ({
   // 카메라가 따라가는 지금 그려지는 자리, 순간이동은 나온 뒤
   const { ref, viewBox, showsAll, hasMiddle } = useBoardCamera(
     game,
-    lookCell ?? scene.cubeCell,
+    lookCell ?? { x: Math.round(scene.view.x), y: Math.round(scene.view.y) },
     overview,
-    lookCell ? undefined : scene.cube,
+    lookCell ? undefined : scene.view,
     middle,
   )
   const leanLoop = useLoop(LEAN_LOOP, 1600)
@@ -215,6 +216,7 @@ const Board = ({
     events,
     guideNight,
     guideFrom,
+    guide,
     hold,
     beat,
     bridges,
@@ -225,12 +227,13 @@ const Board = ({
   })
   // 어둠 세기가 바뀌는 중인지 판 하나로 재서 칸 막에 넘김
   const turning = useNightTurning(beat)
-  const want = nightHold(game)
+  const guiding = guide !== undefined
+  const want = nightHold(game, guiding)
   const settle =
     t >= 1 &&
     !turning &&
     guideNight === null &&
-    rest?.game !== game &&
+    (rest?.game !== game || rest.hold !== want) &&
     (want === 'lit' || (want !== null && (want === 'keep') === (frame.night === null)))
   const view: SlotScene = { ...frame, leanLoop, turning }
   const drawOrder = drawOrderOf(cells, scene, heights)
@@ -275,11 +278,12 @@ const Board = ({
   useLayoutEffect(() => onShowsAll(showsAll), [showsAll, onShowsAll])
   useLayoutEffect(() => onHasMiddle(hasMiddle), [hasMiddle, onHasMiddle])
   // 어둠 그림을 붙이거나 떼고 빛 지도를 미리 그리는 때, 수 처음 대신 이동과 어둠 전환이 끝나고 0.15초 멈춘 판
+  // 가이드가 열린 판은 카메라와 카드가 자리 잡은 뒤
   useEffect(() => {
     if (!settle || want === null) return
-    const timer = window.setTimeout(() => setRest({ game, hold: want }), 150)
+    const timer = window.setTimeout(() => setRest({ game, hold: want }), guiding ? 900 : 150)
     return () => window.clearTimeout(timer)
-  }, [settle, game, want])
+  }, [settle, game, want, guiding])
   // 판 전체의 어둠 세기, 칸을 넘어 다니며 새로 그려지는 막대와 화약통 조각은 이 값을 물려받음
   // 조각마다 전환을 따로 틀면 새로 그려진 조각이 한 프레임 늦어 잠깐 밝게 보임
   const boardFade = useNightFade(beat)
@@ -342,6 +346,24 @@ const Board = ({
             ))}
           </g>
         </mask>
+        {scene.eye &&
+          SIGHT_RAMPS.map(({ id, line, lay, stops }) => (
+            <linearGradient
+              key={id}
+              id={id}
+              {...line}
+              gradientUnits="userSpaceOnUse"
+              gradientTransform={lay}
+            >
+              {stops.map(({ offset, opacity }, i) => (
+                <stop
+                  key={i}
+                  offset={offset}
+                  style={{ stopColor: 'var(--color-eye-rim)', stopOpacity: opacity }}
+                />
+              ))}
+            </linearGradient>
+          ))}
       </defs>
       {scene.tethers.map((tether) => (
         <g

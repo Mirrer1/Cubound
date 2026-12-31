@@ -322,6 +322,10 @@ export const barPieces = (pose: BarPose): BarPiece[] => {
   return [...pieces.values()]
 }
 
+// 막대 조각 맨 위 면의 화면 모양
+export const barTop = (piece: BarPiece) =>
+  piece.faces.find((face) => face.layer === 'sheen' && face.top)?.points ?? ''
+
 type Side = 'top' | 'left' | 'right'
 
 // 달궈질 때 섞는 숯불빛과 그 몫

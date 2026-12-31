@@ -1,4 +1,5 @@
 import { type Chain, clamp01, easeIn, easeOut, lerp, smooth } from './curveFrame'
+import type { CargoShoved } from './eyeTimeFrame'
 import type { Drag } from './hookTimeFrame'
 import {
   type PathEvent,
@@ -172,6 +173,7 @@ interface KegView {
   move: number // 이동 몫 초
   stepT: number
   drags?: Drag[] // 갈고리에 걸린 것
+  shove?: { event: CargoShoved; to: number } | null // 튕겨 나온 큐브에 밀린 것과 다 앉는 때
 }
 
 // 그 순간 판 전체의 화약통 값
@@ -186,6 +188,7 @@ export const kegScene = ({
   move,
   stepT,
   drags = [],
+  shove = null,
 }: KegView) => {
   const live = moving && !dropping
   const start = kegStart(events, move)
@@ -211,7 +214,15 @@ export const kegScene = ({
         ? { p: pushed.from, from: cubeAt + WIND.slide / 2 }
         : null,
     path: live ? kegPath(events) : [],
-    pulled: drags.filter((drag) => drag.pull.kind === 'keg'),
+    // 큐브가 바로 밀지 않아 따로 움직이는 화약통, 갈고리에 끌린 뒤 튕겨 나온 큐브에 밀리는 차례
+    moves: [
+      ...drags.flatMap(({ pull, until }) =>
+        pull.kind === 'keg' ? [{ from: pull.from, to: pull.to, until }] : [],
+      ),
+      ...(shove?.event.type === 'kegShoved'
+        ? [{ from: shove.event.from, to: shove.event.to, until: shove.to }]
+        : []),
+    ],
   }
 }
 
@@ -252,8 +263,8 @@ export const NO_KEG: KegLook = {
 const kegAt = (state: GameState, p: Point) => state.kegs.find((k) => same(k, p))
 
 // 이 수에 밀리거나 끌려 p에 온 화약통의 떠나기 전 자리
-const originOf = ({ path, pulled }: KegScene, p: Point): Point => {
-  const from = pulled.find(({ pull }) => same(pull.to, p))?.pull.from ?? p
+const originOf = ({ path, moves }: KegScene, p: Point): Point => {
+  const from = moves.reduceRight((at, move) => (same(move.to, at) ? move.from : at), p)
   return path.length > 0 && same(path[path.length - 1].to, from) ? path[0].from : from
 }
 
@@ -302,7 +313,7 @@ export const kegLookOf = (scene: KegScene, p: Point): KegLook => {
         path.length > 0 &&
         same(path[path.length - 1].to, p) &&
         elapsed < totalSeconds(segmentsOf(path))
-      ) && !scene.pulled.some(({ pull, until }) => same(pull.to, p) && elapsed < until),
+      ) && !scene.moves.some(({ to, until }) => same(to, p) && elapsed < until),
     fuse: keg.fuse,
     cords,
     ember:

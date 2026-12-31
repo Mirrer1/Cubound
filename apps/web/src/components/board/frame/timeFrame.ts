@@ -1,8 +1,18 @@
-import { barEnd, barTouchAt, pulledBarEnd, turnSegments } from './barFrame'
+import { barEnd, barTouchAt, pulledBarEnd, pushEnd, shoveSegments, turnSegments } from './barFrame'
 import { brazierEnd, brazierLightEnd } from './brazierFrame'
-import { fireEnd, trailCatchEnd } from './fireFrame'
+import {
+  type CargoShoved,
+  GAZE,
+  REACH,
+  type Spotted,
+  THROW,
+  type Throw,
+  flightOf,
+  shoveSeconds,
+} from './eyeTimeFrame'
+import { FIRE, fireEnd, trailCatchEnd } from './fireFrame'
 import { type HookShot, type HookedEvent, hookTimes, hookTouch, isDragged } from './hookTimeFrame'
-import { kegEnd, kegPath } from './kegFrame'
+import { blastAt, blastSegments, kegEnd, kegPath } from './kegFrame'
 import {
   type PathEvent,
   SECONDS,
@@ -18,7 +28,15 @@ import {
   totalSeconds,
 } from './pathFrame'
 import { shadowSeconds } from './shadowFrame'
-import { isSkullMove, skullEnd, skullTouch } from './skullFrame'
+import {
+  SKULL,
+  dawnAt,
+  isSkullMove,
+  shoveStart,
+  skullEnd,
+  skullTouch,
+  walkFrom,
+} from './skullFrame'
 import { same } from '@/game/rules'
 import type { GameEvent, Point } from '@/game/types'
 
@@ -127,13 +145,140 @@ export const hookShotOf = (events: GameEvent[]): HookShot | null => {
       ),
       barEnd(events),
       skullEnd(
-        events.filter((e) => e.type === 'skullPushed'),
+        events.filter((e) => e.type === 'skullPushed' && !e.spotted),
         0,
       ),
     )
   const shot = event ? { event, times: hookTimes(event, start()) } : null
   shots.set(events, shot)
   return shot
+}
+
+// 어둠이 걷히기 시작하는 때, 해골이 걷기를 기다리는 수는 다 걸은 뒤
+const dawnFrom = (events: GameEvent[]) => {
+  const arrive = totalSeconds(playerSegments(events))
+  const hook = hookShotOf(events)
+  return dawnAt(events, arrive, hook) ?? (hook && walkFrom(events, arrive, hook)) ?? 0
+}
+
+// 눈이 다 도는 때, 돌지 않는 수는 0
+const turnEnd = (events: GameEvent[]) =>
+  events.some((e) => e.type === 'awoke' && e.turned) ? dawnFrom(events) + GAZE.turn : 0
+
+// 어둠이 끝난 수에 눈이 다 뜬 때, 도는 눈은 다 돌고 새 시선이 나타난 때
+const awakeAt = (events: GameEvent[]) =>
+  events.some((e) => e.type === 'awoke')
+    ? Math.max(dawnFrom(events) + GAZE.lid, turnEnd(events) && turnEnd(events) + GAZE.ray)
+    : 0
+
+// 밀어 메운 구덩이로 온 칸까지 시선이 이어진 수
+const isBridged = ({ via, lost }: Spotted, own: GameEvent[]) =>
+  (via.length > 0 || lost === true) && boxLanding(own)?.result === 'filled'
+
+// 새로 뻗은 시선이 큐브 칸에 닿기를 기다리는 몫, 도는 눈은 다 돈 때에 든 몫
+const reachOf = (event: Spotted, own: GameEvent[]) => {
+  if (own.some((e) => e.type === 'awoke')) return turnEnd(own) > 0 ? 0 : REACH.dawn
+  return isBridged(event, own) ? REACH.filled : 0
+}
+
+// 눈이 다 뜨고 큐브가 다 서고 시선을 가리던 것이 다 비킨 때, 큐브가 민 것은 큐브가 서기 전에 비키는 물건
+const clearAt = (event: Spotted, own: GameEvent[], rest: GameEvent[]) => {
+  const { from } = event
+  const move = blastMove(own, NO_SWAMP)
+  const path = blastSegments(own, shoveSegments(own, playerSegments(own)), move, from)
+  const arrive = totalSeconds(path)
+  const isAligned = (p: Point) => p.x === from.x || p.y === from.y
+  // 밀려난 해골은 이미 비킨 뒤라 다시 맞춰지는 몫 제외
+  const walked = own.filter((e) => e.type !== 'skullPushed')
+  return Math.max(
+    arrive,
+    awakeAt(own),
+    isBridged(event, own) ? totalSeconds(segmentsOf(boxPath(own))) : 0,
+    own.some((e) => e.type === 'exploded') ? kegEnd(own, move) : 0,
+    skullEnd(walked, arrive, hookShotOf(own)),
+    hookEnd(own),
+    rest.some((e) => e.type === 'released') ? SKULL.letGo + SKULL.release : 0,
+    ...own.map((e) =>
+      e.type === 'torched' || e.type === 'placed'
+        ? SECONDS[e.type]
+        : e.type === 'ashed' && e.cells.some(isAligned)
+          ? FIRE.ash
+          : 0,
+    ),
+  )
+}
+
+const throws = new WeakMap<GameEvent[], Throw | null>()
+
+// 눈에 들킨 큐브가 튕겨 나가는 구간, 두 번 들킨 수는 나중 것, 들키지 않은 수는 null
+export const throwOf = (events: GameEvent[]): Throw | null => {
+  const known = throws.get(events)
+  if (known !== undefined) return known
+  const at = events.findLastIndex((e) => e.type === 'spotted')
+  const event = events[at]
+  let thrown: Throw | null = null
+  if (event?.type === 'spotted') {
+    const [own, rest] = [events.slice(0, at), events.slice(at + 1)]
+    const clear = clearAt(event, own, rest)
+    const from = clear + reachOf(event, own) + THROW.pause
+    thrown = { event, own, rest, clear, ...flightOf(event, rest, from) }
+  }
+  throws.set(events, thrown)
+  return thrown
+}
+
+// 튕겨 나온 뒤 폭발에 닿는 수를 rest만 두는 수로 볼 때의 초, 닿지 않는 수는 다 지난 뒤
+export const restSeconds = (events: GameEvent[], { event, rest }: Throw, now: number) => {
+  const [at, restAt] = [events, rest].map((list) =>
+    blastAt(list, blastMove(list, NO_SWAMP), event.to),
+  )
+  return at === null || restAt === null ? Infinity : now - at + restAt
+}
+
+// 큐브가 튕겨 나간 칸을 떠나는 때와 튕겨 나온 칸에 닿는 때
+const throwTouch = (events: GameEvent[], p: Point) => {
+  const thrown = throwOf(events)
+  if (!thrown) return { arrive: null, leave: null }
+  const { event, from, to } = thrown
+  return { arrive: same(event.to, p) ? to : null, leave: same(event.from, p) ? from : null }
+}
+
+// 해골 연출이 기다리는 큐브가 다 선 때, 튕겨 나온 큐브를 붙잡는 수는 다 튕겨 나온 때
+export const cubeArrive = (events: GameEvent[]) => {
+  const thrown = throwOf(events)
+  return thrown?.rest.some((e) => e.type === 'grabbed')
+    ? thrown.to
+    : totalSeconds(playerSegments(events))
+}
+
+export const shoveFrom = (events: GameEvent[]) => shoveStart(throwOf(events))
+
+// 튕겨 나온 큐브에 닿아 상자나 화약통이 밀리기 시작하는 때와 다 앉는 때, 밀리지 않는 수는 null
+export const shoveOf = (events: GameEvent[]) => {
+  const thrown = throwOf(events)
+  const event = thrown?.rest.find(
+    (e): e is CargoShoved => e.type === 'boxShoved' || e.type === 'kegShoved',
+  )
+  if (!thrown || !event) return null
+  const from = thrown.hit
+  return { event, from, to: from + shoveSeconds(event) + (thrown.swerve?.late ?? 0) }
+}
+
+// 튕겨 나온 큐브에 닿아 막대가 움직이기 시작하는 때와 다 앉는 때, 밀리지 않는 수는 null
+export const barShoveOf = (events: GameEvent[]) => {
+  const thrown = throwOf(events)
+  const event = thrown?.rest.find((e) => e.type === 'barShoved')
+  if (!thrown || !event) return null
+  return { event, from: thrown.hit, to: thrown.hit + pushEnd(event) }
+}
+
+// 그 상자나 화약통이 그 칸에 앉는 때와 떠나는 때
+const shoveTouch = (events: GameEvent[], p: Point) => {
+  const shove = shoveOf(events)
+  return {
+    arrive: shove && same(shove.event.to, p) ? shove.to : null,
+    leave: shove && same(shove.event.from, p) ? shove.from : null,
+  }
 }
 
 // 닳기 시작한 뒤 무너지는 칸이 무너지는 시간과 한 단계 닳는 시간
@@ -155,7 +300,7 @@ export const crackLeave = (events: GameEvent[], at?: Point) => {
 // 올라서는 칸은 닿는 때, 한 칸 걷기만 경계를 넘는 걸음 절반, 무너지는 칸은 떠나며 경계를 넘는 때
 const crackStart = (events: GameEvent[], crack: Cracked) => {
   const player = playerSegments(events)
-  const bar = barTouchAt(events, crack.at)
+  const bar = barTouchAt(events, crack.at, barShoveOf(events)?.from)
   const barAt = crack.gone ? bar.leave : bar.arrive
   if (barAt !== null) return barAt
 
@@ -171,8 +316,13 @@ const crackStart = (events: GameEvent[], crack: Cracked) => {
       start += seconds
     }
   }
+  const thrown = throwTouch(events, crack.at)
+  const thrownAt = crack.gone ? thrown.leave : thrown.arrive
+  if (thrownAt !== null) return thrownAt
+  const shoved = shoveTouch(events, crack.at).arrive
+  if (shoved !== null) return shoved
   const hook = hookShotOf(events)
-  const skull = skullTouch(events, crack.at, totalSeconds(player), hook)
+  const skull = skullTouch(events, crack.at, cubeArrive(events), hook, shoveFrom(events))
   const pulled = hook ? hookTouch(hook, crack.at) : { arrive: null, leave: null }
   // 끌려와 앉은 칸에서 먼저 나는 이벤트는 앉으며 닳는 몫
   const seated = cracksAt(events, crack.at)[0] === crack ? pulled.arrive : null
@@ -202,7 +352,7 @@ export const crackSpans = (events: GameEvent[], at: Point) => {
 
 // 다 닳은 칸이 흔들리기 시작하는 때, 끌려오거나 그 뒤에 걸어온 것이 선 칸은 그것이 닿는 때
 export const shakeStart = (events: GameEvent[], at?: Point) => {
-  const arrive = totalSeconds(playerSegments(events))
+  const arrive = (at && throwTouch(events, at).arrive) ?? totalSeconds(playerSegments(events))
   const crack = cracksAt(events, at).find((e) => e.worn)
   return crack && hookShotOf(events) ? Math.max(arrive, crackStart(events, crack)) : arrive
 }
@@ -260,15 +410,17 @@ export const touchAt = (events: GameEvent[], p: Point) => {
       start += seconds
     }
   }
-  const bar = barTouchAt(events, p)
+  const bar = barTouchAt(events, p, barShoveOf(events)?.from)
   const hook = hookShotOf(events)
   const skull = isSkullMove(events)
-    ? skullTouch(events, p, totalSeconds(playerSegments(events)), hook)
+    ? skullTouch(events, p, cubeArrive(events), hook, shoveFrom(events))
     : { arrive: null, leave: null }
   const pulled = hook ? hookTouch(hook, p) : { arrive: null, leave: null }
+  const thrown = throwTouch(events, p)
+  const shoved = shoveTouch(events, p)
   return {
-    arrive: arrive ?? bar.arrive ?? skull.arrive ?? pulled.arrive,
-    leave: leave ?? bar.leave ?? skull.leave ?? pulled.leave,
+    arrive: thrown.arrive ?? arrive ?? bar.arrive ?? skull.arrive ?? pulled.arrive ?? shoved.arrive,
+    leave: thrown.leave ?? leave ?? bar.leave ?? skull.leave ?? pulled.leave ?? shoved.leave,
   }
 }
 
@@ -287,7 +439,10 @@ const switchEnd = (events: GameEvent[], hook: HookShot | null = null) => {
   const latest = (segments: Segment[]) =>
     totalSeconds(segments) - (pressed ? 0 : (segments.at(-1)?.seconds ?? 0))
 
-  const arrive = isSkullMove(events) ? totalSeconds(playerSegments(events)) : 0
+  const arrive = isSkullMove(events) ? cubeArrive(events) : 0
+  const shove = shoveFrom(events)
+  const thrown = throwOf(events)
+  const shoved = shoveOf(events) ?? barShoveOf(events)
   // 열린 문 칸으로 드는 걸음은 스위치를 안 누름
   const skullAt = Math.max(
     0,
@@ -295,8 +450,8 @@ const switchEnd = (events: GameEvent[], hook: HookShot | null = null) => {
       (e.type === 'skullWalked' && !(pressed && e.opened)) || e.type === 'skullPushed'
         ? [
             (pressed
-              ? skullTouch(events, e.to, arrive, hook).arrive
-              : skullTouch(events, e.from, arrive, hook).leave) ?? 0,
+              ? skullTouch(events, e.to, arrive, hook, shove).arrive
+              : skullTouch(events, e.from, arrive, hook, shove).leave) ?? 0,
           ]
         : [],
     ),
@@ -307,6 +462,8 @@ const switchEnd = (events: GameEvent[], hook: HookShot | null = null) => {
       latest(segmentsOf(boxPath(events))),
       skullAt,
       hook?.event.pulls.some(isDragged) ? hook.times.seated : 0,
+      thrown ? (pressed ? thrown.to : thrown.from) : 0,
+      shoved ? (pressed ? shoved.to : shoved.from) : 0,
     ) + SWITCH_SECONDS
   )
 }
@@ -499,11 +656,23 @@ const plugEnd = (events: GameEvent[]) => {
 // 큐브와 상자가 다 움직인 뒤에 따로 붙는 씨앗이 솟는 시간
 export const RISE_SECONDS = 0.36
 
+// 터진 뒤에 들켜 튕겨 나가는 수, 폭발이 기다리는 것은 들키기 전 이동 몫
+const blastThrow = (events: GameEvent[]) => {
+  const thrown = throwOf(events)
+  return thrown?.own.some((e) => e.type === 'exploded') ? thrown : null
+}
+
 // 솟기를 뺀 이동 몫의 연출 시간
-export const moveSeconds = (events: GameEvent[], swamp: SwampTime) =>
+export const moveSeconds = (events: GameEvent[], swamp: SwampTime): number => {
+  const late = blastThrow(events)
+  return late ? moveSeconds(late.own, swamp) : ownSeconds(events, swamp)
+}
+
+const ownSeconds = (events: GameEvent[], swamp: SwampTime) =>
   swamp.lead +
   Math.max(
     0,
+    throwOf(events)?.to ?? 0,
     totalSeconds(playerSegments(events)) + swamp.tail,
     totalSeconds(segmentsOf(boxPath(events))),
     totalSeconds(segmentsOf(stonePath(events))),
@@ -600,7 +769,11 @@ export const durationOf = (events: GameEvent[], swamp: SwampTime = NO_SWAMP) =>
     barEnd(events),
     trailCatchEnd(events),
     isSkullMove(events)
-      ? skullEnd(events, totalSeconds(playerSegments(events)), hookShotOf(events))
+      ? skullEnd(events, cubeArrive(events), hookShotOf(events), shoveFrom(events))
       : 0,
     hookEnd(events),
+    turnEnd(events),
+    shoveOf(events)?.to ?? 0,
+    barShoveOf(events)?.to ?? 0,
+    blastThrow(events) ? Math.max(throwOf(events)!.to, switchEnd(events)) : 0,
   )

@@ -8,8 +8,12 @@ import { createState, move } from '@/game/rules'
 import {
   barFloats,
   deadEnds,
+  detoursOn,
+  eyeDetours,
+  eyeStrays,
   filledFloods,
   floodBlocks,
+  hookBounces,
   kegBlocks,
   solutionCount,
   statesWithin,
@@ -136,6 +140,15 @@ const check = (file: string): Summary | null => {
     const floats = barFloats(stage)
     row('막대 뜸', floats.status === 'ok' ? `${floats.count}` : '탐색 한도 초과')
   }
+
+  if (stage.entities.some((e) => e.type === 'eye')) {
+    const strays = eyeStrays(stage)
+    row('눈 튕김 샘', strays.status === 'ok' ? `${strays.count}` : '탐색 한도 초과')
+    if (stage.entities.some((e) => e.type === 'hook')) {
+      const bounces = hookBounces(stage)
+      row('튕겨 선 갈고리', bounces.status === 'ok' ? `${bounces.count}` : '탐색 한도 초과')
+    }
+  }
   heightWarnings(stage.heights).forEach((warning) => row('높이 알림', warning))
   const shape = shapeOf(stage)
   const cellsText = (cells: string[]) =>
@@ -181,6 +194,11 @@ const check = (file: string): Summary | null => {
             : ` (제한 ${pushLimit}번, 여유 ${pushLimit - pushed.pushes}번)`),
   )
   row('풀이', path.map((d) => ARROWS[d]).join(' '))
+  if (stage.entities.some((e) => e.type === 'eye')) {
+    const detours = eyeDetours(stage)
+    const all = detours.status === 'ok' ? `${detours.count}` : '탐색 한도 초과'
+    row('두 번 튕김', `풀이 ${detoursOn(stage, path)}, 전체 ${all}`)
+  }
   row(
     '탐색',
     stuck.status !== 'ok'

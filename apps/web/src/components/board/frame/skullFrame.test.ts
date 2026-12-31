@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
+import { AIM } from '../view'
 import { barEnd } from './barFrame'
+import { same } from './pathFrame'
 import {
   NO_SKULL,
   SKULL,
@@ -14,8 +16,8 @@ import {
   wriggleAt,
 } from './skullFrame'
 import { ridePhase, switchProgress } from './switchFrame'
-import { HOOK_STAGE, SKULL_STAGE, hookShot, onLine } from './testStages'
-import { NO_SWAMP, SWITCH_SECONDS, durationOf } from './timeFrame'
+import { HOOK_STAGE, SKULL_STAGE, hookShot, onLine, throwBeside, throwInto } from './testStages'
+import { NO_SWAMP, SWITCH_SECONDS, cubeArrive, durationOf, throwOf } from './timeFrame'
 import { createState, move } from '@/game/rules'
 import type { Direction, GameEvent, GameState } from '@/game/types'
 
@@ -647,5 +649,78 @@ describe('wriggleAt', () => {
     const xs = Array.from({ length: 31 }, (_, i) => wriggleAt(held, 'left', i / 100).x)
 
     expect(Math.max(...xs)).toBe(1)
+  })
+})
+
+describe('튕겨 나온 큐브에 밀리는 해골', () => {
+  // 큐브를 따라 옆 칸 (3, 3)으로 걸어 들어온 해골
+  const pushed = throwBeside('down', {}, { skulls: [{ x: 4, y: 3 }] })
+  const sceneOf = (elapsed: number, { prev, game, events } = pushed) =>
+    skullScene({
+      before: prev,
+      game,
+      events,
+      moving: true,
+      dropping: false,
+      t: elapsed / durationOf(events),
+      elapsed,
+      arrive: cubeArrive(events),
+      thrown: throwOf(events),
+    })
+  const to = { x: 3, y: 4 }
+  const spotAt = (elapsed: number) => movingSkulls(sceneOf(elapsed)).find((m) => same(m.to, to))
+
+  it('큐브가 닿기 전에는 들어온 칸에 서 있다가 닿은 뒤 한 칸 밀린다', () => {
+    const { hit } = throwOf(pushed.events)!
+
+    expect(spotAt(hit - 0.01)).toMatchObject({ x: 3, y: 3 })
+    expect(spotAt(hit + 0.1)!.y).toBeGreaterThan(3.2)
+    expect(pushed.game.skulls).toEqual([to])
+  })
+
+  it('뒤가 막힌 해골은 멀쩡한 채 옆으로 비키다가 큐브가 닿을 때 갈라지고 멈춘 뒤 붙는다', () => {
+    const { end, ...played } = throwInto('down', 'right', 'skulls')
+    const { hit, touch } = throwOf(played.events)!
+    const lookAt = (elapsed: number) =>
+      movingSkulls(sceneOf(elapsed, played)).find((m) => same(m.to, end))!
+    const total = durationOf(played.events)
+
+    expect(lookAt(touch - 0.01).x).toBeLessThan(2.6)
+    for (let s = hit; s <= touch; s += 0.01) expect(lookAt(s).look.split).toBe(0)
+    expect(lookAt(touch + SKULL.crumble - SKULL.touch).look.split).toBeCloseTo(0.05)
+    expect(lookAt(total - 0.001)).toMatchObject({
+      x: expect.closeTo(end.x),
+      look: { split: expect.closeTo(0) },
+    })
+  })
+
+  it('걸은 뒤 밀려도 걸어온 쪽을 그대로 본다', () => {
+    const { left } = AIM
+    const angles = (from: number) =>
+      Array.from({ length: 60 }, (_, i) => from + ((durationOf(pushed.events) - from) * i) / 60)
+        .flatMap((s) => [
+          ...movingSkulls(sceneOf(s)).map(({ look }) => look),
+          skullLookOf(sceneOf(s), to),
+        ])
+        .filter(({ on }) => on)
+        .map(({ heading }) => ((heading % 360) + 360) % 360)
+
+    expect(pushed.events).toContainEqual(
+      expect.objectContaining({ type: 'skullWalked', from: { x: 4, y: 3 }, to: { x: 3, y: 3 } }),
+    )
+    for (const angle of angles(SKULL.turn)) expect(angle).toBeCloseTo((left.angle + 360) % 360)
+  })
+
+  it('도착 칸까지 걸어온 걸음에서 밀리는 걸음까지 끊기지 않는다', () => {
+    const count = Math.ceil(durationOf(pushed.events) / 0.004)
+    const spots = Array.from({ length: count }, (_, i) =>
+      movingSkulls(sceneOf(i * 0.004)).map(({ x, y }) => [x, y]),
+    )
+
+    for (let i = 1; i < spots.length; i += 1) {
+      if (spots[i].length === 0 || spots[i - 1].length === 0) continue
+      const [[ax, ay], [bx, by]] = [spots[i - 1][0], spots[i][0]]
+      expect(Math.hypot(bx - ax, by - ay)).toBeLessThan(0.1)
+    }
   })
 })

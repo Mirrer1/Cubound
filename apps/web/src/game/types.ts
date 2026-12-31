@@ -23,6 +23,7 @@ export type Entity = (
   | { type: 'bar'; axis: 'x' | 'y' } // x, y는 두 칸 쇠막대의 왼쪽이나 위쪽 끝
   | { type: 'skull'; boss?: true } // boss는 어둠에 큐브 대신 집으로 걷고 물지 않는 해골
   | { type: 'hook' }
+  | { type: 'eye'; dir: Direction } // dir은 처음 바라보는 쪽
 ) &
   Point
 
@@ -50,6 +51,7 @@ export interface StageRules {
   forge?: boolean // 불붙은 숯에 닿은 막대가 세 칸으로 늘어나는 판
   trail?: boolean // 큐브가 처음부터 꺼지지 않는 불이고 지나간 칸이 3수 동안 타는 판
   pierce?: boolean // 갈고리가 줄에 선 것을 모두 꿰어 끄는 판
+  turn?: boolean // 어둠이 끝날 때마다 모든 눈이 시계 방향으로 도는 판
 }
 
 export interface Stage {
@@ -159,6 +161,9 @@ export interface Gaze extends Point {
   direction: Direction
 }
 
+// 그림자 다리에 오르거나 눈앞 길에 들어서기 전 칸, direction은 눈앞 길로 들어선 쪽
+export type Entry = Point & { direction?: Direction }
+
 export interface GameState {
   stage: Stage
   heights: number[][] // 상자와 덩굴로 메운 칸, 무너진 칸, 씨앗으로 솟은 칸이 반영된 높이
@@ -193,7 +198,7 @@ export interface GameState {
   planted: PlantedSeed[] // 아직 솟을 차례가 남은 심은 칸
   carrying: Carried | null
   player: Point
-  entry: Point | null // 그림자 다리에 오르기 전 칸
+  entry: Entry | null
   moves: number
   pushes: number // 상자를 민 이동 수
   climbs: number // 한 층 올라선 이동 수
@@ -228,6 +233,16 @@ export type HookPull =
       bridge?: true // 다리로 내려앉는 수
     }
 
+interface BarMove {
+  type: 'barPushed'
+  bar: number // bars 순서
+  from: Bar
+  to: Bar
+  pivot: Point | null // 돌기의 축 칸
+  tip?: true // 한쪽 끝이 낮은 땅에 닿게 기우는 수
+  bridge?: true // 다리로 내려앉는 수
+}
+
 export type GameEvent =
   | { type: 'moved'; from: Point; to: Point }
   | { type: 'fell'; from: Point; to: Point; drop: number } // drop은 떨어진 층 수
@@ -242,6 +257,25 @@ export type GameEvent =
     }
   | { type: 'returned'; from: Point; to: Point } // 밝아질 때 다리 위에서 오르기 전 칸으로 간 큐브
   | { type: 'shadowFilled'; at: Point } // 밝아질 때 다리 위 상자가 빠져 메운 칸
+  | { type: 'awoke'; turned?: true } // 어둠이 끝나 눈이 뜨인 수, turned는 모든 눈이 시계 방향으로 돈 판
+  | {
+      type: 'spotted' // 시선에 들켜 튕겨 나온 큐브
+      from: Point
+      to: Point
+      via: Point[] // 한 칸씩 내려앉으며 되짚는 눈앞 길 위의 칸
+      rise: number // 오른 층 수, 내려가면 음수
+      over?: true // 물건이나 무너진 칸을 넘어간 수
+      lost?: true // 양옆과 온 길로 나갈 칸이 없어 가장 가까운 칸으로 간 수
+    }
+  | {
+      type: 'boxShoved' // 시선에서 튕겨 나온 큐브에 밀린 상자
+      from: Point
+      to: Point
+      result: 'slid' | 'fell' | 'filled' | 'floated'
+      drop?: number // 떨어진 층 수
+    }
+  | { type: 'kegShoved'; from: Point; to: Point; result: 'slid' | 'fell'; drop?: number } // 시선에서 튕겨 나온 큐브에 밀린 화약통
+  | (Omit<BarMove, 'type'> & { type: 'barShoved' }) // 시선에서 튕겨 나온 큐브에 밀린 막대
   | { type: 'cracked'; at: Point; left: number; gone: boolean; worn?: true } // gone은 바닥 없는 칸이 되었는지 여부, worn은 이미 다 닳은 칸에 올라선 수
   | { type: 'struggled'; at: Point } // 늪에서 제자리에 선 수
   | { type: 'sank'; at: Point } // 늪에 밀려 들어가 가라앉는 상자
@@ -280,15 +314,7 @@ export type GameEvent =
   | { type: 'exploded'; at: Point; lowered: Point[]; caught: Point[] } // 연쇄 순서대로 하나씩, lowered는 한 층 깎인 칸, caught는 불이 붙은 숯
   | { type: 'blasted'; from: Point; to: Point; direction: Direction } // 폭발에 밀려 to 쪽으로 간 이동, 그 이동의 이벤트는 바로 뒤
   | { type: 'blastBraced'; direction: Direction } // 밀릴 자리가 막혀 폭발을 버틴 수
-  | {
-      type: 'barPushed'
-      bar: number // bars 순서
-      from: Bar
-      to: Bar
-      pivot: Point | null // 돌기의 축 칸
-      tip?: true // 한쪽 끝이 낮은 땅에 닿게 기우는 수
-      bridge?: true // 다리로 내려앉는 수
-    }
+  | BarMove
   | { type: 'barSettled'; bar: number; from: number; to: number } // 밑 칸이 바뀌어 달라진 막대 높이
   | { type: 'barHeated'; bar: number; end: 'head' | 'tail' }
   | {
@@ -297,7 +323,14 @@ export type GameEvent =
       at: Point // 늘어난 칸
       shoved: { subject: 'player' | 'box'; from: Point; to: Point } | null
     }
-  | { type: 'skullPushed'; from: Point; to: Point; result: 'slid' | 'fell'; drop?: number } // drop은 떨어진 층 수
+  | {
+      type: 'skullPushed'
+      from: Point
+      to: Point
+      result: 'slid' | 'fell'
+      drop?: number // 떨어진 층 수
+      spotted?: true // 시선에서 튕겨 나온 큐브가 민 경우
+    }
   | {
       type: 'skullWalked'
       from: Point

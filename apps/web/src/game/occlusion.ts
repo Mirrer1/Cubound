@@ -56,7 +56,7 @@ export const fadedCells = (
   const { boxes, leaningLadders, player } = game
   return [
     ...occludingCells(shown, cubeCell, cubeLevel, boxes),
-    // 큐브에서 멀리 떨어져 저 혼자 벽에 묻히는 상자와 얼음 돌과 화약통과 해골과 갈고리와 메운 바닥, 물에 뜬 것은 윗면보다 한 층 넘게 높은 벽 기준
+    // 큐브에서 멀리 떨어져 저 혼자 벽에 묻히는 상자와 얼음 돌과 화약통과 해골과 갈고리와 눈과 메운 바닥, 물에 뜬 것은 윗면보다 한 층 넘게 높은 벽 기준
     ...boxes.flatMap((b, i) =>
       objectCells(
         shown,
@@ -78,7 +78,7 @@ export const fadedCells = (
     ...[
       ...game.kegs,
       ...game.skulls,
-      ...game.stage.entities.filter((e) => e.type === 'hook'),
+      ...game.stage.entities.filter((e) => e.type === 'hook' || e.type === 'eye'),
     ].flatMap((p) => objectCells(shown, p, shown[p.y][p.x] + 1, boxes)),
     ...game.bars.flatMap((bar) =>
       barCells(bar).flatMap((c) => objectCells(shown, c, bar.level + 1, boxes)),
@@ -140,10 +140,10 @@ export const hiddenObjects = (stage: Stage): Hidden[] => {
     .sort((a, b) => b.px - a.px)
 }
 
-// 밀거나 갈고리로 끌어 상자가 메운 칸
+// 밀거나 튕겨 나오며 밀거나 갈고리로 끌어 상자가 메운 칸
 const fillsOf = (events: GameEvent[]): Point[] =>
   events.flatMap((e) => {
-    if (e.type === 'pushed') return e.result === 'filled' ? [e.to] : []
+    if (e.type === 'pushed' || e.type === 'boxShoved') return e.result === 'filled' ? [e.to] : []
     if (e.type !== 'hooked') return []
     return e.pulls.flatMap((p) => (p.kind === 'box' && p.result === 'filled' ? [p.to] : []))
   })

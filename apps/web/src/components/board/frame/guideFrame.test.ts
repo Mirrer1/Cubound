@@ -24,9 +24,17 @@ import {
   lockFocus,
   lockRect,
   pairRect,
+  seenBridge,
   stepRects,
 } from './guideFrame'
-import { LOCK_STAGE, NIGHT_STAGE, SKULL_STAGE, SLUICE_STAGE, WHIRL_STAGE } from './testStages'
+import {
+  EYE_STAGE,
+  LOCK_STAGE,
+  NIGHT_STAGE,
+  SKULL_STAGE,
+  SLUICE_STAGE,
+  WHIRL_STAGE,
+} from './testStages'
 import { TILE, toScreen } from '@/game/iso'
 import { createState } from '@/game/rules'
 import type { GameState, Guide, Point, Stage } from '@/game/types'
@@ -646,10 +654,59 @@ describe('hiddenGuide', () => {
     expect(hidden({ ...game, boxes: [pushed] }, box)).toEqual(pushed)
   })
 
+  it('덜 어둡게 남는 눈 칸은 null', () => {
+    expect(hidden(at(EYE_STAGE, 4), { x: 0, y: 2 })).toBeNull()
+  })
+
   it('화면 숫자를 비추는 단계와 단계가 없을 때는 null', () => {
     const game = at(SKULL_STAGE, 5)
 
     expect([hidden(game, 'night'), hiddenGuide(game, undefined)]).toEqual([null, null])
+  })
+})
+
+describe('seenBridge', () => {
+  const stage = { ...NIGHT_STAGE, heights: [[0, -1, -1, 0, -1]], shadow: ['.00.0'] }
+  const seen = (moves: number, x: number) =>
+    seenBridge({ ...createState(stage), moves }, { id: 'a', target: { x, y: 0 } })
+
+  it('어두운 판의 가이드가 비추는 이어진 다리 칸 전부', () => {
+    expect(seen(4, 2)).toEqual([
+      { x: 1, y: 0 },
+      { x: 2, y: 0 },
+    ])
+  })
+
+  it('밝은 판과 다리가 아닌 칸과 가이드가 없을 때는 빈 목록', () => {
+    const dark = { ...createState(stage), moves: 4 }
+
+    expect([seen(0, 2), seen(4, 0), seenBridge(dark, undefined)]).toEqual([[], [], []])
+  })
+})
+
+describe('guideRect 눈', () => {
+  const EYE = { x: 0, y: 2 }
+  const game = createState(EYE_STAGE)
+  const near = toScreen(EYE, 1)
+
+  it('밝을 때는 눈과 그 눈이 보는 바로 앞 칸 윗면을 같은 여백으로 감싼다', () => {
+    const rect = guideRect(game, EYE)
+    const front = toScreen({ x: 1, y: 2 }, 1)
+
+    // 돌판 폭 0.7칸, 눈알 꼭대기 46px와 오르내리는 2px와 윗면 반 13px
+    expect(rect.x).toBeCloseTo(near.x - TILE.width * 0.35 - 12)
+    expect(near.y - rect.y).toBeCloseTo(46 + 2 + 13 + 12)
+    expect(rect.x + rect.width).toBeCloseTo(front.x + TILE.width / 2 + 12)
+    expect(rect.y + rect.height).toBeCloseTo(front.y + TILE.height / 2 + 12)
+  })
+
+  it('다 가려 보는 칸이 없거나 어두우면 눈 둘레만 감싼다', () => {
+    const blocked = guideRect({ ...game, boxes: [{ x: 1, y: 2 }] }, EYE)
+    const dark = guideRect({ ...game, moves: 4 }, EYE)
+
+    expect(dark).toEqual(blocked)
+    expect(dark.width).toBeCloseTo(TILE.width * 0.7 + 24)
+    expect(dark.y + dark.height).toBeCloseTo(near.y + (TILE.width * 0.7) / 4 + 12)
   })
 })
 

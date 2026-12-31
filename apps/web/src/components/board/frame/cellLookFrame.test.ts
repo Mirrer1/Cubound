@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { pullLanes } from '../view'
+import { AIM, pullLanes } from '../view'
 import { boardCells } from './cellFrame'
 import { cellLook, sameCellLook } from './cellLookFrame'
 import { NO_CHAIN, smooth } from './curveFrame'
@@ -8,6 +8,7 @@ import { fillingCellKey } from './fillFrame'
 import { sceneFrame } from './sceneFrame'
 import { swampTime } from './swampFrame'
 import {
+  EYE_STAGE,
   HOOK_STAGE,
   KEG_STAGE,
   LIFT_STAGE,
@@ -20,8 +21,9 @@ import {
   lastMove,
   onLine,
   shootHook,
+  throwBeside,
 } from './testStages'
-import { SLUICE, durationOf, hookShotOf, sluiceStart } from './timeFrame'
+import { SLUICE, durationOf, hookShotOf, shoveOf, sluiceStart } from './timeFrame'
 import { NO_TRAIL } from './trailFrame'
 import { railDirsOf } from './tramFrame'
 import { vineLooks } from './vineFrame'
@@ -120,6 +122,28 @@ describe('cellLook', () => {
     expect(over.overlay).toBe(false)
   })
 
+  it.each<Direction>(['up', 'right', 'down', 'left'])(
+    '%s 튕겨 나온 큐브가 민 상자는 앉을 때까지 한 칸에서 그리고 그동안 메우는 칸은 구덩이다',
+    (direction) => {
+      const { u, v } = AIM[direction]
+      const [box, pit] = [1, 2].map((n) => ({ x: 3 + u * n, y: 2 + v * n }))
+      const heights = EYE_STAGE.heights.map((row, y) =>
+        row.map((h, x) => (x === pit.x && y === pit.y ? -1 : h)),
+      )
+      const stage = { heights, goal: { x: 0, y: 0 } }
+      const { prev, game, events } = throwBeside(direction, stage, { boxes: [box] })
+      const { to } = shoveOf(events)!
+      const at = (s: number) => looks(game, prev, events, s / durationOf(events))
+      const pitAt = (s: number) => at(s).get(`${pit.x}-${pit.y}`)!.look
+
+      for (let s = 0; s < to; s += 0.02) {
+        expect([...at(s).values()].flatMap(({ over }) => over.drawBoxes)).toHaveLength(1)
+        expect(pitAt(s).hidden).toBe(true)
+      }
+      expect(pitAt(to + 0.001)).toMatchObject({ hidden: false, ground: { filled: true } })
+    },
+  )
+
   it('밟힌 스위치는 얕게, 빈 스위치는 깊게 그린다', () => {
     const idle = looks(createState(LIFT_STAGE)).get('1-1')!
     expect(idle.look.device.entity).toBe('switch')
@@ -203,6 +227,24 @@ describe('cellLook', () => {
     const { prev, game, events } = lastMove(FILL_STAGE, ['right'])
     expect(looks(game, prev, events, 0.5).get('2-0')!.look.hidden).toBe(true)
     expect(looks(game).get('2-0')!.look.hidden).toBe(false)
+  })
+
+  it('메우는 칸의 시선은 상자가 앉아 칸이 보일 때부터 켜진다', () => {
+    const stage: Stage = {
+      ...EYE_STAGE,
+      heights: EYE_STAGE.heights.map((row, y) => row.map((h, x) => (x === 3 && y === 2 ? -1 : h))),
+      start: { x: 5, y: 2 },
+      entities: [...EYE_STAGE.entities, { type: 'box', x: 4, y: 2 }],
+    }
+    const { prev, game, events } = lastMove(stage, ['left'])
+    const filled = Array.from(
+      { length: 100 },
+      (_, i) => looks(game, prev, events, i / 100).get('3-2')!.look,
+    )
+
+    expect(new Set(filled.map(({ hidden, eye }) => `${hidden} ${eye.floor} ${eye.lane}`))).toEqual(
+      new Set(['true true ', 'false true x']),
+    )
   })
 
   it('재시작으로 다시 구멍이 되는 메운 칸은 제자리에서 옅어진다', () => {

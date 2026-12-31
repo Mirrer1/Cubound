@@ -5,6 +5,10 @@ export const easeOut = (t: number) => 1 - (1 - t) ** 2
 // 천천히 시작해 천천히 멈추는 곡선
 export const smooth = (t: number) => t * t * (3 - 2 * t)
 
+// 양 끝 빠르기를 정한 곡선, 0은 멈춤이고 1은 고른 빠르기
+export const glide = (t: number, into: number, out: number) =>
+  smooth(t) + into * t * (1 - t) ** 2 - out * t * t * (1 - t)
+
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
 export const clamp01 = (v: number) => Math.min(1, Math.max(0, v))

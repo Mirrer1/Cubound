@@ -256,8 +256,11 @@ describe('fadedCells', () => {
     })
   })
 
-  it('큐브에서 먼 갈고리도 상자처럼 가리는 앞 칸을 모은다', () => {
-    const state = createState({ ...STAGE, entities: [{ type: 'hook', x: 2, y: 2 }] })
+  it.each<Stage['entities'][number]>([
+    { type: 'hook', x: 2, y: 2 },
+    { type: 'eye', x: 2, y: 2, dir: 'up' },
+  ])('큐브에서 먼 $type도 상자처럼 가리는 앞 칸을 모은다', (entity) => {
+    const state = createState({ ...STAGE, entities: [entity] })
 
     expect(fadedCells(raise([[3, 3, 3]]), { x: 0, y: 0 }, 0, state, [])).toEqual([{ x: 3, y: 3 }])
     expect(fadedCells(raise([[3, 3, 2]]), { x: 0, y: 0 }, 0, state, [])).toEqual([])

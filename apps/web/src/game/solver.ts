@@ -15,7 +15,7 @@ const points = (list: Point[]) =>
     .sort()
     .join(' ')
 
-// 탐색용 판은 보스 제한만 뺀 판, 늪이 깊어지는 것과 버섯이 시드는 것과 덩굴이 굳는 것과 씨앗이 계속 솟는 것과 바람과 마개와 녹는 얼음과 갑문과 밀물과 삼키는 불과 타는 짐과 달군 쇠와 꼬리 불과 꿰뚫는 갈고리는 유지
+// 탐색용 판은 보스 제한만 뺀 판, 늪이 깊어지는 것과 버섯이 시드는 것과 덩굴이 굳는 것과 씨앗이 계속 솟는 것과 바람과 마개와 녹는 얼음과 갑문과 밀물과 삼키는 불과 타는 짐과 달군 쇠와 꼬리 불과 꿰뚫는 갈고리와 도는 눈은 유지
 // 제한이 너무 작을 때도 진짜 최소 이동 수를 얻는 방법
 export const forSearch = (stage: Stage): Stage => {
   const {
@@ -33,6 +33,7 @@ export const forSearch = (stage: Stage): Stage => {
     forge,
     trail,
     pierce,
+    turn,
   } = stage.rules ?? {}
   return {
     ...stage,
@@ -50,7 +51,8 @@ export const forSearch = (stage: Stage): Stage => {
       burnBox ||
       forge ||
       trail ||
-      pierce
+      pierce ||
+      turn
         ? {
             swampDeepen,
             mushroomWither,
@@ -66,6 +68,7 @@ export const forSearch = (stage: Stage): Stage => {
             forge,
             trail,
             pierce,
+            turn,
           }
         : undefined,
   }
@@ -112,6 +115,13 @@ const stateKey = (state: GameState, deep = true) => {
     // 같은 자리라도 다리가 뜨기까지 남은 수와 돌아갈 칸이 다르면 다른 상태
     ...(state.stage.shadow
       ? [`${state.moves % NIGHT_CYCLE}`, state.entry ? `${state.entry.x},${state.entry.y}` : '']
+      : []),
+    // 같은 자리라도 눈이 뜨고 감는 박자와 도는 눈의 방향, 튕겨 나갈 칸이 다르면 다른 상태
+    ...(state.stage.entities.some((e) => e.type === 'eye')
+      ? [
+          `${state.moves % (NIGHT_CYCLE * (state.stage.rules?.turn ? 4 : 1))}`,
+          state.entry ? `${state.entry.x},${state.entry.y},${state.entry.direction}` : '',
+        ]
       : []),
     // 같은 자리라도 해골 자리와 다음 어둠까지 남은 수가 다르면 다른 상태
     ...(state.skulls.length > 0

@@ -1,7 +1,7 @@
-import { useId } from 'react'
+import { type ReactNode, useId } from 'react'
 
 import { Pool } from './BoardFire'
-import { type BarFace, type BarPiece, barTone, flatLook, nightTone } from './view'
+import { type BarFace, type BarPiece, barTone, barTop, flatLook, nightTone } from './view'
 import type { Point } from '@/game/types'
 import { useLoop } from '@/hooks/useLoop'
 
@@ -26,13 +26,23 @@ interface BoardBarProps {
   waiting: boolean
   dim?: number | null // 어둠에서 밑 평면을 칠할 어둠 값, --veil과 곱함
   fade?: BarFade | null // 어둠에서 면을 꼬리에서 머리까지 이어 칠할 어둠 값
+  children?: ReactNode // 막대 윗면에만 드리우는 그림
 }
 
-const BoardBar = ({ piece, opacity, heat, waiting, dim = null, fade = null }: BoardBarProps) => {
+const BoardBar = ({
+  piece,
+  opacity,
+  heat,
+  waiting,
+  dim = null,
+  fade = null,
+  children,
+}: BoardBarProps) => {
   const breath = useLoop(BREATH, BREATH_MS)
   const clipId = useId()
   const maskId = useId()
   const fadeId = useId()
+  const topId = useId()
   const flats = piece.flats.map(flatLook)
   const under = waiting ? heat * WAIT_HEAT : heat
   const faceFill = (face: BarFace, warmth: number, id: string) =>
@@ -106,6 +116,14 @@ const BoardBar = ({ piece, opacity, heat, waiting, dim = null, fade = null }: Bo
             />
           ))}
         </g>
+      )}
+      {children && (
+        <>
+          <clipPath id={topId}>
+            <polygon points={barTop(piece)} />
+          </clipPath>
+          <g clipPath={`url(#${topId})`}>{children}</g>
+        </>
       )}
     </g>
   )

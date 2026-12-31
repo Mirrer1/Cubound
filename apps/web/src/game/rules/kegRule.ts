@@ -39,13 +39,10 @@ export const kegLanding = (state: GameState, p: Point, level: number): number | 
   return floor
 }
 
-// 상자처럼 미는 화약통, 구덩이 쪽은 pit 표시가 붙은 막힘
-export const pushKeg = (state: GameState, keg: Point, direction: Direction): MoveResult | null => {
+// 큐브는 제자리인 화약통 한 칸 옮기기, 미끄러짐과 낙하 포함
+export const shoveKeg = (state: GameState, keg: Point, direction: Direction): MoveResult | null => {
   const level = floorAt(state, keg) ?? 0
   const first = step(keg, direction)
-  if ((rawHeight(state, first) ?? 0) < 0) {
-    return { state, events: [{ type: 'blocked', direction, pit: true }] }
-  }
   const entry = kegLanding(state, first, level)
   if (entry === null) return null
 
@@ -75,12 +72,19 @@ export const pushKeg = (state: GameState, keg: Point, direction: Direction): Mov
   }
 
   const stop = fell ?? rest
-  const next: GameState = {
-    ...state,
-    kegs: state.kegs.map((k) => (same(k, keg) ? { ...k, x: stop.x, y: stop.y } : k)),
-    pushes: state.pushes + 1,
+  const kegs = state.kegs.map((k) => (same(k, keg) ? { ...k, x: stop.x, y: stop.y } : k))
+  return { state: { ...state, kegs }, events }
+}
+
+// 상자처럼 미는 화약통, 구덩이 쪽은 pit 표시가 붙은 막힘
+export const pushKeg = (state: GameState, keg: Point, direction: Direction): MoveResult | null => {
+  if ((rawHeight(state, step(keg, direction)) ?? 0) < 0) {
+    return { state, events: [{ type: 'blocked', direction, pit: true }] }
   }
-  return walk(next, keg, level, direction, events)
+  const shoved = shoveKeg(state, keg, direction)
+  if (!shoved) return null
+  const pushed: GameState = { ...shoved.state, pushes: state.pushes + 1 }
+  return walk(pushed, keg, floorAt(state, keg) ?? 0, direction, shoved.events)
 }
 
 // 불 붙은 큐브가 화약통 쪽으로 미는 수, 큐브와 화약통 모두 제자리, 심지가 타는 화약통은 그냥 밀기

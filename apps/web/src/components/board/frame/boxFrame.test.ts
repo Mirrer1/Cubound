@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import { BOX_SINK } from '../view'
-import { type BoxFrame, boxFramesOf, movingBox } from './boxFrame'
+import { BOX_SINK, CUBE } from '../view'
+import { type BoxFrame, boxFramesOf, movingBox, shovedFrame } from './boxFrame'
 import { standSink } from './crackFrame'
+import { playerFrame } from './cubeFrame'
+import { CONTACT } from './eyeTimeFrame'
 import { mushroomFrames } from './mushroomFrame'
 import { switchProgress } from './switchFrame'
 import {
@@ -14,12 +16,16 @@ import {
   STAGE,
   TRAM_CELLS,
   TRAM_STAGE,
+  backWays,
   lastMove,
+  throwBeside,
+  throwInto,
 } from './testStages'
+import { durationOf, shoveOf } from './timeFrame'
 import { tramProgress } from './tramFrame'
 import { TILE, toScreen } from '@/game/iso'
 import { createState, move } from '@/game/rules'
-import type { GameState, Stage } from '@/game/types'
+import type { Direction, GameState, Point, Stage } from '@/game/types'
 
 describe('movingBox', () => {
   it('밀린 상자는 두 칸 사이를 미끄러진다', () => {
@@ -500,5 +506,130 @@ describe('movingBox 타는 상자', () => {
       const frame = movingBox(lit, state, events, t)
       if (frame) expect(frame.level).toBe(2)
     }
+  })
+})
+
+describe.each([
+  ['상자', 'boxes', CUBE],
+  ['화약통', 'kegs', CONTACT.keg],
+] as const)('shovedFrame %s', (_, kind, contact) => {
+  const DIRECTIONS: Direction[] = ['right', 'down', 'left', 'up']
+  const OFFSET = { right: [1, 0], down: [0, 1], left: [-1, 0], up: [0, -1] }
+  const ahead = (direction: Direction, cells: number): Point => {
+    const [u, v] = OFFSET[direction]
+    return { x: 3 + u * cells, y: 2 + v * cells }
+  }
+  // 옆 칸의 것을 밀며 튕겨 나오는 수, 밀린 것이 갈 칸의 높이는 level
+  const shove = (direction: Direction, level = 1, back = 0) =>
+    throwInto(direction, 'back', kind, level, back)
+  const boxAt = ({ prev, game, events }: ReturnType<typeof throwBeside>, s: number) =>
+    shovedFrame(prev, game, events, s, s / durationOf(events))
+
+  it.each(DIRECTIONS.flatMap((d) => [0, 1].map((back) => [d, back] as const)))(
+    '%s 큐브가 %s칸 되짚고 닿기 전에는 제자리이고 닿은 뒤 큐브보다 앞서 한 칸 간다',
+    (d, back) => {
+      const played = shove(d, 1, back)
+      const { prev, game, events } = played
+      const { from, to } = shoveOf(events)!
+      const [start, end] = [ahead(d, 1), ahead(d, 2)]
+
+      expect(game[kind]).toMatchObject([end])
+      for (const s of [0, from]) expect(boxAt(played, s)).toMatchObject({ ...start, level: 1 })
+      expect(boxAt(played, 0)!.cell).toEqual(start)
+      expect(boxAt(played, to)).toBeNull()
+      let last = start
+      for (let s = from; s < to; s += 0.005) {
+        const [box, cube] = [
+          boxAt(played, s)!,
+          playerFrame(prev, game, events, s / durationOf(events)),
+        ]
+        const apart = Math.abs(box.x - cube.x) + Math.abs(box.y - cube.y)
+        expect(apart).toBeGreaterThan(contact - 0.032)
+        expect(Math.hypot(box.x - last.x, box.y - last.y)).toBeLessThan(0.06)
+        last = box
+      }
+      expect(Math.hypot(last.x - end.x, last.y - end.y)).toBeLessThan(0.02)
+    },
+  )
+
+  it.each(DIRECTIONS)('%s 낮은 칸으로는 턱을 벗어난 뒤 떨어진다', (d) => {
+    const played = shove(d, 0)
+    const { from, to } = shoveOf(played.events)!
+    const start = ahead(d, 1)
+
+    expect(played.events).toContainEqual(expect.objectContaining({ result: 'fell', drop: 1 }))
+    for (let s = from; s < to; s += 0.005) {
+      const box = boxAt(played, s)!
+      const gone = Math.hypot(box.x - start.x, box.y - start.y)
+      if (gone < 0.75) expect(box.level).toBe(1)
+      if (d === 'up' || d === 'left') expect(box.cell).toEqual(box.level < 1 ? ahead(d, 2) : start)
+    }
+    expect(boxAt(played, to - 0.001)!.level).toBeCloseTo(0, 1)
+  })
+
+  it.runIf(kind === 'boxes').each(DIRECTIONS)(
+    '%s 구덩이는 반쯤 간 뒤부터 한 층 가라앉아 메운다',
+    (d) => {
+      const played = shove(d, -1)
+      const { from, to } = shoveOf(played.events)!
+
+      expect(played.game.boxes).toEqual([])
+      expect(boxAt(played, from + 0.1)!.level).toBe(1)
+      expect(boxAt(played, to - 0.001)!.level).toBeCloseTo(0, 1)
+    },
+  )
+
+  const SWERVES = DIRECTIONS.flatMap((d) =>
+    (['right', 'left'] as const).map((way) => [d, way] as const),
+  )
+
+  it.each([
+    ...SWERVES.map(([d, way]) => [d, way, 0] as const),
+    ...DIRECTIONS.map((d) => [d, backWays(d)[1], 1] as const),
+  ])('%s 쪽이 막히면 %s 옆 칸으로 큐브와 겹치지 않고 튕겨 나간다, %s칸 되짚기', (d, way, back) => {
+    const { start, end, ...played } = throwInto(d, way, kind, 1, back)
+    const { prev, game, events } = played
+    const { from, to } = shoveOf(events)!
+
+    expect(game[kind]).toMatchObject([end])
+    expect(boxAt(played, from)).toMatchObject({ ...start, level: 1, lift: 0 })
+    let last = start
+    for (let s = from; s < to; s += 0.005) {
+      const box = boxAt(played, s)!
+      const cube = playerFrame(prev, game, events, s / durationOf(events))
+      expect(Math.max(Math.abs(box.x - cube.x), Math.abs(box.y - cube.y))).toBeGreaterThan(
+        contact - 0.01,
+      )
+      expect(Math.hypot(box.x - last.x, box.y - last.y)).toBeLessThan(0.025)
+      expect(d === 'up' || d === 'down' ? box.y : box.x).toBe(
+        d === 'up' || d === 'down' ? start.y : start.x,
+      )
+      last = box
+    }
+    expect(Math.hypot(last.x - end.x, last.y - end.y)).toBeLessThan(0.02)
+  })
+
+  it.runIf(kind === 'boxes').each(SWERVES)(
+    '%s 쪽이 막혀 %s 옆 구덩이로 튕기면 그 칸을 메운다',
+    (d, way) => {
+      const { start, end, ...played } = throwInto(d, way, 'boxes', -1)
+      const { from, to } = shoveOf(played.events)!
+      for (let s = from; s < to; s += 0.005) {
+        const box = boxAt(played, s)!
+        if (Math.hypot(box.x - start.x, box.y - start.y) < 0.75) expect(box.level).toBe(1)
+      }
+      const last = boxAt(played, to - 0.001)!
+
+      expect(played.game.boxes).toEqual([])
+      expect(played.game.heights[end.y][end.x]).toBe(1)
+      expect(last).toMatchObject({ x: expect.closeTo(end.x), y: expect.closeTo(end.y) })
+      expect(last.level).toBeCloseTo(0, 1)
+    },
+  )
+
+  it('안 민 수는 null이다', () => {
+    const { prev, game, events } = throwBeside('down')
+
+    expect(shovedFrame(prev, game, events, 0, 0)).toBeNull()
   })
 })

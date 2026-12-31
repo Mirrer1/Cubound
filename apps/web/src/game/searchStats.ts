@@ -1,6 +1,6 @@
-import { isFloating, waterLevel } from './rules'
+import { createState, isFloating, move, same, waterLevel } from './rules'
 import { DIRECTIONS, type Explored, canReach, eachMove, explore, toGoal } from './solver'
-import type { Stage } from './types'
+import type { Direction, GameEvent, Stage } from './types'
 
 export type DeadEndResult =
   | {
@@ -106,6 +106,64 @@ export const barFloats = (stage: Stage, { maxStates = 1_000_000 } = {}): CountRe
         (e) => e.type === 'barPushed' || e.type === 'barSettled' || e.type === 'barStretched',
       )
       if (changed && moved.bars.some((bar) => isFloating(moved, bar))) count += 1
+    },
+    { maxStates },
+  )
+  return done ? { status: 'ok', count } : { status: 'limit' }
+}
+
+// 닿을 수 있는 모든 상태에서 눈에 튕긴 큐브가 들어온 칸과 그 양옆을 못 쓰고 엉뚱한 칸으로 간 이동 수, 도는 눈 앞에서 바로 옆으로 비켜난 수는 제외
+export const eyeStrays = (stage: Stage, { maxStates = 1_000_000 } = {}): CountResult => {
+  let count = 0
+  const done = eachMove(
+    stage,
+    (_, events) => {
+      const strayed = events.some(
+        (e) =>
+          e.type === 'spotted' &&
+          e.lost &&
+          !(stage.rules?.turn && Math.abs(e.to.x - e.from.x) + Math.abs(e.to.y - e.from.y) === 1),
+      )
+      if (strayed) count += 1
+    },
+    { maxStates },
+  )
+  return done ? { status: 'ok', count } : { status: 'limit' }
+}
+
+// 눈에 튕긴 큐브가 옆 칸으로 바로 못 나가 온 길을 되짚어 나온 수
+const isDetour = (events: GameEvent[]) =>
+  events.some((e) => e.type === 'spotted' && e.via.length > 0 && !e.lost)
+
+export const eyeDetours = (stage: Stage, { maxStates = 1_000_000 } = {}): CountResult => {
+  let count = 0
+  const done = eachMove(
+    stage,
+    (_, events) => {
+      if (isDetour(events)) count += 1
+    },
+    { maxStates },
+  )
+  return done ? { status: 'ok', count } : { status: 'limit' }
+}
+
+export const detoursOn = (stage: Stage, path: Direction[]) => {
+  let state = createState(stage)
+  return path.filter((direction) => {
+    const { state: next, events } = move(state, direction)
+    state = next
+    return isDetour(events)
+  }).length
+}
+
+// 닿을 수 있는 모든 상태에서 눈에 튕긴 큐브가 갈고리 칸에 선 이동 수, 갈고리가 안 나가는 경우라 판에서 막는 경우
+export const hookBounces = (stage: Stage, { maxStates = 1_000_000 } = {}): CountResult => {
+  const hooks = stage.entities.filter((e) => e.type === 'hook')
+  let count = 0
+  const done = eachMove(
+    stage,
+    (_, events) => {
+      if (events.some((e) => e.type === 'spotted' && hooks.some((h) => same(h, e.to)))) count += 1
     },
     { maxStates },
   )

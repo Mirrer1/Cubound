@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
+import { TURN_SECONDS } from './barFrame'
 import { playerFrame } from './cubeFrame'
-import { SECONDS } from './pathFrame'
+import { GAZE, REACH, THROW } from './eyeTimeFrame'
+import { SECONDS, totalSeconds } from './pathFrame'
 import { stepProgress } from './progressFrame'
 import { swampTime } from './swampFrame'
 import {
   CHAIN_STAGE,
   DRY_STAGE,
+  EYE_STAGE,
   HOP_STAGE,
   ICE_STAGE,
   PLANT,
@@ -22,36 +25,49 @@ import {
   WARP_STAGE,
   WHIRL_STAGE,
   board,
+  enterSight,
   enterSwamp,
   gust,
   hookShot,
   hop,
   lastMove,
+  leaveSight,
   leaveSwamp,
+  nightAt,
   onLine,
   ride,
   sinkBox,
   struggleSwamp,
+  throwAtBar,
+  throwBeside,
 } from './testStages'
 import {
   FLOAT_RISE,
   FREEZE_SECONDS,
   MELT_SECONDS,
+  NO_SWAMP,
   PLUG,
   PULL_SECONDS,
   SLUICE,
   SWITCH_SECONDS,
+  barShoveOf,
+  crackLeave,
   durationOf,
   hookShotOf,
   moveSeconds,
+  pickUpAt,
   playerSegments,
   plugStart,
   pullStart,
+  restSeconds,
+  shoveFrom,
+  shoveOf,
   sluiceStart,
+  throwOf,
   touchAt,
 } from './timeFrame'
-import { createState, move } from '@/game/rules'
-import type { Direction, GameEvent, Stage } from '@/game/types'
+import { barCells, createState, move } from '@/game/rules'
+import type { Direction, GameEvent, GameState, Stage } from '@/game/types'
 
 const slide = (ice: string) => {
   const prev = createState({ ...ICE_STAGE, ice: [ice] })
@@ -477,5 +493,221 @@ describe('갈고리가 나가는 수', () => {
       times.end + 0.24,
     )
     expect(durationOf(events)).toBeCloseTo(times.end + 0.24)
+  })
+})
+
+describe('눈에 들킨 수', () => {
+  const p = (x: number, y: number) => ({ x, y })
+
+  it('다 들어선 뒤 잠깐 멈췄다가 튕겨 나오고 거기서 수가 끝난다', () => {
+    const { events } = enterSight('up')
+    const { from, to } = throwOf(events)!
+
+    expect(from).toBeCloseTo(SECONDS.moved + THROW.pause)
+    expect(to).toBeCloseTo(from + THROW.cell)
+    expect(durationOf(events)).toBeCloseTo(to)
+    expect(moveSeconds(events, NO_SWAMP)).toBeCloseTo(to)
+  })
+
+  it('들키지 않은 수는 null이다', () => {
+    expect(throwOf(move(createState(STAGE), 'right').events)).toBeNull()
+  })
+
+  // 밀린 물건이 가는 (3, 1)의 높이
+  const beyond = (level: number): Partial<Stage> => ({
+    heights: EYE_STAGE.heights.map((row, y) => row.map((h, x) => (x === 3 && y === 1 ? level : h))),
+  })
+  const BAR = { length: 2 as const, level: 1, heat: null }
+
+  it.each<[string, string, Partial<Stage>, Partial<GameState>]>([
+    ['상자', 'pushed', {}, { boxes: [p(3, 2)] }],
+    ['낮은 땅으로 떨어지는 상자', 'pushed', beyond(0), { boxes: [p(3, 2)] }],
+    ['구덩이를 메우는 상자', 'pushed', beyond(-1), { boxes: [p(3, 2)] }],
+    ['해골', 'skullPushed', {}, { skulls: [p(3, 2)] }],
+    ['화약통', 'kegPushed', {}, { kegs: [{ ...p(3, 2), fuse: false, lit: 0 }] }],
+    [
+      '낮은 땅으로 떨어지는 화약통',
+      'kegPushed',
+      beyond(0),
+      { kegs: [{ ...p(3, 2), fuse: false, lit: 0 }] },
+    ],
+    ['곧게 밀리는 막대', 'barPushed', {}, { bars: [{ ...BAR, ...p(3, 1), dir: 'down' }] }],
+    ['도는 막대', 'barPushed', {}, { bars: [{ ...BAR, ...p(3, 2), dir: 'right' }] }],
+  ])(
+    '밀며 든 것이 %s일 때도 다 들어서면 그냥 든 수만큼만 멈췄다가 튕겨 나온다',
+    (_, type, stage, state) => {
+      const { events } = enterSight('up', stage, state)
+
+      expect(events.map((e) => e.type)).toContain(type)
+      const { own, from } = throwOf(events)!
+      expect(from - totalSeconds(playerSegments(own))).toBeCloseTo(THROW.pause)
+    },
+  )
+
+  it('밀어 메운 구덩이로 시선이 온 칸까지 이어진 수는 상자가 앉고 시선이 닿은 뒤 튕긴다', () => {
+    const heights = EYE_STAGE.heights.map((row, y) =>
+      row.map((h, x) => (x === 3 && y === 2 ? -1 : h)),
+    )
+    const prev = {
+      ...createState({ ...EYE_STAGE, heights }),
+      player: p(5, 2),
+      boxes: [p(4, 2)],
+    }
+    const thrown = throwOf(move(prev, 'left').events)!
+
+    expect(thrown.event.via).toEqual([p(5, 2)])
+    expect(thrown.from).toBeCloseTo(SECONDS.filled + REACH.filled + THROW.pause)
+  })
+
+  it('밝아져 들킨 수는 눈이 다 뜬 뒤 튕기고 도는 눈은 다 돌고 새 시선이 나타난 뒤 튕긴다', () => {
+    const turned = leaveSight({
+      rules: { turn: true },
+      entities: [{ type: 'eye', x: 4, y: 0, dir: 'right' }],
+    })
+
+    expect(throwOf(leaveSight().events)?.from).toBeCloseTo(GAZE.lid + REACH.dawn + THROW.pause)
+    expect(throwOf(turned.events)?.from).toBeCloseTo(GAZE.turn + GAZE.ray + THROW.pause)
+  })
+
+  it('안 들킨 수는 눈이 다 돌 때까지만 이어지고 안 도는 판은 늘어나지 않는다', () => {
+    const dawn = (stage: Stage) => lastMove(stage, ['right'], nightAt(7, stage)).events
+
+    expect(durationOf(dawn(EYE_STAGE))).toBeCloseTo(SECONDS.moved)
+    expect(durationOf(dawn({ ...EYE_STAGE, rules: { turn: true } }))).toBeCloseTo(GAZE.turn)
+  })
+
+  it('들킨 칸은 들어선 때 닿고 튕겨 나갈 때 떠나며 온 칸은 다 튕겨 나온 때 닿는다', () => {
+    const { events } = enterSight('up')
+    const { from, to } = throwOf(events)!
+
+    expect(touchAt(events, p(3, 2))).toEqual({ arrive: SECONDS.moved, leave: from })
+    expect(touchAt(events, p(3, 3))).toEqual({ arrive: to, leave: 0 })
+  })
+
+  it('큐브를 가리던 해골이 비키는 수는 해골이 다 걸은 뒤 튕겨 나간다', () => {
+    // 사다리를 돌아가느라 줄 밖으로 나가는 해골
+    const { events } = leaveSight({}, { player: p(5, 3), skulls: [p(1, 2)], ladders: [p(3, 2)] })
+    const walked = events.find((e) => e.type === 'skullWalked')!
+
+    expect(throwOf(events)!.from).toBeGreaterThanOrEqual(
+      touchAt(events, walked.to).arrive! + THROW.pause,
+    )
+  })
+
+  it('도착 칸의 해골은 큐브가 닿을 때 밀리기 시작하고 다 밀린 뒤 수가 끝난다', () => {
+    const { events } = throwBeside('down', {}, { skulls: [p(3, 3)] })
+    const { from, to } = throwOf(events)!
+    const pushed = events.find((e) => e.type === 'skullPushed')!
+
+    expect(shoveFrom(events).start).toBeGreaterThan(from)
+    expect(shoveFrom(events).start).toBeLessThan(to)
+    expect(durationOf(events)).toBeGreaterThan(touchAt(events, pushed.to).arrive!)
+    expect(shoveFrom(leaveSight().events).start).toBeGreaterThan(0)
+    expect(shoveFrom(move(createState(STAGE), 'right').events).start).toBe(0)
+  })
+
+  it.each<[string, Partial<GameState>]>([
+    ['상자', { boxes: [p(3, 3)] }],
+    ['화약통', { kegs: [{ ...p(3, 3), fuse: false, lit: 0 }] }],
+  ])(
+    '옆 칸의 %s은 큐브가 닿을 때 밀리기 시작하고 다 앉은 뒤 그 스위치가 연 문까지 열리고 끝난다',
+    (_, state) => {
+      const stage: Partial<Stage> = {
+        entities: [
+          { type: 'eye', x: 0, y: 2, dir: 'right' },
+          { type: 'switch', ...p(3, 4), target: 'a' },
+          { type: 'door', ...p(6, 4), id: 'a' },
+        ],
+      }
+      const plain = throwBeside('down', {}, state).events
+      const pressing = throwBeside('down', stage, state).events
+      const { from, to } = throwOf(plain)!
+      const shove = shoveOf(plain)!
+
+      expect(shove.from).toBeGreaterThan(from)
+      expect(shove.from).toBeLessThan(to)
+      expect(shove.to - shove.from).toBeCloseTo(0.3)
+      expect(durationOf(plain)).toBeCloseTo(shove.to)
+      expect(touchAt(plain, p(3, 4)).arrive).toBeCloseTo(shove.to)
+      expect(touchAt(plain, p(3, 3))).toMatchObject({ arrive: to, leave: shove.from })
+      expect(durationOf(pressing)).toBeCloseTo(shove.to + SWITCH_SECONDS)
+      expect(shoveOf(leaveSight().events)).toBeNull()
+    },
+  )
+
+  // 막대가 새로 놓이는 칸
+  const NEWLY = { along: p(4, 7), right: p(3, 6) }
+
+  it.each([
+    ['길이 쪽으로 민', 'along', SECONDS.pushed],
+    ['옆에서 민', 'right', TURN_SECONDS],
+  ] as const)(
+    '%s 막대는 큐브가 닿을 때 움직이기 시작하고 다 놓인 뒤 그 스위치가 연 문까지 열리고 끝난다',
+    (_, lie, seconds) => {
+      const { events, game, start } = throwAtBar('down', lie)
+      const pressing = throwAtBar('down', lie, {
+        entities: [
+          { type: 'eye', x: 0, y: 4, dir: 'right' },
+          { type: 'switch', ...NEWLY[lie], target: 'a' },
+          { type: 'door', ...p(8, 8), id: 'a' },
+        ],
+      }).events
+      const { from, to } = throwOf(events)!
+      const shove = barShoveOf(events)!
+
+      expect(barCells(game.bars[0])).toContainEqual(NEWLY[lie])
+      expect(shove.from).toBeGreaterThan(from)
+      expect(shove.from).toBeLessThan(to)
+      expect(shove.to - shove.from).toBeCloseTo(seconds)
+      expect(durationOf(events)).toBeCloseTo(shove.to)
+      expect(touchAt(events, NEWLY[lie]).arrive).toBeCloseTo(shove.to)
+      expect(touchAt(events, start)).toMatchObject({ arrive: to, leave: shove.from })
+      expect(durationOf(pressing)).toBeCloseTo(shove.to + SWITCH_SECONDS)
+      expect(barShoveOf(leaveSight().events)).toBeNull()
+    },
+  )
+
+  it('튕겨 나온 큐브에 밀린 막대가 새로 덮은 칸은 다 놓인 때, 비켜 준 칸은 큐브가 선 때 닳는다', () => {
+    const { events } = throwAtBar('down', 'right', {
+      cracks: Array.from({ length: 9 }, (_, y) =>
+        y === 5 ? '....1....' : y === 6 ? '...2.....' : '.........',
+      ),
+    })
+
+    expect(crackLeave(events, p(3, 6))).toBeCloseTo(barShoveOf(events)!.to)
+    expect(crackLeave(events, p(4, 5))).toBeCloseTo(throwOf(events)!.to)
+  })
+
+  it('밀려 온 상자가 앉은 무너지는 칸은 앉는 때부터 닳는다', () => {
+    const { events } = throwBeside(
+      'down',
+      { cracks: ['.......', '.......', '.......', '.......', '...2...'] },
+      { boxes: [p(3, 3)] },
+    )
+
+    expect(crackLeave(events, p(3, 4))).toBeCloseTo(shoveOf(events)!.to)
+  })
+
+  it('튕겨 나온 칸의 사다리는 그 칸에 닿은 때 줍는다', () => {
+    const { events } = throwBeside('down', {}, { ladders: [p(3, 3)] })
+
+    expect(pickUpAt(events)).toBeCloseTo(throwOf(events)!.to)
+  })
+
+  it('튕겨 나온 뒤 터지는 화약통은 다 튕겨 나온 뒤 터지고 폭발 연출까지 이어진다', () => {
+    const { events } = enterSight(
+      'up',
+      { fire: ['.......', '.......', '.......', '.....#.', '.......'] },
+      { burning: [p(5, 3)], kegs: [{ ...p(4, 3), fuse: false, lit: 0 }] },
+    )
+    const thrown = throwOf(events)!
+
+    expect(events.some((e) => e.type === 'exploded')).toBe(true)
+    expect(durationOf(events)).toBeGreaterThan(thrown.to + 0.4)
+    expect(restSeconds(events, thrown, thrown.to)).toBeLessThan(durationOf(thrown.rest))
+    expect(restSeconds(events, thrown, durationOf(events))).toBeCloseTo(durationOf(thrown.rest))
+    expect(restSeconds(enterSight('up').events, throwOf(enterSight('up').events)!, 0)).toBe(
+      Infinity,
+    )
   })
 })

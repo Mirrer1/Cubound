@@ -97,6 +97,7 @@ interface BoardFloorProps extends Omit<
   | 'trail'
   | 'brazier'
   | 'hook'
+  | 'eye'
   | 'keg'
   | 'skull'
 > {

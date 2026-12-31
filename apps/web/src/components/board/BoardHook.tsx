@@ -10,12 +10,13 @@ interface BoardHookProps {
 
 const BoardHook = ({ x, y, paints, dim = null, opacity = 1 }: BoardHookProps) => (
   <g transform={`translate(${x} ${y})`} opacity={opacity}>
-    {paints.map(({ d, tone, sealed }, i) => {
+    {paints.map(({ d, tone, sealed, opacity: thin }, i) => {
       const color = nightTone(tone, dim)
       return (
         <path
           key={i}
           d={d}
+          opacity={thin}
           style={
             sealed
               ? { fill: color, stroke: color, strokeWidth: 0.6, strokeLinejoin: 'round' }

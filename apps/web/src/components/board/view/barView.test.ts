@@ -6,6 +6,7 @@ import {
   barCuts,
   barPieces,
   barTone,
+  barTop,
   flatLook,
   footprintCells,
   frontCell,
@@ -87,6 +88,13 @@ describe('barPieces 옆으로 끌려오는 막대', () => {
     expect(keys(across)).toEqual(['0-0', '1-0'])
     expect(keys({ ...across, front: 'y' })).toEqual(['0-1', '1-1'])
     expect(keys({ ...across, y: 0, front: 'y' })).toEqual(['0-0', '1-0'])
+  })
+})
+
+describe('barTop', () => {
+  it('칸마다 막대 맨 위 면의 화면 모양', () => {
+    const [back, front] = barPieces(REST).map((piece) => barTop(piece).split(' '))
+    expect([back[0], front[1]]).toEqual(['-6.76,-22.62', '71.24,16.38'])
   })
 })
 

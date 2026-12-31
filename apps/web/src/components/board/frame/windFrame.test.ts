@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 
 import { stepProgress } from './progressFrame'
 import { swampTime } from './swampFrame'
-import { STAGE, WIND_STAGE, gust } from './testStages'
+import { STAGE, WIND_STAGE, enterSight, gust } from './testStages'
+import { durationOf } from './timeFrame'
 import { ownProgress, windDisplay, windLeaning, windSeconds } from './windFrame'
 import { createState, move, windLeft } from '@/game/rules'
 
@@ -14,6 +15,13 @@ describe('ownProgress', () => {
     expect(ownProgress(events, 0.24 / 0.54)).toBeCloseTo(1)
     expect(ownProgress(events, 0.12 / 0.54)).toBeCloseTo(0.5)
     expect(ownProgress(calm, 0.3)).toBe(stepProgress(calm, 0.3))
+  })
+
+  it('눈에 들킨 수는 튕겨 나가기 전에 1이 된다', () => {
+    const { events } = enterSight('up')
+
+    expect(ownProgress(events, 0.12 / durationOf(events))).toBeCloseTo(0.5)
+    expect(ownProgress(events, 0.24 / durationOf(events))).toBeCloseTo(1)
   })
 })
 

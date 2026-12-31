@@ -9,7 +9,7 @@ import {
   footprintCells,
   frontCell,
 } from '../view'
-import { type Chain, clamp01, easeIn, lerp, moveEase, smooth } from './curveFrame'
+import { type Chain, clamp01, easeIn, easeOut, lerp, moveEase, smooth } from './curveFrame'
 import { FIRE } from './fireFrame'
 import { type HookShot, LIFT, dragSpots, dragsAt, isDragged } from './hookTimeFrame'
 import { DROP, type KegScene, kegDrop } from './kegFrame'
@@ -66,7 +66,7 @@ const OFFSET: Record<Direction, Point> = {
   up: { x: 0, y: -1 },
 }
 
-type Pushed = Extract<GameEvent, { type: 'barPushed' }>
+type Pushed = Extract<GameEvent, { type: 'barPushed' | 'barShoved' }>
 
 // 밑이 구덩이인 칸은 -1
 const groundOf = (state: GameState, p: Point) =>
@@ -229,6 +229,9 @@ export const bridgedAt = (events: GameEvent[], p: Point) =>
 
 const tipEnd = (e: Pushed) => (e.tip ? pushSeconds(e) + (e.pivot ? 0 : TIP.tail) : 0)
 
+// 밀린 막대가 처지거나 다리로 내려앉기까지 끝나는 초
+export const pushEnd = (e: Pushed) => Math.max(pushSeconds(e), tipEnd(e), sinkEnd(e))
+
 // 밀림과 이어지는 기우는 진행도
 const tipProgress = (e: Pushed, elapsed: number) => {
   const start = pushSeconds(e) * TIP.from
@@ -240,6 +243,7 @@ const pushPose = (
   before: GameState,
   game: GameState,
   e: Pushed,
+  step: { from: Point; to: Point }, // 미는 큐브의 걸음
   p: number,
   sink: number,
 ): BarPose => {
@@ -295,13 +299,11 @@ const pushPose = (
   // 축 칸을 뺀 도는 끝 칸, 축 칸이 앞이어도 끝이 큐브를 덮지 않는 차례
   const { pivot } = e
   // 앞쪽으로 미는 큐브가 들어서는 칸은 제외, 큐브보다 뒤에 그려 큐브가 막대 앞으로 나오지 않는 차례
-  const dx = game.player.x - before.player.x
-  const dy = game.player.y - before.player.y
+  const dx = step.to.x - step.from.x
+  const dy = step.to.y - step.from.y
   const ahead = dx + dy > 0
-  const away = footprintCells(swing).filter(
-    (c) => !same(c, pivot) && !(ahead && same(c, game.player)),
-  )
-  const past = { x: game.player.x + dx, y: game.player.y + dy }
+  const away = footprintCells(swing).filter((c) => !same(c, pivot) && !(ahead && same(c, step.to)))
+  const past = { x: step.to.x + dx, y: step.to.y + dy }
   const front = frontCell(away.length > 0 ? away : [ahead ? past : pivot])
   return { ...pose, turn: { cut, side, pivot, front } }
 }
@@ -318,16 +320,18 @@ export const forgeStart = (events: GameEvent[]) => {
 }
 
 // 밀린 막대가 칸에 닿는 초와 떠나는 초, 닿음은 밀림이 끝나는 때, 떠남은 밀림이 시작하는 때
-export const barTouchAt = (events: GameEvent[], p: Point) => {
+// shoved는 튕겨 나온 큐브에 닿는 때
+export const barTouchAt = (events: GameEvent[], p: Point, shoved = 0) => {
   let arrive: number | null = null
   let leave: number | null = null
   for (const e of events) {
-    if (e.type !== 'barPushed') continue
+    if (e.type !== 'barPushed' && e.type !== 'barShoved') continue
+    const start = e.type === 'barShoved' ? shoved : 0
     const was = has(barCells(e.from), p)
     const now = has(barCells(e.to), p)
     // 낮은 땅에 닿게 기우는 수는 밀림이 끝난 때와 끝이 땅에 닿는 때의 가운데
-    if (now && !was) arrive = e.tip ? (pushSeconds(e) + tipEnd(e)) / 2 : pushSeconds(e)
-    if (was && !now) leave = 0
+    if (now && !was) arrive = start + (e.tip ? (pushSeconds(e) + tipEnd(e)) / 2 : pushSeconds(e))
+    if (was && !now) leave = start
   }
   return { arrive, leave }
 }
@@ -345,9 +349,7 @@ export const barEnd = (events: GameEvent[]) => {
   const start = forgeStart(events)
   return Math.max(
     0,
-    ...events.map((e) =>
-      e.type === 'barPushed' ? Math.max(pushSeconds(e), tipEnd(e), sinkEnd(e)) : 0,
-    ),
+    ...events.map((e) => (e.type === 'barPushed' ? pushEnd(e) : 0)),
     start === null ? 0 : start + FORGE.heat + FORGE.grow,
   )
 }
@@ -449,6 +451,25 @@ interface BarView {
   cube: { x: number; y: number }
   sinkAt?: (x: number, y: number) => number // 무너지는 칸이 내려앉은 화면 거리
   hook?: HookShot | null
+  shove?: { from: number; state: GameState } | null // 튕겨 나온 큐브가 막대에 닿는 때와 밀리기 전 판
+}
+
+// 튕겨 나온 큐브에 밀리는 막대만 닿기 전과 뒤로 나눈 수
+const shovedView = (view: BarView, index: number): BarView => {
+  const { events, elapsed, shove } = view
+  const shoved = events.find((e) => e.type === 'barShoved' && e.bar === index)
+  const thrown = events.findLast((e) => e.type === 'spotted')
+  if (!shove || !shoved || thrown?.type !== 'spotted') return view
+  if (elapsed < shove.from)
+    return { ...view, game: shove.state, events: events.filter((e) => e !== shoved) }
+  const { from, via, to } = thrown
+  return {
+    ...view,
+    before: shove.state,
+    events: [shoved, { type: 'moved', from: via.at(-1) ?? from, to }],
+    elapsed: elapsed - shove.from,
+    hook: null,
+  }
 }
 
 // 양 끝 칸이 내려앉은 만큼 낮추고 더 꺼진 끝으로 기운 모습, 이미 처진 막대와 다리 제외
@@ -594,7 +615,7 @@ const settleProgress = (view: BarView, cells: Point[]) => {
 
 // 그 순간 판 전체의 막대 모습과 다리 위 큐브 흔들림
 export const barScene = (view: BarView) => {
-  const { before, game, events, prevEvents, moving, dropping, t, elapsed, chain, cube } = view
+  const { before, game, prevEvents, moving, dropping, t, chain, cube } = view
   if (game.bars.length === 0) return { draws: [] as BarDraw[], roll: null as CubeRoll | null }
 
   if (dropping) {
@@ -641,11 +662,16 @@ export const barScene = (view: BarView) => {
   }
 
   const wobble = wobbleOf(game, cube)
-  const start = moving ? forgeStart(events) : null
-  const draws = game.bars.map((bar, i): BarDraw => {
+  const draws = game.bars.map((_, i): BarDraw => {
+    const part = moving ? shovedView(view, i) : view
+    const { before, game, events, elapsed, hook } = part
+    const bar = game.bars[i]
+    const start = moving ? forgeStart(events) : null
     const was = moving ? before.bars[i] : bar
     const pushed = moving
-      ? events.find((e): e is Pushed => e.type === 'barPushed' && e.bar === i)
+      ? events.find(
+          (e): e is Pushed => (e.type === 'barPushed' || e.type === 'barShoved') && e.bar === i,
+        )
       : undefined
     const stretched = moving && stretchedIn(events, i)
     const heated = moving && events.some((e) => e.type === 'barHeated' && e.bar === i)
@@ -653,18 +679,19 @@ export const barScene = (view: BarView) => {
     const home = restPose(before, was)
 
     let pose: BarPose
-    const push = pushed ? moveEase(clamp01(elapsed / pushSeconds(pushed)), chain) : 0
-    const pulled = moving ? pulledPose(view, i) : null
+    const ease = pushed?.type === 'barShoved' ? easeOut : (p: number) => moveEase(p, chain)
+    const push = pushed ? ease(clamp01(elapsed / pushSeconds(pushed))) : 0
+    const pulled = moving ? pulledPose(part, i) : null
     // 갈고리가 나가 있는 동안은 한 덩이 막대가 갈고리를 덮지 않게 칸 조각
     const caught =
       moving &&
-      !!view.hook &&
-      elapsed < view.hook.times.end &&
-      view.hook.event.pulls.some((pull) => pull.kind === 'bar' && pull.bar === i)
+      !!hook &&
+      elapsed < hook.times.end &&
+      hook.event.pulls.some((pull) => pull.kind === 'bar' && pull.bar === i)
     if (pulled) pose = pulled
     else if (pushed) {
       const sink = smooth(clamp01((elapsed - pushSeconds(pushed)) / SINK_SECONDS))
-      pose = pushPose(before, game, pushed, push, sink)
+      pose = pushPose(before, game, pushed, playerPath(events)[0], push, sink)
       if (pushed.tip) {
         const final = restPose(game, pushed.to)
         const first = restPose(before, pushed.from)
@@ -694,7 +721,7 @@ export const barScene = (view: BarView) => {
       // 늘어나는 동안 칸 경계 이음매가 비치지 않는 한 덩이
       if (grow > 0 && grow < 1) pose = { ...pose, hold: frontCell(footprintCells(pose)) }
     } else if (moving && !pushed && !pulled) {
-      const q = settleProgress(view, [...barCells(was), ...barCells(bar)])
+      const q = settleProgress(part, [...barCells(was), ...barCells(bar)])
       const blasts = view.keg.blasts.filter((b) => barCells(was).some((c) => has(b.lowered, c)))
       const blasted = blasts.length > 0
       const falling =

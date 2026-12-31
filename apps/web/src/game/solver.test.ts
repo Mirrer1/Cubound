@@ -915,6 +915,53 @@ describe('solve 해골', () => {
   })
 })
 
+describe('solve 눈', () => {
+  // 눈 (0,1)이 보는 가운뎃줄 너머의 집 (2,0)
+  const EYE: Stage = {
+    version: 1,
+    id: '24-1',
+    heights: [
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+    ],
+    start: { x: 2, y: 2 },
+    goal: { x: 2, y: 0 },
+    entities: [{ type: 'eye', x: 0, y: 1, dir: 'right' }],
+  }
+
+  it('어둠을 기다려 시선을 건넌다', () => {
+    expect(solve(EYE)).toMatchObject({ status: 'solved', moves: 6 })
+    expect(solve({ ...EYE, id: 'test-day' }).status).toBe('unsolvable')
+  })
+
+  it('한 어둠에 닿지 않는 집은 눈이 도는 판에서만 닿는다', () => {
+    // 눈 (0,0)이 보는 외길 끝의 집 (1,0), 들어서는 칸은 반대쪽 끝
+    const lane: Stage = {
+      ...EYE,
+      heights: [
+        [0, 0, 0, 0, 0, 0],
+        [-1, -1, -1, -1, 0, 0],
+      ],
+      start: { x: 4, y: 1 },
+      goal: { x: 1, y: 0 },
+      entities: [{ type: 'eye', x: 0, y: 0, dir: 'right' }],
+    }
+    const long: Stage = {
+      ...lane,
+      heights: [
+        [0, 0, 0, 0, 0, 0, 0],
+        [-1, -1, -1, -1, -1, 0, 0],
+      ],
+      start: { x: 5, y: 1 },
+    }
+
+    expect(solve(lane)).toMatchObject({ status: 'solved', moves: 8 })
+    expect(solve(long).status).toBe('unsolvable')
+    expect(solve({ ...long, rules: { turn: true } }).status).toBe('solved')
+  })
+})
+
 describe('solve 갈고리', () => {
   // 갈고리 (2,2)로 상자 하나는 구덩이 (3,2)에, 하나는 스위치 옆에 끌어와 문 (6,2)를 여는 판
   const HOOK: Stage = {

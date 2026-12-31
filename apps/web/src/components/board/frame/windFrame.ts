@@ -2,7 +2,7 @@ import { clamp01 } from './curveFrame'
 import { WIND, totalSeconds } from './pathFrame'
 import { elapsedAt, stepProgress } from './progressFrame'
 import { swampTime } from './swampFrame'
-import { NO_SWAMP, type SwampTime, moveSeconds, playerSegments } from './timeFrame'
+import { NO_SWAMP, type SwampTime, moveSeconds, playerSegments, throwOf } from './timeFrame'
 import { windLeft } from '@/game/rules'
 import type { GameEvent, GameState } from '@/game/types'
 
@@ -50,8 +50,10 @@ export const windDisplay = ({ game, prevGame, events, animating }: WindView) => 
 export const windLeaning = (events: GameEvent[], t: number, swamp: SwampTime = NO_SWAMP) =>
   windLean(events, swamp, t) !== null
 
-// 내 이동 몫의 진행도, 바람이 분 수는 바람이 불기 전에 1
+// 내 이동 몫의 진행도, 바람이 분 수는 바람이 불기 전에 1, 눈에 들킨 수는 튕겨 나가기 전에 1
 export const ownProgress = (events: GameEvent[], t: number, swamp: SwampTime = NO_SWAMP) => {
+  const thrown = throwOf(events)
+  if (thrown) return clamp01(elapsedAt(events, swamp, t) / moveSeconds(thrown.own, swamp))
   const span = windSpan(events, swamp)
   if (span === null) return stepProgress(events, t, swamp)
   return span.from <= 0 ? 1 : clamp01(elapsedAt(events, swamp, t) / span.from)

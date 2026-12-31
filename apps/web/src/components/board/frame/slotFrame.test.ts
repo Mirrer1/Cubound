@@ -14,7 +14,7 @@ import { carved, hookShot, onLine } from './testStages'
 import { durationOf, hookShotOf } from './timeFrame'
 import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
-import type { Direction, GameEvent, GameState, Stage } from '@/game/types'
+import type { Direction, GameEvent, GameState, Guide, Stage } from '@/game/types'
 
 // 판 그리기와 같은 순서로 모은 그 순간 칸 값
 const slotsOf = (
@@ -23,7 +23,10 @@ const slotsOf = (
   events: GameEvent[],
   t: number,
   hold?: NightHold,
-  guide: { night: GameState | null; from: GameState | null } = { night: null, from: null },
+  guide: { night: GameState | null; from: GameState | null; step?: Guide } = {
+    night: null,
+    from: null,
+  },
 ) => {
   const { stage } = game
   const swampSeconds = swampTime(prevGame, game)
@@ -73,6 +76,7 @@ const slotsOf = (
     events,
     guideNight: guide.night,
     guideFrom: guide.from,
+    guide: guide.step,
     hold,
     beat: null,
     bridges,
@@ -276,6 +280,17 @@ describe('slotOf 가이드가 바꾼 어둠', () => {
 
     expect(floorAt(0)).toBe(0)
     expect(slotsOf(game, null, [], 1).slot('2-0').bridgeFloor).toBeNull()
+  })
+
+  it('가이드가 비추는 다리만 더 밝게 표시한다', () => {
+    const game = { ...createState(NIGHT), moves: 4 }
+    const seenAt = (x: number) => {
+      const step = { id: 'shadow', target: { x, y: 0 } }
+      return slotsOf(game, null, [], 1, undefined, { night: null, from: null, step }).slot('2-0')
+        .bridgeSeen
+    }
+
+    expect([2, 0].map(seenAt)).toEqual([true, false])
   })
 })
 

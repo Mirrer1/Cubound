@@ -1,4 +1,6 @@
+import { GAZE } from './frame'
 import { SHIMMER_LOOP, bridgeFaces } from './view'
+import { useGlide } from '@/hooks/useGlide'
 import { useLoop } from '@/hooks/useLoop'
 
 interface BoardShadowProps {
@@ -8,6 +10,7 @@ interface BoardShadowProps {
   parity: boolean // 칸마다 번갈아 밝기를 바꾸는 자리
   shown: number // 진하기 0~1
   lit: number // 빛을 받은 몫 0~1, 윗면 밝기 최대 두 배
+  seen: boolean // 가이드가 비추어 빛을 다 받은 밝기
   under?: string // 밑면(두께, 빛 띠)을 그리지 않을 옆 칸 윗면 경로, 맨 위 층에서 옆 땅 윗면을 덮지 않게
   id?: string
   cut?: string // 통째로 비울 경로(앞에 선 큐브 모양)
@@ -20,12 +23,14 @@ const BoardShadow = ({
   parity,
   shown,
   lit,
+  seen,
   under = '',
   id = '',
   cut = '',
 }: BoardShadowProps) => {
   const { top, side, glow } = bridgeFaces(x, y, axis)
   const shimmer = useLoop(SHIMMER_LOOP, 3000)
+  const shone = useGlide(seen ? 1 : 0, GAZE.ray)
 
   return (
     <g opacity={shown} clipPath={cut ? `url(#cut-${id})` : undefined}>
@@ -53,7 +58,7 @@ const BoardShadow = ({
       <g ref={shimmer}>
         <polygon
           points={top}
-          opacity={(parity ? 0.3 : 0.17) * (1 + lit)}
+          opacity={(parity ? 0.3 : 0.17) * (1 + Math.max(lit, shone))}
           style={{ fill: 'var(--color-shadow-bridge)' }}
         />
       </g>

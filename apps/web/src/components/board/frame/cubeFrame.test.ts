@@ -8,7 +8,9 @@ import { riseProgress } from './progressFrame'
 import { swampFrame } from './swampFrame'
 import { switchCells, switchProgress } from './switchFrame'
 import {
+  BACKS,
   CHAIN_STAGE,
+  EYE_STAGE,
   HOP_STAGE,
   ICE_STAGE,
   KEG_STAGE,
@@ -25,17 +27,22 @@ import {
   WARP_STAGE,
   blast,
   board,
+  enterSight,
   gust,
   hop,
   lastMove,
+  leaveSight,
   leaveSwamp,
   ride,
+  throwBack,
+  throwBeside,
+  throwInto,
 } from './testStages'
-import { NO_SWAMP, durationOf, moveSeconds } from './timeFrame'
+import { NO_SWAMP, durationOf, moveSeconds, throwOf } from './timeFrame'
 import { tramProgress } from './tramFrame'
 import { TILE } from '@/game/iso'
 import { createState, move } from '@/game/rules'
-import type { Direction, GameEvent, GameState, Stage } from '@/game/types'
+import type { Direction, GameEvent, GameState, Point, Stage } from '@/game/types'
 
 describe('playerFrame', () => {
   it('여러 칸을 미끄러지는 큐브는 지금 걸친 두 칸 중 앞 칸의 순서로 그린다', () => {
@@ -905,5 +912,148 @@ describe('squashTransform', () => {
 
   it('늘어나는 축은 칸 윗면의 대각선이다', () => {
     expect(Math.tan((SLIDE_DEG * Math.PI) / 180)).toBeCloseTo(TILE.height / TILE.width)
+  })
+})
+
+describe('playerFrame 눈에 들킨 수', () => {
+  const p = (x: number, y: number) => ({ x, y })
+  const DIRECTIONS: Direction[] = ['right', 'down', 'left', 'up']
+  const raised = (...cells: Point[]) =>
+    EYE_STAGE.heights.map((row, y) =>
+      row.map((h, x) => (cells.some((c) => c.x === x && c.y === y) ? 2 : h)),
+    )
+  const fire = ['.......', '.......', '.......', '.....#.', '.......']
+  const kegs = [{ ...p(4, 3), fuse: false, lit: 0 }]
+
+  type Played = ReturnType<typeof enterSight>
+
+  // 시선 위 구덩이를 메워 온 칸까지 보이는 수
+  const slipping = (): Played => {
+    const heights = EYE_STAGE.heights.map((row, y) =>
+      row.map((h, x) => (x === 3 && y === 2 ? -1 : h)),
+    )
+    const start = createState({ ...EYE_STAGE, heights })
+    const prev = { ...start, player: p(5, 2), boxes: [p(4, 2)] }
+    const { state: game, events } = move(prev, 'left')
+    return { prev, game, events }
+  }
+
+  // 경우마다 그 수에 꼭 나는 이벤트
+  const CASES: [string, object, Played][] = [
+    ...DIRECTIONS.map((d): [string, object, Played] => [
+      `${d} 평지`,
+      { type: 'spotted', rise: 0 },
+      enterSight(d),
+    ]),
+    ...DIRECTIONS.map((d): [string, object, Played] => [
+      `${d} 높은 칸에서`,
+      { type: 'spotted', rise: 1 },
+      enterSight(d, { heights: raised(enterSight(d).prev.player) }),
+    ]),
+    ['물건을 밀며', { type: 'pushed' }, enterSight('up', {}, { boxes: [p(3, 2)] })],
+    ...DIRECTIONS.map((d): [string, object, Played] => [
+      `${d} 밝아지는`,
+      { type: 'spotted', via: [], rise: 0 },
+      throwBeside(d),
+    ]),
+    [
+      '밝아지는 수에 들어왔던 칸으로 가며',
+      { via: [p(3, 2)] },
+      leaveSight({ heights: raised(p(4, 3), p(4, 1)) }),
+    ],
+    [
+      '밝아지는 수에 해골을 밀며',
+      { type: 'skullPushed', spotted: true },
+      throwBeside('down', {}, { skulls: [p(3, 3)] }),
+    ],
+    [
+      '밝아지는 수에 상자를 밀며',
+      { type: 'boxShoved', result: 'slid' },
+      throwBeside('down', {}, { boxes: [p(3, 3)] }),
+    ],
+    [
+      '밝아지는 수에 뒤가 막힌 상자를 옆으로 튕기며',
+      { type: 'boxShoved', to: p(2, 3) },
+      throwInto('down', 'right', 'boxes'),
+    ],
+    [
+      '밝아지는 수에 뒤가 막힌 해골을 옆으로 튕기며',
+      { type: 'skullPushed', to: p(4, 3), spotted: true },
+      throwInto('down', 'left', 'skulls'),
+    ],
+    ['구덩이를 메워 온 칸에서 또 튕기며', { type: 'spotted', via: [p(5, 2)] }, slipping()],
+    ...BACKS.flatMap(([walk, heading]) =>
+      [1, 3].flatMap((cells) =>
+        [0, 1, 2].map((level): [string, object, Played] => [
+          `${walk} 길을 ${cells}칸 되짚어 높이 ${level}의 ${heading} 옆으로`,
+          { type: 'spotted', rise: level - 1 },
+          throwBack(walk, heading, cells, level),
+        ]),
+      ),
+    ),
+    [
+      '튕겨 나온 뒤 터지는',
+      { type: 'blasted' },
+      enterSight('up', { fire }, { burning: [p(5, 3)], kegs }),
+    ],
+  ]
+
+  const framesOf = ({ prev, game, events }: Played) => {
+    const count = Math.ceil(durationOf(events) / 0.004)
+    return Array.from({ length: count + 1 }, (_, i) => playerFrame(prev, game, events, i / count))
+  }
+
+  it.each(CASES)('%s 수의 큐브는 온 칸에서 끝 칸까지 끊기지 않고 간다', (_, happened, played) => {
+    const frames = framesOf(played)
+    const spots = frames.map(({ x, y, level, lift }) => [
+      (x - y) * 52,
+      (x + y) * 26 - level * TILE.layer - lift,
+    ])
+
+    expect(played.events).toContainEqual(expect.objectContaining(happened))
+    expect(frames[0]).toMatchObject(played.prev.player)
+    expect(frames.at(-1)).toMatchObject(played.game.player)
+    for (let i = 1; i < spots.length; i += 1) {
+      const [a, b] = [spots[i - 1], spots[i]]
+      expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeLessThan(5)
+    }
+  })
+
+  it.each(BACKS)(
+    '%s 길을 되짚어 %s 옆으로 가는 큐브는 비스듬히 가지 않고 멈추지 않는다',
+    (...way) => {
+      for (const cells of [1, 3]) {
+        const { prev, game, events } = throwBack(...way, cells)
+        const { from, to } = throwOf(events)!
+        const total = durationOf(events)
+        const at = (s: number) => playerFrame(prev, game, events, s / total)
+
+        for (let s = from + 0.05; s < to - 0.05; s += 0.01) {
+          const [a, b] = [at(s), at(s + 0.01)]
+          expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThan(0.015)
+          expect(Math.min(Math.abs(b.x % 1), Math.abs(b.y % 1))).toBeCloseTo(0)
+        }
+      }
+    },
+  )
+
+  it('다 들어선 뒤 잠깐 멈췄다 튕겨 나온다', () => {
+    const { prev, game, events } = enterSight('up')
+    const { from, to } = throwOf(events)!
+    const at = (s: number) => playerFrame(prev, game, events, s / durationOf(events))
+
+    expect(at(0.12).y).toBeCloseTo(2.5)
+    for (const s of [0.24, from - 0.001]) expect(at(s).y).toBeCloseTo(2)
+    expect(at((from + to) / 2).y).toBeCloseTo(2.5)
+  })
+
+  it('튕겨 나온 뒤 터지는 화약통에는 온 칸에서 밀려난다', () => {
+    const { prev, game, events } = enterSight('up', { fire }, { burning: [p(5, 3)], kegs })
+    const { to } = throwOf(events)!
+    const at = (s: number) => playerFrame(prev, game, events, s / durationOf(events))
+
+    expect(events.some((e) => e.type === 'blasted')).toBe(true)
+    expect(at(to)).toMatchObject({ ...p(3, 3), level: 1 })
+    expect(game.player).toEqual(p(2, 3))
   })
 })

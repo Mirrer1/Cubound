@@ -3,15 +3,19 @@ import { describe, expect, it } from 'vitest'
 import {
   barFloats,
   deadEnds,
+  detoursOn,
+  eyeDetours,
+  eyeStrays,
   filledFloods,
   floodBlocks,
+  hookBounces,
   kegBlocks,
   solutionCount,
   statesWithin,
   tideTraps,
 } from './searchStats'
 import { moveLimit, solve } from './solver'
-import type { Stage } from './types'
+import type { Direction, Stage } from './types'
 
 const STAGE: Stage = {
   version: 1,
@@ -183,6 +187,75 @@ describe('barFloats', () => {
 
   it('두 칸 구덩이 다리는 0', () => {
     expect(barFloats(BAR)).toEqual({ status: 'ok', count: 0 })
+  })
+})
+
+// 눈 (0,1)이 오른쪽으로 보는 가운뎃줄, 위아래 줄이 다 비면 늘 들어온 칸으로 돌아가는 판
+const EYE: Stage = {
+  version: 1,
+  id: '24-1',
+  heights: [
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+    [0, 0, 0, 0],
+  ],
+  start: { x: 0, y: 2 },
+  goal: { x: 0, y: 0 },
+  entities: [{ type: 'eye', x: 0, y: 1, dir: 'right' }],
+}
+
+describe('eyeStrays', () => {
+  it('들어온 칸이 비어 있으면 0', () => {
+    expect(eyeStrays(EYE)).toEqual({ status: 'ok', count: 0 })
+  })
+
+  it('들어온 칸이 무너지고 그 양옆이 없어 엉뚱한 칸으로 간 이동을 센다', () => {
+    const heights = [[0, 0, 1, 1], ...EYE.heights.slice(1)]
+    const result = eyeStrays({ ...EYE, heights, cracks: ['....', '....', '..11'] })
+
+    expect(result.status === 'ok' && result.count > 0).toBe(true)
+  })
+
+  it('도는 눈이 새로 본 큐브가 바로 옆으로 비켜나는 수는 세지 않는다', () => {
+    expect(eyeStrays({ ...EYE, rules: { turn: true } })).toEqual({ status: 'ok', count: 0 })
+  })
+})
+
+describe('양옆 칸이 막혀 온 길을 되짚어 나온 이동', () => {
+  const WALLED: Stage = { ...EYE, heights: [[0, 0, 1, 0], EYE.heights[1], [0, 0, 1, 0]] }
+
+  it('eyeDetours는 닿을 수 있는 모든 상태에서 센다', () => {
+    const result = eyeDetours(WALLED)
+
+    expect(result.status === 'ok' && result.count > 0).toBe(true)
+    expect(eyeDetours(EYE)).toEqual({ status: 'ok', count: 0 })
+  })
+
+  it('detoursOn은 그 길에서만 센다', () => {
+    // (1,2)에서 들어와 어둠 마지막 수에 (2,1)에서 들키는 길
+    const caught: Direction[] = ['right', 'up', 'left', 'right', 'left', 'right', 'up', 'right']
+
+    expect(detoursOn(WALLED, caught)).toBe(1)
+    expect(detoursOn(WALLED, caught.slice(0, -1))).toBe(0)
+    expect(detoursOn(EYE, caught)).toBe(0)
+  })
+})
+
+describe('hookBounces', () => {
+  const hooked = (y: number): Stage => ({
+    ...EYE,
+    heights: [...EYE.heights, [0, 0, 0, 0]],
+    entities: [...EYE.entities, { type: 'hook', x: 2, y }],
+  })
+
+  it('튕겨 나와 갈고리 칸에 선 이동을 센다', () => {
+    const result = hookBounces(hooked(2))
+
+    expect(result.status === 'ok' && result.count > 0).toBe(true)
+  })
+
+  it('눈앞 길에서 떨어진 갈고리는 0', () => {
+    expect(hookBounces(hooked(3))).toEqual({ status: 'ok', count: 0 })
   })
 })
 

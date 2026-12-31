@@ -1,19 +1,29 @@
 import type { Bar, Crack, Entity, GameState, Point, Stage } from '../types'
-import { barAt, barCells, hasBox, isFrozen, isIced, isOpenWater, isWater, same } from './cellRule'
+import {
+  barAt,
+  barCells,
+  hasBox,
+  isFrozen,
+  isIced,
+  isOpenWater,
+  isSolid,
+  isWater,
+  same,
+} from './cellRule'
 import { FLAME, readSparks } from './fireRule'
 import { shadowFloor } from './shadowRule'
 import { waterLevel } from './sluiceRule'
 import { isLiftRaised } from './switchRule'
-import { isPost, posts } from './tetherRule'
+import { posts } from './tetherRule'
 import { tramLevelAt, trams } from './tramRule'
 import { vines } from './vineRule'
 
 type Lift = Extract<Entity, { type: 'lift' }>
 
-// 필드 밖과 말뚝 칸은 undefined, 바닥 없는 칸은 -1, 물 칸은 뜬 상자 바닥 높이, 언 칸은 물가 땅 높이, 움직이는 발판이 선 칸은 발판 높이, 올라간 엘리베이터 발판은 한 층 위
+// 필드 밖과 말뚝과 눈 칸은 undefined, 바닥 없는 칸은 -1, 물 칸은 뜬 상자 바닥 높이, 언 칸은 물가 땅 높이, 움직이는 발판이 선 칸은 발판 높이, 올라간 엘리베이터 발판은 한 층 위
 export const groundHeight = (state: GameState, p: Point): number | undefined => {
   const h = state.heights[p.y]?.[p.x]
-  if (h === undefined || isPost(state.stage, p)) return undefined
+  if (h === undefined || isSolid(state.stage, p)) return undefined
   const bridge = h < 0 ? shadowFloor(state, p) : null
   if (bridge !== null) return bridge
   if (isWater(state, p)) {

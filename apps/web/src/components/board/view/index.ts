@@ -204,6 +204,7 @@ export {
   barCuts,
   barPieces,
   barTone,
+  barTop,
   flatLook,
   footprintCells,
   frontCell,
@@ -247,6 +248,19 @@ export {
   skullFill,
   skullShape,
 } from './skullView'
+export {
+  EYE,
+  EYE_LOOP,
+  EYE_MS,
+  FLASH,
+  SIGHT,
+  SIGHT_RAMPS,
+  type SightName,
+  eyeBall,
+  eyePlate,
+  irisPaints,
+  sightsOf,
+} from './eyeView'
 export {
   HOOK,
   HOOK_PLATE,

@@ -1,7 +1,7 @@
 import { AIM } from '../view'
 import { type HookedEvent, hookTimes } from './hookTimeFrame'
 import { createState, move } from '@/game/rules'
-import type { Direction, GameState, Point, Stage } from '@/game/types'
+import type { Bar, Direction, Entity, GameState, Point, Stage } from '@/game/types'
 
 export const STAGE: Stage = {
   version: 1,
@@ -446,6 +446,199 @@ export const SKULL_STAGE: Stage = {
   start: { x: 0, y: 1 },
   goal: { x: 0, y: 0 },
   entities: [{ type: 'skull', x: 4, y: 1 }],
+}
+
+// 눈이 가운뎃줄을 오른쪽 끝까지 보고 큐브가 그 아랫줄에 선 판
+export const EYE_STAGE: Stage = {
+  version: 1,
+  id: '24-1',
+  heights: Array.from({ length: 5 }, () => [1, 1, 1, 1, 1, 1, 1]),
+  start: { x: 3, y: 3 },
+  goal: { x: 0, y: 4 },
+  entities: [{ type: 'eye', x: 0, y: 2, dir: 'right' }],
+}
+
+// 밝을 때 direction 쪽으로 (3, 2) 시선에 들었다 튕겨 나오는 수, 가로로 드는 판의 눈은 세로 방향
+export const enterSight = (
+  direction: Direction,
+  { entities = [], ...stage }: Partial<Stage> = {},
+  state: Partial<GameState> = {},
+) => {
+  const { u, v } = AIM[direction]
+  const eye: Entity =
+    u === 0 ? { type: 'eye', x: 0, y: 2, dir: 'right' } : { type: 'eye', x: 3, y: 0, dir: 'down' }
+  const prev = {
+    ...createState({ ...EYE_STAGE, ...stage, entities: [eye, ...entities] }),
+    player: { x: 3 - u, y: 2 - v },
+    ...state,
+  }
+  const { state: game, events } = move(prev, direction)
+  return { prev, game, events }
+}
+
+// 어두울 때 위로 (3, 2)에 들어 오른쪽으로 걷다가 밝아져 튕겨 나오는 수
+export const leaveSight = (
+  { entities = [], ...stage }: Partial<Stage> = {},
+  state: Partial<GameState> = {},
+) => {
+  const board = { ...EYE_STAGE, ...stage, entities: [...EYE_STAGE.entities, ...entities] }
+  return lastMove(board, ['up', 'right'], { ...createState(board), moves: 6, ...state })
+}
+
+const backOf = (heading: Direction) =>
+  (Object.keys(AIM) as Direction[]).find(
+    (d) => AIM[d].u === -AIM[heading].u && AIM[d].v === -AIM[heading].v,
+  )
+
+// 어둠 마지막 수에 시선을 따라 spot으로 걸어 들켜 heading 쪽 옆 칸으로 튕겨 나오는 수
+export const throwBeside = (
+  heading: Direction,
+  stage: Partial<Stage> = {},
+  state: Partial<GameState> = {},
+  spot = { x: 3, y: 2 },
+) => {
+  const { u, v } = AIM[heading]
+  const [eye, walk]: [Entity, Direction] =
+    u === 0
+      ? [{ type: 'eye', x: 0, y: spot.y, dir: 'right' }, 'right']
+      : [{ type: 'eye', x: spot.x, y: 0, dir: 'down' }, 'down']
+  const player = u === 0 ? { ...spot, x: spot.x - 1 } : { ...spot, y: spot.y - 1 }
+  const prev = {
+    ...createState({ ...EYE_STAGE, entities: [eye], ...stage }),
+    moves: 7,
+    player,
+    entry: { x: player.x + u, y: player.y + v, direction: backOf(heading) },
+    ...state,
+  }
+  const { state: game, events } = move(prev, walk)
+  return { prev, game, events }
+}
+
+// 어둠 마지막 수에 walk 쪽 시선을 따라 들어와 양옆이 막힌 칸에서 들켜 cells칸 되짚은 뒤 heading 쪽으로 나오는 수
+// level은 나온 칸 높이
+export const throwBack = (
+  walk: Direction,
+  heading: Direction,
+  cells = 1,
+  level = 1,
+  entities: Entity[] = [],
+) => {
+  const [along, side] = [AIM[walk], AIM[heading]]
+  const at = (ahead: number, aside: number): Point => ({
+    x: 4 + along.u * ahead + side.u * aside,
+    y: 4 + along.v * ahead + side.v * aside,
+  })
+  const heights = Array.from({ length: 9 }, () => Array<number>(9).fill(1))
+  for (let i = -1; i <= cells; i += 1) {
+    for (const { x, y } of [at(-i, 1), at(-i, -1)]) heights[y][x] = 3
+  }
+  const end = at(-cells, 1)
+  heights[end.y][end.x] = level
+  const eye: Entity = { type: 'eye', ...at(-4, 0), dir: walk }
+  const stage = { ...EYE_STAGE, heights, goal: { x: 0, y: 8 }, entities: [eye, ...entities] }
+  const prev = {
+    ...createState(stage),
+    moves: 7,
+    player: at(-1, 0),
+    entry: { ...end, direction: backOf(heading) },
+  }
+  const { state: game, events } = move(prev, walk)
+  return { prev, game, events, at }
+}
+
+// 되짚어 나오는 여덟 방향, 시선을 따라 걸은 쪽과 튕겨 나오는 쪽
+export const BACKS = (['right', 'left', 'down', 'up'] as const).flatMap((walk) =>
+  (AIM[walk].u === 0 ? (['right', 'left'] as const) : (['down', 'up'] as const)).map(
+    (heading) => [walk, heading] as const,
+  ),
+)
+
+export type ShoveWay = 'back' | 'right' | 'left'
+
+// 옆 칸의 상자나 해골이나 화약통을 밀며 heading 쪽으로 튕겨 나오는 수, 옆으로 가는 판은 앞선 차례의 칸이 벽
+// level은 밀린 것이 갈 칸 높이, back은 양옆이 막힌 칸에서 들켜 되짚는 칸 수, land는 옆 칸 높이
+export const throwInto = (
+  heading: Direction,
+  way: ShoveWay,
+  kind: 'boxes' | 'skulls' | 'kegs',
+  level = 1,
+  back = 0,
+  land = 1,
+) => {
+  const { u, v } = AIM[heading]
+  const at = (ahead: number, side: number): Point => ({
+    x: 3 + u * ahead - v * side,
+    y: 2 + v * ahead + u * side,
+  })
+  const ways: [ShoveWay, Point][] = [
+    ['back', at(2, 0)],
+    ['right', at(1, 1)],
+    ['left', at(1, -1)],
+  ]
+  const order = ways.findIndex(([name]) => name === way)
+  const [start, end] = [at(1, 0), ways[order][1]]
+  const lane = { x: Math.abs(v), y: Math.abs(u) }
+  const beyond = (p: Point, cells: number) => ({ x: p.x + lane.x * cells, y: p.y + lane.y * cells })
+  const walls = Array.from({ length: back }, (_, i) =>
+    [start, at(-1, 0)].map((side) => beyond(side, i + 1)),
+  ).flat()
+  const entry = { ...beyond(start, -1), direction: backOf(heading) }
+  const heights = EYE_STAGE.heights.map((row, y) =>
+    row.map((h, x) => {
+      const isAt = (p: Point) => p.x === x && p.y === y
+      const i = ways.findIndex(([, p]) => isAt(p))
+      if (walls.some(isAt)) return 3
+      if (isAt(start)) return land
+      if (i >= 0 && i < order) return land + 1
+      return i === order ? level : h
+    }),
+  )
+  // 되짚는 수의 해골은 한 칸 뒤에서 걸어온 자리
+  const stood = kind === 'skulls' && back > 0 ? at(2, 0) : start
+  const thing = kind === 'kegs' ? { ...stood, fuse: false, lit: 0 } : stood
+  const spot = beyond(at(0, 0), back)
+  return { ...throwBeside(heading, { heights }, { [kind]: [thing], entry }, spot), start, end }
+}
+
+// 되짚어 나오며 밀 수 있는 쪽, 막힌 칸이 아닌 옆
+export const backWays = (heading: Direction): ShoveWay[] => [
+  'back',
+  heading === 'down' || heading === 'left' ? 'right' : 'left',
+]
+
+export type BarLie = 'along' | 'right' | 'left'
+
+// 옆 칸에 한 끝이 놓인 막대를 밀며 heading 쪽으로 튕겨 나오는 수, lie는 다른 끝이 놓인 쪽
+export const throwAtBar = (
+  heading: Direction,
+  lie: BarLie,
+  stage: Partial<Stage> = {},
+  state: Partial<GameState> = {},
+) => {
+  const { u, v } = AIM[heading]
+  const spot = { x: 4, y: 4 }
+  const at = (ahead: number, side: number): Point => ({
+    x: spot.x + u * ahead - v * side,
+    y: spot.y + v * ahead + u * side,
+  })
+  const start = at(1, 0)
+  const other = { along: at(2, 0), right: at(1, 1), left: at(1, -1) }[lie]
+  const [tail, head] = [start, other].sort((a, b) => a.x + a.y - b.x - b.y)
+  const bar: Bar = {
+    ...tail,
+    dir: head.x > tail.x ? 'right' : 'down',
+    length: 2,
+    level: 1,
+    heat: null,
+  }
+  const heights = Array.from({ length: 9 }, () => Array<number>(9).fill(1))
+  const played = throwBeside(
+    heading,
+    { heights, goal: { x: 0, y: 8 }, ...stage },
+    { bars: [bar], ...state },
+    spot,
+  )
+  return { ...played, at, start, other }
 }
 
 // 가운데 (6, 6)에 갈고리가 놓인 넓은 판, 스테이지 번호가 없어 어둠 제외

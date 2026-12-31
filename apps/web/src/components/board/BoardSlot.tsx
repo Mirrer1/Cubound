@@ -12,6 +12,7 @@ import BoardKeg from './BoardKeg'
 import BoardLadder from './BoardLadder'
 import BoardNight from './BoardNight'
 import BoardShadow from './BoardShadow'
+import BoardSight from './BoardSight'
 import BoardSkull from './BoardSkull'
 import BoardSluice from './BoardSluice'
 import BoardTram from './BoardTram'
@@ -84,6 +85,7 @@ const BoardSlot = ({
             parity={bridge.parity}
             shown={shownBridge}
             lit={slot.bridgeLit}
+            seen={slot.bridgeSeen}
             under={layer === 'bridge' ? under : ''}
             cut={layer === 'bridge' ? cut : ''}
             id={cell.key}
@@ -125,6 +127,7 @@ const BoardSlot = ({
             parity={bridge.parity}
             shown={shownBridge}
             lit={slot.bridgeLit}
+            seen={slot.bridgeSeen}
             under={layer === 'bridge' ? under : ''}
             cut={layer === 'bridge' ? cut : ''}
             id={cell.key}
@@ -177,6 +180,12 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
     frame.dragCovers.find((cover) => same(cover.to, to))?.opacity ?? null
   const { hook } = scene
   const hookDim = (at: Point) => (night && hook ? litBetween(night.veilOf, at, hook.level) : null)
+  const bars = over.bars.map(({ ends, tips, level, fall, ...bar }) => ({
+    bar,
+    y: cell.y - level * TILE.layer,
+    dim: night ? Math.min(...barVeils(night, ends, Math.round(level), fall)) : null,
+    fade: night ? barFade(night, ends, tips, Math.round(level), fall) : null,
+  }))
   const drawHook = (parts: HookPart[] = []) =>
     hook &&
     parts.map((piece, i) =>
@@ -201,8 +210,31 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
       ),
     )
 
+  const cube = (
+    <>
+      <BoardCube scene={scene} drawCube={over.drawCube} lean={cubeLean} leanRef={leanLoop} />
+      {dark && !scene.dropping && over.drawCube && playerCover && (
+        // 내려앉은 칸에 걸친 큐브처럼 큐브 그림이 잘리면 덮개도 같은 선에서 자름
+        // 안 자르면 앞 칸에 가려진 큐브 아랫부분 모양대로 앞 칸 위에 어두운 조각이 보였음(21-1 22수)
+        <g clipPath={scene.cubeClip ? 'url(#crack-cube-clip)' : undefined}>
+          <g transform={scene.cubeSquash || undefined}>
+            <path
+              // 점에 맞춰 자르면 움직이는 동안 큐브 테두리가 새었다 말았다 번쩍임
+              d={playerCover.d}
+              style={{
+                fill: 'var(--color-night)',
+                fillOpacity: `calc(var(--veil) * ${playerCover.opacity})`,
+              }}
+            />
+          </g>
+        </g>
+      )}
+    </>
+  )
+
   return (
     <>
+      {scene.cube.under && cube}
       {sinkingBox && (
         // 떨어지는 상자도 다리 위에 있던 때처럼 덮개 대신 색을 직접 어둡게, 바뀌는 순간 모양이 이어짐
         <g>
@@ -225,13 +257,13 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
         </clipPath>
       )}
       <g clipPath={over.barClip ? `url(#crack-bar-clip-${cell.p.x}-${cell.p.y})` : undefined}>
-        {over.bars.map(({ ends, tips, level, fall, ...bar }, i) => (
+        {bars.map(({ bar, y, dim, fade }, i) => (
           <g key={i}>
-            <BoardBar
-              {...bar}
-              dim={night ? Math.min(...barVeils(night, ends, Math.round(level), fall)) : null}
-              fade={night ? barFade(night, ends, tips, Math.round(level), fall) : null}
-            />
+            <BoardBar {...bar} dim={dim} fade={fade}>
+              {cell.bare && look.eye.floor && (
+                <BoardSight x={cell.x} y={y} dim={dim} {...look.eye} />
+              )}
+            </BoardBar>
           </g>
         ))}
       </g>
@@ -405,23 +437,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
           )}
         </g>
       )}
-      <BoardCube scene={scene} drawCube={over.drawCube} lean={cubeLean} leanRef={leanLoop} />
-      {dark && !scene.dropping && over.drawCube && playerCover && (
-        // 내려앉은 칸에 걸친 큐브처럼 큐브 그림이 잘리면 덮개도 같은 선에서 자름
-        // 안 자르면 앞 칸에 가려진 큐브 아랫부분 모양대로 앞 칸 위에 어두운 조각이 보였음(21-1 22수)
-        <g clipPath={scene.cubeClip ? 'url(#crack-cube-clip)' : undefined}>
-          <g transform={scene.cubeSquash || undefined}>
-            <path
-              // 점에 맞춰 자르면 움직이는 동안 큐브 테두리가 새었다 말았다 번쩍임
-              d={playerCover.d}
-              style={{
-                fill: 'var(--color-night)',
-                fillOpacity: `calc(var(--veil) * ${playerCover.opacity})`,
-              }}
-            />
-          </g>
-        </g>
-      )}
+      {!scene.cube.under && cube}
       {drawHook(over.hook?.over)}
       {leaningOf(slot.ladderOver).map(({ direction, opacity }) => (
         <g key={`ladder-${direction}`} opacity={opacity}>

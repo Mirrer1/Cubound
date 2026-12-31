@@ -18,6 +18,7 @@ const ENTITY_TYPES = [
   'bar',
   'skull',
   'hook',
+  'eye',
 ]
 
 export const checkEntities = ({

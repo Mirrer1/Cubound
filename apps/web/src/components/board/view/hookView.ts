@@ -3,7 +3,7 @@ import { isoEllipse } from './kegView'
 import { blend, shade } from './shadeView'
 import { TILE, blockFaces } from '@/game/iso'
 
-type Vec = [number, number]
+export type Vec = [number, number]
 export type Spot3 = [number, number, number] // u, v 칸과 z px
 
 export const HOOK = {
@@ -34,7 +34,7 @@ const polar = (deg: number): Vec => {
 
 const go = ([x, y]: Vec, [dx, dy]: Vec, by: number): Vec => [x + dx * by, y + dy * by]
 const gap = ([ax, ay]: Vec, [bx, by]: Vec) => Math.hypot(bx - ax, by - ay)
-const screen = ([u, v, z]: Spot3): Vec => [(u - v) * HW, (u + v) * HH - z]
+export const screen = ([u, v, z]: Spot3): Vec => [(u - v) * HW, (u + v) * HH - z]
 const toward = (a: Vec, b: Vec): Vec => {
   const d = gap(a, b)
   return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
@@ -144,6 +144,7 @@ export interface HookPaint {
   d: string
   tone: string
   sealed?: boolean // 맞닿은 면 사이로 뒤가 비치지 않게 메우는 제 색 테두리
+  opacity?: number
 }
 
 const IRON_TONE = {
@@ -178,7 +179,7 @@ const area = (list: Vec[]) =>
   }, 0)
 
 // 감김 방향을 맞춘 다각형, 같은 색 조각을 한 경로로 묶을 때 겹친 곳이 비는 문제 방지
-const polygon = (list: Vec[]) => {
+export const polygon = (list: Vec[]) => {
   const ordered = area(list) < 0 ? list.toReversed() : list
   return `M${ordered.map(([x, y]) => `${round(x)},${round(y)}`).join(' ')}Z`
 }

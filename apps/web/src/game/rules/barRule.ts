@@ -90,13 +90,8 @@ const placeBar = (state: GameState, index: number, moved: Bar): Placed | null =>
   }
 }
 
-// 길이 방향은 한 칸, 옆에서 민 끝은 반대쪽 끝이 축인 90도, 가운데는 밀기 불가
-export const pushBar = (
-  state: GameState,
-  index: number,
-  cell: Point,
-  direction: Direction,
-): MoveResult | null => {
+// 큐브는 제자리인 막대 옮기기, 길이 방향은 한 칸, 옆에서 민 끝은 반대쪽 끝이 축인 90도, 가운데는 밀기 불가
+export const shoveBar = (state: GameState, index: number, cell: Point, direction: Direction) => {
   const bar = state.bars[index]
   const cells = barCells(bar)
   const tail = cells[0]
@@ -121,16 +116,36 @@ export const pushBar = (
 
   if (!swept.every((c) => sweepable(state, c, bar.level))) return null
   const placed = placeBar(state, index, moved)
-  if (!placed) return null
+  return (
+    placed && {
+      state: placed.state,
+      event: {
+        type: 'barPushed' as const,
+        bar: index,
+        from: bar,
+        to: placed.to,
+        pivot,
+        ...placed.marks,
+      },
+    }
+  )
+}
 
-  const next: GameState = { ...placed.state, pushes: state.pushes + 1 }
+export const pushBar = (
+  state: GameState,
+  index: number,
+  cell: Point,
+  direction: Direction,
+): MoveResult | null => {
+  const shoved = shoveBar(state, index, cell, direction)
+  if (!shoved) return null
+
+  const next: GameState = { ...shoved.state, pushes: state.pushes + 1 }
   // 구덩이 위로 내민 끝은 큐브가 따라 들어갈 바닥이 없어 밀기 불가
   const floor = floorAt(next, cell)
   if (floor === null) return null
 
-  return walk(next, cell, floor, direction, [
-    { type: 'barPushed', bar: index, from: bar, to: placed.to, pivot, ...placed.marks },
-  ])
+  return walk(next, cell, floor, direction, [shoved.event])
 }
 
 // 끌려오는 막대가 지나는 칸, 구덩이와 낮은 칸과 사다리와 다리는 통과

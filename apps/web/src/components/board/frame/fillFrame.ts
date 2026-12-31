@@ -37,11 +37,18 @@ export const fillingCellKey = (
     : null
 }
 
-// 상자가 내려앉는 동안의 메우는 칸, 옆 구덩이가 이 칸 쪽 벽을 바닥보다 먼저 세우는 것 방지
-export const landingCellKey = (box: Point | null, events: GameEvent[]) => {
-  const filling = box ? events.find((e) => e.type === 'pushed' && e.result === 'filled') : undefined
-  return filling?.type === 'pushed' ? `${filling.to.x}-${filling.to.y}` : null
-}
+// 상자가 내려앉는 동안의 메우는 칸들, 옆 구덩이가 이 칸 쪽 벽을 바닥보다 먼저 세우는 것 방지
+export const landingKeys = (
+  boxes: Record<'pushed' | 'boxShoved', Point | null>, // 밀린 까닭마다 움직이는 중인 상자
+  events: GameEvent[],
+) =>
+  events
+    .flatMap((e) =>
+      (e.type === 'pushed' || e.type === 'boxShoved') && e.result === 'filled' && boxes[e.type]
+        ? [`${e.to.x}-${e.to.y}`]
+        : [],
+    )
+    .join(' ')
 
 // 큐브가 민 상자로 메운 칸까지 담은 높이, 그 뒤에 나가는 갈고리가 보는 바닥
 export const laidHeights = (before: number[][], now: number[][], events: GameEvent[]) => {

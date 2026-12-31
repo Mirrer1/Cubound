@@ -94,6 +94,7 @@
   --color-amb-crow-far: #3c3646;
   --color-amb-crow-shadow: #000000;
   --color-night: #000000;
+  --color-night-focus: #19181e;
   --color-shadow-bridge: #7a6ea8;
   --color-shadow-bridge-side: #5f5683;
   /* 해골 머리 세 면, 턱 세 면, 눈구멍, 어둠 속 눈 점, 붙잡힌 큐브가 물드는 보라 */
@@ -141,6 +142,12 @@
   --color-chain: #6a7077;
   --color-chain-dim: #5d636a;
   --color-chain-low: #3a3e44;
+  /* 눈 홍채 바깥에서 동공까지, 반짝임, 시선 그늘과 감은 눈 금은 홍채 바깥 색 */
+  --color-eye-rim: #5a1530;
+  --color-eye-iris: #8e2450;
+  --color-eye-core: #d0487a;
+  --color-eye-pupil: #160c14;
+  --color-eye-glint: #fbf4f8;
   --color-stove-top: #a9a39b;
   --color-stove-bed: #cfc8bf;
   --color-stove-left: #7d776f;
@@ -755,7 +762,12 @@ section[data-night-stage] header button {
 section[data-night='dark'] {
   border-color: var(--color-night);
   --guide-scrim: transparent;
-  --guide-wash: color-mix(in srgb, var(--color-base-bg) 18%, transparent);
+  --guide-wash: var(--color-night-focus);
+}
+
+/* 대상보다 어두운 곳만 밝히는 가이드 영역, 어둠이 걷히는 동안에도 판 밝기 유지 */
+section[data-night-stage] [data-guide-wash] {
+  mix-blend-mode: lighten;
 }
 
 section[data-night='dark'] header {

@@ -3,7 +3,7 @@ import { type MouseEvent, type RefObject, useCallback, useEffect, useRef, useSta
 
 import Button from '@/components/ui/Button'
 import ChevronIcon from '@/components/ui/icons/ChevronIcon'
-import { type SelectGuide, guideRun } from '@/game/selectGuide'
+import type { SelectGuide } from '@/game/selectGuide'
 import type { Guide } from '@/game/types'
 import { useFocusTrap } from '@/hooks/useFocusTrap'
 import { guideText, text } from '@/i18n'
@@ -99,6 +99,14 @@ const besideSpot = (
 const sameHole = (a: Hole, b: Hole) =>
   a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height
 
+const sameArea = (a: Hole[], b: Hole[]) =>
+  a.length === b.length &&
+  a.every(({ left, top, width, height }, i) =>
+    [left - b[i].left, top - b[i].top, width - b[i].width, height - b[i].height].every(
+      (d) => Math.abs(d) < 1,
+    ),
+  )
+
 // 여러 구멍을 다 담는 범위, 카드 자리를 정하는 기준
 const spanOf = (holes: Hole[]) => {
   const left = Math.min(...holes.map((h) => h.left))
@@ -160,7 +168,7 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
     holes: Hole[]
     place: Place
     spot: { left: number; top: number } | null // beside 카드의 자리
-    run: number // 잰 단계 묶음
+    run: number // 영역이 바뀔 때마다 느는 번호
     ready: boolean // 대상이 멈춰 영역과 카드를 켤 때
   } | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
@@ -168,20 +176,22 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
   // 카드가 다시 그려지는 동안에도 자리 계산에 쓰는 마지막 카드 크기
   const cardSize = useRef({ width: 0, height: 0 })
   const placeRef = useRef<Place>(undefined)
+  // 단계가 넘어가도 이어지는 영역, placedFor는 카드 자리를 정한 화면 크기
+  const area = useRef({ holes: [] as Hole[], run: 0, ready: false, placedFor: '' })
   const reduced = useReducedMotion()
   const language = useSettingsStore((s) => s.language)
   const guide = guides[step]
   const targetName = typeof guide.target === 'string' ? guide.target : 'cell'
   // 판 위 칸을 감싸는 대상, 갑문 두 웅덩이 포함
   const onBoard = targetName === 'cell' || targetName === 'lock'
-  const run = guideRun(guides, step)
+  const run = measured?.run ?? 0
   const isLast = step === guides.length - 1
   const holes = measured?.holes ?? []
   const place = measured?.place ?? 'bottom'
   const spot = measured?.spot ?? null
   const placeStyle = spot ? { left: spot.left, top: spot.top } : undefined
   const speed = reduced ? 0.35 : 1
-  const ready = measured?.run === run && measured.ready
+  const ready = measured?.ready ?? false
   const holeRects = holes.map(rectOf)
 
   // 단계마다 다시 그려지는 카드의 넘기기 버튼 포커스
@@ -200,11 +210,9 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
   // 카메라 이동과 화면 크기 변화로 움직이는 대상, 매 프레임 재는 실제 위치
   useEffect(() => {
     let frame = 0
-    // 한 단계에 한 번 정하는 카드 자리, 나타나며 움직이는 대상 탓의 오락가락 방지
-    let placedFor = ''
+    let isFirst = true
     let anchor: Hole[] = []
     let changedAt = performance.now()
-    let stepReady = false
     const measure = () => {
       const container = containerRef.current
       const found = container
@@ -216,18 +224,29 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
             }))
             .filter(({ r }) => r.width > 0)
         : []
-      if (container && found.length > 0) {
-        const base = container.getBoundingClientRect()
-        const next = found.map(({ r, pad }) => {
-          const padding = onBoard ? 0 : pad
-          return {
-            left: r.left - base.left - container.clientLeft - padding,
-            top: r.top - base.top - container.clientTop - padding,
-            width: r.width + padding * 2,
-            height: r.height + padding * 2,
-            borderRadius: Math.round(Math.min(onBoard ? 20 : 14, (r.height + padding * 2) * 0.3)),
-          }
-        })
+      const base = container?.getBoundingClientRect()
+      const next =
+        container && base
+          ? found.map(({ r, pad }) => {
+              const padding = onBoard ? 0 : pad
+              return {
+                left: r.left - base.left - container.clientLeft - padding,
+                top: r.top - base.top - container.clientTop - padding,
+                width: r.width + padding * 2,
+                height: r.height + padding * 2,
+                borderRadius: Math.round(
+                  Math.min(onBoard ? 20 : 14, (r.height + padding * 2) * 0.3),
+                ),
+              }
+            })
+          : []
+      // 앞 단계와 같은 영역은 켜진 그대로, 조금이라도 다르면 껐다가 새 자리에서 켜기
+      if (isFirst && !sameArea(area.current.holes, next)) {
+        area.current = { holes: next, run: area.current.run + 1, ready: false, placedFor: '' }
+        setMeasured((prev) => prev && { ...prev, ready: false })
+      }
+      isFirst = false
+      if (container && base && next.length > 0) {
         if (cardRef.current) {
           cardSize.current = {
             width: cardRef.current.offsetWidth,
@@ -247,11 +266,14 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
           anchor = next
           changedAt = now
         }
-        stepReady ||= now - changedAt >= STILL && !container.querySelector('[data-panning]')
-        const nextReady = stepReady
+        area.current.holes = next
+        area.current.ready ||=
+          now - changedAt >= STILL && !container.querySelector('[data-panning]')
+        const { run, ready } = area.current
         const size = `${base.width}x${base.height}`
+        // 한 영역에 한 번 정하는 카드 자리, 나타나며 움직이는 대상 탓의 오락가락 방지
         const nextPlace =
-          placedFor === size && placeRef.current
+          area.current.placedFor === size && placeRef.current
             ? placeRef.current
             : placeFor(
                 next,
@@ -262,7 +284,7 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
                   : { width: CARD_WIDTH, height: CARD_SPACE },
               )
         // 대상이 멈추고 카드 크기를 알 때까지 다시 정함
-        placedFor = stepReady && cardSize.current.height > 0 ? size : ''
+        area.current.placedFor = ready && cardSize.current.height > 0 ? size : ''
         placeRef.current = nextPlace
         const nextSpot =
           nextPlace === 'beside'
@@ -282,22 +304,16 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
           prev.spot?.left === nextSpot?.left &&
           prev.spot?.top === nextSpot?.top &&
           prev.run === run &&
-          prev.ready === nextReady
+          prev.ready === ready
             ? prev
-            : {
-                holes: next,
-                place: nextPlace,
-                spot: nextSpot,
-                run,
-                ready: nextReady,
-              },
+            : { holes: next, place: nextPlace, spot: nextSpot, run, ready },
         )
       }
       frame = requestAnimationFrame(measure)
     }
     frame = requestAnimationFrame(measure)
     return () => cancelAnimationFrame(frame)
-  }, [containerRef, targetName, onBoard, run])
+  }, [containerRef, targetName, onBoard, step])
 
   // Enter와 Space는 다음 단계, Esc는 건너뛰기, 카드 안에 포커스가 있으면 버튼 몫
   useEffect(() => {
@@ -317,50 +333,19 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
   }, [onNext, onSkip])
 
   return (
-    // 나타날 때는 어두운 면만 진해짐, 막 전체 투명도 연출 중 사파리가 영역을 비켜 그리는 탓
-    <motion.div
-      className="absolute inset-0 z-10 cursor-pointer"
-      onClick={onNext}
-      exit={{ opacity: 0, transition: { duration: 0.2 * speed } }}
-    >
+    <>
+      {/* 어두운 판에서 대상 뒤에 깔린 영역, 판과 섞이게 막과 카드 밖에 둔 층 */}
       {holes.length > 0 && (
-        <svg className="pointer-events-none absolute inset-0 size-full">
-          <mask id="guide-holes">
-            <rect width="100%" height="100%" fill="white" />
-            {/* 대상이 바뀌면 앞 영역은 꺼지고 대상이 멈춘 자리에서 새 영역이 켜짐 */}
-            <AnimatePresence>
-              {ready &&
-                holeRects.map((rect, i) => (
-                  <motion.rect
-                    key={`${run}-${i}`}
-                    fill="black"
-                    initial={{ ...rect, opacity: 0 }}
-                    animate={{ ...rect, opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: EXIT * speed } }}
-                    // 움직이는 대상에 바로 붙는 영역, 켜지고 꺼질 때만 부드럽게
-                    transition={{ duration: 0, opacity: { duration: APPEAR * speed } }}
-                  />
-                ))}
-            </AnimatePresence>
-          </mask>
-          <motion.rect
-            width="100%"
-            height="100%"
-            mask="url(#guide-holes)"
-            style={{
-              fill: 'var(--guide-scrim, color-mix(in srgb, var(--color-ink) 55%, transparent))',
-              // 어둠 판에서 가이드를 닫을 때 가림막 색이 밤에서 낮으로 툭 바뀌면 강조 칸만 검게 보임, 판 바탕과 같은 박자로
-              transition: 'fill var(--night-seconds, 0.3s) ease-out',
-            }}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.3 * speed, ease: 'easeOut' }}
-          />
+        <motion.svg
+          data-guide-wash=""
+          className="pointer-events-none absolute inset-0 z-10 size-full"
+          exit={{ opacity: 0, transition: { duration: 0.2 * speed } }}
+        >
           <AnimatePresence>
             {ready &&
               holeRects.map((rect, i) => (
                 <motion.rect
-                  key={`wash-${run}-${i}`}
+                  key={`${run}-${i}`}
                   style={{
                     fill: 'var(--guide-wash, transparent)',
                     transition: 'fill var(--night-seconds, 0.3s) ease-out',
@@ -372,78 +357,120 @@ const GuideOverlay = ({ guides, step, limit, containerRef, onNext, onSkip }: Gui
                 />
               ))}
           </AnimatePresence>
-        </svg>
+        </motion.svg>
       )}
-      {/* 카드는 단계마다 꺼졌다가 새 자리에서 켜짐 */}
-      <AnimatePresence mode="wait">
-        {ready && (
-          <motion.div
-            key={`${step}-${place}`}
-            layout="position"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: { duration: EXIT * speed } }}
-            className={`absolute flex items-center justify-center ${PLACES[place]}`}
-            style={placeStyle}
-            transition={{
-              duration: 0.35 * speed,
-              ease: 'easeInOut',
-              opacity: { duration: APPEAR * speed },
-            }}
-          >
-            <motion.div
-              ref={cardRef}
-              className="flex w-full max-w-[26.25rem] cursor-default flex-col gap-4 rounded-[1.375rem] border border-line bg-base-bg p-6 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.18)] short:gap-3 short:p-4"
-              onClick={stopClick}
-              initial={{ y: 6, scale: 0.98 }}
-              animate={{ y: 0, scale: 1 }}
-              transition={{ duration: APPEAR * speed, ease: 'easeOut' }}
-            >
-              <span className="font-mono text-[0.6875rem] tracking-[0.22em] text-mute">
-                GUIDE {step + 1} / {guides.length}
-              </span>
-              <motion.p
-                key={step}
-                className="min-h-14 text-lg leading-snug break-keep short:min-h-11 short:text-base"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.25 * speed }}
-              >
-                {guideText(language, guide.id, isTouchDevice(), limit)}
-              </motion.p>
-              <div className="flex min-h-14 items-center justify-between">
-                <button
-                  type="button"
-                  className="relative -ml-2 cursor-pointer rounded-lg px-2 py-1 text-sm text-mute transition-soft after:absolute after:-inset-x-1 after:top-1/2 after:h-[max(100%,44px)] after:-translate-y-1/2 hover:bg-hover"
-                  onClick={onSkip}
-                >
-                  {text(language, 'guide.skip')}
-                </button>
-                {isLast ? (
-                  <Button
-                    ref={focusNext}
-                    variant="primary"
-                    className="h-11! rounded-[0.8125rem]! px-6! text-base!"
-                    onClick={onNext}
-                  >
-                    {text(language, 'guide.start')}
-                  </Button>
-                ) : (
-                  <Button
-                    ref={focusNext}
-                    variant="icon"
-                    onClick={onNext}
-                    title={text(language, 'guide.next')}
-                  >
-                    <ChevronIcon className="size-[0.625em] rotate-180" />
-                  </Button>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
+      {/* 나타날 때는 어두운 면만 진해짐, 막 전체 투명도 연출 중 사파리가 영역을 비켜 그리는 탓 */}
+      <motion.div
+        className="absolute inset-0 z-10 cursor-pointer"
+        onClick={onNext}
+        exit={{ opacity: 0, transition: { duration: 0.2 * speed } }}
+      >
+        {holes.length > 0 && (
+          <svg className="pointer-events-none absolute inset-0 size-full">
+            <mask id="guide-holes">
+              <rect width="100%" height="100%" fill="white" />
+              {/* 대상이 바뀌면 앞 영역은 꺼지고 대상이 멈춘 자리에서 새 영역이 켜짐 */}
+              <AnimatePresence>
+                {ready &&
+                  holeRects.map((rect, i) => (
+                    <motion.rect
+                      key={`${run}-${i}`}
+                      fill="black"
+                      initial={{ ...rect, opacity: 0 }}
+                      animate={{ ...rect, opacity: 1 }}
+                      exit={{ opacity: 0, transition: { duration: EXIT * speed } }}
+                      // 움직이는 대상에 바로 붙는 영역, 켜지고 꺼질 때만 부드럽게
+                      transition={{ duration: 0, opacity: { duration: APPEAR * speed } }}
+                    />
+                  ))}
+              </AnimatePresence>
+            </mask>
+            <motion.rect
+              width="100%"
+              height="100%"
+              mask="url(#guide-holes)"
+              style={{
+                fill: 'var(--guide-scrim, color-mix(in srgb, var(--color-ink) 55%, transparent))',
+                // 어둠 판에서 가이드를 닫을 때 가림막 색이 밤에서 낮으로 툭 바뀌면 강조 칸만 검게 보임, 판 바탕과 같은 박자로
+                transition: 'fill var(--night-seconds, 0.3s) ease-out',
+              }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.3 * speed, ease: 'easeOut' }}
+            />
+          </svg>
         )}
-      </AnimatePresence>
-    </motion.div>
+        {/* 카드는 단계마다 꺼졌다가 새 자리에서 켜짐 */}
+        <AnimatePresence mode="wait">
+          {ready && (
+            <motion.div
+              key={`${step}-${place}`}
+              layout="position"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: EXIT * speed } }}
+              className={`absolute flex items-center justify-center ${PLACES[place]}`}
+              style={placeStyle}
+              transition={{
+                duration: 0.35 * speed,
+                ease: 'easeInOut',
+                opacity: { duration: APPEAR * speed },
+              }}
+            >
+              <motion.div
+                ref={cardRef}
+                className="flex w-full max-w-[26.25rem] cursor-default flex-col gap-4 rounded-[1.375rem] border border-line bg-base-bg p-6 shadow-[0_20px_60px_-20px_rgb(0_0_0/0.18)] short:gap-3 short:p-4"
+                onClick={stopClick}
+                initial={{ y: 6, scale: 0.98 }}
+                animate={{ y: 0, scale: 1 }}
+                transition={{ duration: APPEAR * speed, ease: 'easeOut' }}
+              >
+                <span className="font-mono text-[0.6875rem] tracking-[0.22em] text-mute">
+                  GUIDE {step + 1} / {guides.length}
+                </span>
+                <motion.p
+                  key={step}
+                  className="min-h-14 text-lg leading-snug break-keep short:min-h-11 short:text-base"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.25 * speed }}
+                >
+                  {guideText(language, guide.id, isTouchDevice(), limit)}
+                </motion.p>
+                <div className="flex min-h-14 items-center justify-between">
+                  <button
+                    type="button"
+                    className="relative -ml-2 cursor-pointer rounded-lg px-2 py-1 text-sm text-mute transition-soft after:absolute after:-inset-x-1 after:top-1/2 after:h-[max(100%,44px)] after:-translate-y-1/2 hover:bg-hover"
+                    onClick={onSkip}
+                  >
+                    {text(language, 'guide.skip')}
+                  </button>
+                  {isLast ? (
+                    <Button
+                      ref={focusNext}
+                      variant="primary"
+                      className="h-11! rounded-[0.8125rem]! px-6! text-base!"
+                      onClick={onNext}
+                    >
+                      {text(language, 'guide.start')}
+                    </Button>
+                  ) : (
+                    <Button
+                      ref={focusNext}
+                      variant="icon"
+                      onClick={onNext}
+                      title={text(language, 'guide.next')}
+                    >
+                      <ChevronIcon className="size-[0.625em] rotate-180" />
+                    </Button>
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </>
   )
 }
 

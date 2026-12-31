@@ -2,6 +2,7 @@ import { BOX_SINK } from '../view'
 import { shoveClock } from './barFrame'
 import { type CrackView, crackClip, standSink } from './crackFrame'
 import { type Chain, NO_CHAIN, clamp01, easeIn, lerp, smooth } from './curveFrame'
+import { shoveSpot, swerveGone } from './eyeTimeFrame'
 import { slideChain } from './iceFrame'
 import { hopCell, hopClear, hopLevel, hopLift, hopProgress } from './mushroomFrame'
 import {
@@ -21,6 +22,7 @@ import { elapsedAt } from './progressFrame'
 import { seedLift } from './seedFrame'
 import { type BoxSinkFrame, boxSink, swampTime } from './swampFrame'
 import { ridePhase } from './switchFrame'
+import { NO_SWAMP, shoveOf, throwOf } from './timeFrame'
 import { carriedBy, carryOf, frontOf, slideFront, slidingCell, tramProgress } from './tramFrame'
 import { floatGone, floatLevel } from './waterFrame'
 import { TILE, toScreen } from '@/game/iso'
@@ -148,9 +150,45 @@ export const movingBox = (
   }
 }
 
+// 튕겨 나온 큐브에 밀리는 상자나 화약통, 밀리기 시작하기 전까지는 제자리
+export const shovedFrame = (
+  before: GameState,
+  game: GameState,
+  events: GameEvent[],
+  now: number,
+  t: number,
+): (BoxFrame & { kind: 'box' | 'keg'; from: Point }) | null => {
+  const shove = shoveOf(events)
+  if (!shove || now >= shove.to) return null
+  const { from, to } = shove.event
+  const kind = shove.event.type === 'boxShoved' ? 'box' : 'keg'
+  const thrown = throwOf(events)!
+  const { swerve } = thrown
+  const { gone, sunk } = {
+    ...shoveSpot(shove.event, now - shove.from - (swerve?.late ?? 0)),
+    ...(swerve && { gone: swerveGone(thrown, now) }),
+  }
+  // 상자는 큐브가 서는 윗면이 한 층 위
+  const own = kind === 'box' ? 1 : 0
+  const start = standHeight(before, from) - own
+  const end = start - shoveSpot(shove.event, Infinity).sunk
+  const level = start - sunk
+  return {
+    kind,
+    x: lerp(from.x, to.x, gone),
+    y: lerp(from.y, to.y, gone),
+    level: level + (standHeight(game, to) - own - end) * ridePhase(game, events, to, t, NO_SWAMP),
+    lift: 0,
+    from,
+    to,
+    // 큐브가 날아오기 전에는 제 칸, 뒤쪽 칸으로 내려가면 턱에 가리는 그 칸 순서
+    cell: now < thrown.last ? from : level < start ? to : frontOf(from, to),
+  }
+}
+
 interface BoxView {
   box: BoxFrame | null
-  pulled: BoxFrame[] // 갈고리에 걸린 상자
+  pulled: BoxFrame[] // 갈고리에 걸리거나 튕겨 나온 큐브에 밀리는 상자
   sinkingBox: BoxSinkFrame | null
   tramFrames: { x: number; y: number; to: Point; cell: Point }[]
   boxes: Point[]

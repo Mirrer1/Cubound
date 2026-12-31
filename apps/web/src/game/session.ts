@@ -15,6 +15,7 @@ import type {
   Carried,
   Crack,
   Direction,
+  Entry,
   FloorLadder,
   GameState,
   Gaze,
@@ -67,7 +68,7 @@ export interface Session {
   planted?: PlantedSeed[] // 예전 저장에는 없는 값
   carrying: Carried | null // 예전 저장은 사다리를 들었는지만 담은 참과 거짓
   player: Point
-  entry?: Point | null // 예전 저장에는 없는 값
+  entry?: Entry | null // 예전 저장에는 없는 값
   moves: number
   pushes: number
   climbs: number
@@ -395,8 +396,14 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
   if (saved.rides !== undefined && !isCount(saved.rides)) return null
   if (saved.dirUses !== undefined && !isCount(saved.dirUses)) return null
   if (!onFloor(saved.player) && !onBridge(saved.player)) return null
+  // 눈앞 길에 들어서기 전 칸은 그 사이 무너졌거나 막대 다리일 수 있는 자리
+  const isEntry = (value: unknown): value is Entry => {
+    if (!inMap(value)) return false
+    const { direction } = value as Entry
+    return direction === undefined ? onFloor(value) : DIRECTIONS.includes(direction)
+  }
   const entry = saved.entry ?? null
-  if (entry !== null && !onFloor(entry)) return null
+  if (entry !== null && !isEntry(entry)) return null
 
   return {
     stage,
@@ -439,7 +446,11 @@ export const restoreSession = (saved: unknown, stage: Stage): GameState | null =
     planted: planted.map(({ x, y, left, rises }) => ({ x, y, left, rises })),
     carrying: carrying as Carried | null,
     player: { x: saved.player.x, y: saved.player.y },
-    entry: entry && { x: entry.x, y: entry.y },
+    entry: entry && {
+      x: entry.x,
+      y: entry.y,
+      ...(entry.direction && { direction: entry.direction }),
+    },
     moves: saved.moves as number,
     pushes: saved.pushes as number,
     climbs: saved.climbs as number,

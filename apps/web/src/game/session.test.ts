@@ -1034,6 +1034,51 @@ describe('restoreSession 해골', () => {
   })
 })
 
+describe('restoreSession 눈', () => {
+  // 눈 (0,1)이 보는 가운뎃줄, (2,2)는 한 번 밟고 떠나면 무너지는 칸
+  const EYE_STAGE: Stage = {
+    version: 1,
+    id: '24-1',
+    heights: [
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+    ],
+    cracks: ['....', '....', '..1.'],
+    start: { x: 3, y: 2 },
+    goal: { x: 0, y: 0 },
+    entities: [{ type: 'eye', x: 0, y: 1, dir: 'right' }],
+  }
+
+  it('눈앞 길에서 나가도 들어서기 전 칸과 들어선 쪽을 이어간다', () => {
+    const state = played(EYE_STAGE, ['up', 'up', 'up', 'up', 'up'])
+
+    expect(state).toMatchObject({ player: { x: 3, y: 1 }, moves: 5 })
+    expect(state.entry).toEqual({ x: 3, y: 2, direction: 'up' })
+    expect(restoreSession(toSession(state), EYE_STAGE)).toEqual(state)
+  })
+
+  it('들어서기 전 칸이 무너졌어도 이어간다', () => {
+    const state = played(EYE_STAGE, ['up', 'up', 'up', 'left', 'up'])
+
+    expect(state.heights[2][2]).toBe(-1)
+    expect(state.entry).toEqual({ x: 2, y: 2, direction: 'up' })
+    expect(restoreSession(toSession(state), EYE_STAGE)).toEqual(state)
+  })
+
+  it('들어서기 전 칸이나 들어선 쪽이 이상하면 버린다', () => {
+    const session = toSession(played(EYE_STAGE, ['up', 'up', 'up', 'up', 'up']))
+    const broken = [
+      { x: 9, y: 2, direction: 'up' },
+      { x: 3, y: 2, direction: 'north' },
+    ]
+
+    broken.forEach((entry) => {
+      expect(restoreSession({ ...session, entry }, EYE_STAGE)).toBeNull()
+    })
+  })
+})
+
 describe('restoreSession 갈고리', () => {
   // 갈고리 (1,0)이 앞의 구덩이를 상자로 메우고 해골과 화약통과 막대를 끌어오는 판
   const HOOK_STAGE: Stage = {

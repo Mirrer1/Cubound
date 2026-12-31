@@ -1,6 +1,34 @@
 import { describe, expect, it } from 'vitest'
 
-import { moveEase } from './curveFrame'
+import { glide, moveEase, smooth } from './curveFrame'
+
+describe('glide', () => {
+  const slopeAt = (t: number, into: number, out: number) =>
+    (glide(t + 1e-6, into, out) - glide(t - 1e-6, into, out)) / 2e-6
+
+  it('양 끝이 멈춤이면 smooth이고 둘 다 1이면 고른 빠르기다', () => {
+    for (const t of [0, 0.2, 0.5, 0.9, 1]) {
+      expect(glide(t, 0, 0)).toBeCloseTo(smooth(t))
+      expect(glide(t, 1, 1)).toBeCloseTo(t)
+    }
+  })
+
+  it('정한 빠르기로 들어서고 나가며 되돌아가지 않는다', () => {
+    for (const [into, out] of [
+      [1, 0],
+      [0, 1],
+      [1.4, 0.3],
+      [0.2, 2],
+    ]) {
+      const gone = Array.from({ length: 51 }, (_, i) => glide(i / 50, into, out))
+
+      expect([gone[0], gone[50]]).toEqual([0, expect.closeTo(1)])
+      expect(slopeAt(0, into, out)).toBeCloseTo(into)
+      expect(slopeAt(1, into, out)).toBeCloseTo(out)
+      for (let i = 1; i < gone.length; i += 1) expect(gone[i]).toBeGreaterThan(gone[i - 1])
+    }
+  })
+})
 
 describe('moveEase', () => {
   it('어떤 이어짐이든 0에서 시작해 1에서 끝난다', () => {

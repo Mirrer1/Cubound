@@ -51,7 +51,7 @@ export {
   mushroomPose,
   type MushroomPose,
 } from './mushroomFrame'
-export { type BoxFrame, boxFramesOf, movingBox } from './boxFrame'
+export { type BoxFrame, boxFramesOf, movingBox, shovedFrame } from './boxFrame'
 export { rippleOf } from './waterFrame'
 export { filledCells, fillingCellKey, type FillView, heightNow, wallHeight } from './fillFrame'
 export {
@@ -103,6 +103,8 @@ export type { Tram } from '@/game/types'
 export { coversRope, moorLooks, type TetherFrame, tetherFrames } from './tetherFrame'
 export { sceneFrame } from './sceneFrame'
 export { type CellLook, cellLook, sameCellLook } from './cellLookFrame'
+export { type EyeLook } from './eyeFrame'
+export { GAZE } from './eyeTimeFrame'
 export { type HookPart } from './hookFrame'
 export { type FireKind, type FireLook } from './fireFrame'
 export {
