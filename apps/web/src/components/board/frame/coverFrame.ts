@@ -7,10 +7,12 @@ import {
   type VeilBlock,
   coverPath,
   pileLumps,
+  screen,
   veilMiddle,
   veilPoint,
 } from '../view'
 import { clamp01, lerp } from './curveFrame'
+import type { HookPart, HookScene } from './hookFrame'
 import type { LadderPart } from './hookLadderFrame'
 import { dragCell } from './hookTimeFrame'
 import { type NightScene } from './nightFrame'
@@ -240,6 +242,44 @@ export const litBetween = (veilOf: VeilOf, { x, y }: Point, level: number) => {
   const back = { x: Math.floor(x + 1e-6), y: Math.floor(y + 1e-6) }
   const [a, b] = [back, dragCell({ x, y })].map((p) => veilMiddle(veilOf(p, level).top))
   return a === b ? a : lerp(a, b, clamp01(x - back.x + (y - back.y)))
+}
+
+// 빛 지도 눈금 사이까지 섞은 그 자리의 어둠 값, 칸 경계에서도 이어진 값
+export const litAt = (veilOf: VeilOf, { x, y }: Point, level: number) => {
+  const [gx, gy] = [x, y].map((n) => (n + 0.5) * VEIL_STEPS - 0.5)
+  const [i, j] = [Math.floor(gx), Math.floor(gy)]
+  const value = (a: number, b: number) => {
+    const [px, py] = [a, b].map((n) => (n + 0.5) / VEIL_STEPS - 0.5)
+    const cell = { x: Math.round(px), y: Math.round(py) }
+    return veilPoint(veilOf(cell, level).top, px - cell.x, py - cell.y)
+  }
+  const row = (b: number) => lerp(value(i, b), value(i + 1, b), gx - i)
+  return lerp(row(j), row(j + 1), gy - j)
+}
+
+export interface HookFade {
+  from: [number, number] // 사슬 조각 양 끝의 화면 자리, 갈고리 칸 윗면 중심에서 잰 px
+  to: [number, number]
+  dims: number[] // 그 사이를 고르게 나눈 자리마다 어둠 값
+}
+
+const FADE_STEPS = 4
+
+// 나는 갈고리와 사슬의 어둠 값, 빛이 바뀌는 사슬 조각은 양 끝까지 이어 칠할 값
+export const hookLit = (
+  veilOf: VeilOf,
+  { at, level }: Pick<HookScene, 'at' | 'level'>,
+  part: Exclude<HookPart, LadderPart>,
+): number | HookFade => {
+  if (part.kind !== 'chain') return litAt(veilOf, part.lit, level)
+  const { from, to } = part
+  const dims = Array.from({ length: FADE_STEPS + 1 }, (_, i) => {
+    const [u, v] = [0, 1].map((axis) => lerp(from[axis], to[axis], i / FADE_STEPS))
+    return litAt(veilOf, { x: at.x + u, y: at.y + v }, level)
+  })
+  return dims.every((dim) => dim === dims[0])
+    ? dims[0]
+    : { from: screen(from), to: screen(to), dims }
 }
 
 // 걸친 두 칸과 두 층 사이의 어둠 값

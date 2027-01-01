@@ -23,8 +23,9 @@ import {
   type Slot,
   type SlotFrame,
   barVeils,
+  hookLit,
   ladderLit,
-  litBetween,
+  litAt,
   same,
   sameSlot,
 } from './frame'
@@ -179,7 +180,6 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
   const draggedDim = (to: Point) =>
     frame.dragCovers.find((cover) => same(cover.to, to))?.opacity ?? null
   const { hook } = scene
-  const hookDim = (at: Point) => (night && hook ? litBetween(night.veilOf, at, hook.level) : null)
   const bars = over.bars.map(({ ends, tips, level, fall, ...bar }) => ({
     bar,
     y: cell.y - level * TILE.layer,
@@ -204,7 +204,7 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
           x={hook.x}
           y={hook.y}
           paints={hookPaint(piece)}
-          dim={hookDim(piece.lit)}
+          dim={night && hookLit(night.veilOf, hook, piece)}
           opacity={'opacity' in piece ? piece.opacity : 1}
         />
       ),
@@ -248,7 +248,12 @@ const SlotContent = ({ slot, frame }: { slot: Slot; frame: SlotScene }) => {
         </g>
       )}
       {hook && look.hook.out && (
-        <BoardHook x={hook.x} y={hook.y} paints={HOOK_POST} dim={hookDim(hook.at)} />
+        <BoardHook
+          x={hook.x}
+          y={hook.y}
+          paints={HOOK_POST}
+          dim={night && litAt(night.veilOf, hook.at, hook.level)}
+        />
       )}
       {drawHook(over.hook?.under)}
       {over.barClip && (

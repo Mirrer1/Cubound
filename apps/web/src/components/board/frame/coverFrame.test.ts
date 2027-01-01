@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { veilMiddle } from '../view'
+import { AIM, veilMiddle } from '../view'
 import {
   barVeils,
   bridgeLight,
   cubeCover,
   draggedCover,
+  hookLit,
   ladderLit,
+  litAt,
   litBetween,
   movingBoxCover,
   movingSkullCover,
@@ -15,8 +17,17 @@ import {
   stillBoxCover,
 } from './coverFrame'
 import { playerFrame } from './cubeFrame'
+import { hookScene } from './hookFrame'
 import { nightScene } from './nightFrame'
-import { EMBER_STAGE, NIGHT_STAGE, SKULL_STAGE, nightAt as at } from './testStages'
+import {
+  EMBER_STAGE,
+  HOOK_STAGE,
+  NIGHT_STAGE,
+  SKULL_STAGE,
+  nightAt as at,
+  hookShot,
+  onLine,
+} from './testStages'
 import { TILE } from '@/game/iso'
 import { move } from '@/game/rules'
 import type { Direction, GameEvent, Point, Stage } from '@/game/types'
@@ -205,6 +216,81 @@ describe('litBetween', () => {
     expect(litBetween(veilOf, { x: 2, y: 0 }, 0)).toBe(0.2)
     expect(litBetween(veilOf, { x: 2.5, y: 0 }, 0)).toBeCloseTo(0.5)
     expect(litBetween(veilOf, { x: 3, y: 0 }, 0)).toBe(0.8)
+  })
+})
+
+describe('litAt', () => {
+  it('큐브에서 멀어지는 동안 칸 경계에서도 뛰지 않고 어두워진다', () => {
+    const cube = { x: 2, y: 1 }
+    const game = { ...at(5, SKULL_STAGE), player: cube }
+    const night = nightScene({ prev: game, game, events: [], t: 1, cube })!
+    const list = Array.from({ length: 129 }, (_, i) =>
+      litAt(night.veilOf, { x: 2 + i / 64, y: 1 }, 0),
+    )
+    const steps = list.slice(1).map((v, i) => v - list[i])
+
+    expect([list[0], list[128]]).toEqual([veilMiddle(night.veilOf(cube, 0).top), 1])
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(0)
+    expect(Math.max(...steps)).toBeLessThan(0.04)
+  })
+})
+
+describe('hookLit', () => {
+  it.each<[Direction, boolean]>([
+    ['right', false],
+    ['down', false],
+    ['left', false],
+    ['up', false],
+    ['right', true],
+    ['up', true],
+  ])('%s 사슬은 조각끼리, 또 갈고리와 밝기가 이어진다 (여럿을 꿰뚫음 %s)', (direction, pierce) => {
+    const boxes = (pierce ? [2, 4] : [4]).map((n) => onLine(direction, n))
+    const { event, times, prev } = hookShot(direction, { boxes }, { rules: { pierce } })
+    const game = { ...at(5, { ...HOOK_STAGE, id: NIGHT_STAGE.id }), player: event.at }
+    const night = nightScene({ prev: game, game, events: [], t: 1, cube: event.at })!
+    const { u, v } = AIM[direction]
+
+    for (let i = 1; i < 40; i++) {
+      const now = times.start + ((times.home - times.start) * i) / 40
+      const scene = hookScene({
+        shot: { event, times },
+        now,
+        stage: prev.stage,
+        heights: prev.heights,
+      })
+      const parts = [...scene.layers.values()].flatMap(({ under, over }) => [...under, ...over])
+      const ends = parts
+        .flatMap((part) => {
+          if (part.kind !== 'chain') return []
+          const lit = hookLit(night.veilOf, scene, part)
+          const dims = typeof lit === 'number' ? [lit] : lit.dims
+          return [[part.from, dims[0]] as const, [part.to, dims[dims.length - 1]] as const]
+        })
+        .map(([p, dim]) => ({ d: p[0] * u + p[1] * v, dim }))
+        .sort((a, b) => a.d - b.d)
+      const hook = parts.find((part) => part.kind === 'hook')
+
+      // 물건 속에 든 사슬은 안 그려 두 끝 자리가 떨어진 곳은 제외
+      ends.slice(1).forEach((end, k) => {
+        if (end.d - ends[k].d < 1e-6) expect(end.dim).toBeCloseTo(ends[k].dim, 5)
+      })
+      if (hook?.kind === 'hook' && ends.length > 0 && !pierce)
+        expect(hookLit(night.veilOf, scene, hook)).toBeCloseTo(ends[ends.length - 1].dim, 5)
+    }
+  })
+
+  it('빛이 안 닿는 사슬 조각은 값 하나다', () => {
+    const cube = { x: 0, y: 0 }
+    const night = nightScene({ prev: at(5), game: at(5), events: [], t: 1, cube })!
+    const lit = (from: number) =>
+      hookLit(
+        night.veilOf,
+        { at: cube, level: 0 },
+        { kind: 'chain', from: [from, 0, 5], to: [from + 1, 0, 5], left: 0 },
+      )
+
+    expect(lit(2)).toBe(1)
+    expect(lit(1)).toMatchObject({ from: [52, 21], to: [104, 47] })
   })
 })
 

@@ -37,8 +37,10 @@ import { TILE, toScreen } from '@/game/iso'
 import { barCells, same } from '@/game/rules'
 import type { Direction, HookPull, Point, Stage } from '@/game/types'
 
-// lit은 어둠에서 빛을 재는 칸 좌표
-export type HookPart = ({ lit: Point } & HookItem) | LadderPart
+type ChainItem = Extract<HookItem, { kind: 'chain' }>
+
+// lit은 어둠에서 빛을 재는 칸 좌표, 사슬은 양 끝 자리
+export type HookPart = ({ lit: Point } & Exclude<HookItem, ChainItem>) | ChainItem | LadderPart
 
 export interface HookLayers {
   under: HookPart[]
@@ -381,8 +383,7 @@ export const hookScene = (view: HookView): HookScene => {
     const [x, y, z] = SOCKET
     const near = Math.min(now - times.start, times.home - now)
     const up = PLUCK * smooth(clamp01(near / HOOK_SECONDS.hop))
-    if (up > 0.01)
-      put(at, 'over', { kind: 'chain', lit: at, from: SOCKET, to: [x, y, z + up], left: 0 })
+    if (up > 0.01) put(at, 'over', { kind: 'chain', from: SOCKET, to: [x, y, z + up], left: 0 })
     put(at, 'over', { kind: 'hook', lit: at, at: [x, y, z + HANG + up], pose: STAND_POSE })
     cells.push(at)
     return scene
@@ -468,7 +469,6 @@ export const hookScene = (view: HookView): HookScene => {
       const spot = own === 0 ? { cell: at, layer } : place(own, prev, next)
       put(spot.cell, spot.layer, {
         kind: 'chain',
-        lit: cellAt(own),
         from: between(from, to, f0),
         to: between(from, to, f1),
         left: left - size * f1,
