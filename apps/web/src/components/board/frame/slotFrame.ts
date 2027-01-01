@@ -399,6 +399,10 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
   const sinking = night?.sinking.some((p) => same(p, cell.p)) ?? false
   const bridge = bridges.get(cell.key)
   const sinkingBox = sinkingNow(sinking, night?.sink ?? 1)
+  const filled = !cell.bare && !sinkingBox
+  const filling = filled && frame.scene.before.heights[cell.p.y][cell.p.x] < 0
+  const openBridge = frame.guideShift ? 1 : (night?.bridge ?? 0)
+  const leftBridge = filling ? (night?.leftBridge ?? 0) : 0
   // 다리 위에 멈춘 상자, 구덩이 칸이라 칸 그림이 그리지 않는 자리
   const bridgeBox =
     night && bridge && !sinking && !drawn.over.overlay && game.boxes.some((p) => same(p, cell.p))
@@ -541,7 +545,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     taps,
     sinkingBox,
     bridge,
-    shownBridge: bridge ? (frame.guideShift ? 1 : (night?.bridge ?? 0)) : 0,
+    shownBridge: bridge ? (filled ? leftBridge : openBridge) : 0,
     bridgeFloor: frame.guideShift ? bridgeShown(game) : null,
     bridgeLit: bridge ? bridgeLight(night, cell.p, bridge.level) : 0,
     bridgeSeen: frame.seenBridge.some((p) => same(p, cell.p)),

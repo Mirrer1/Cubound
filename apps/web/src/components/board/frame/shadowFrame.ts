@@ -66,10 +66,12 @@ export const quietAmbient = (game: GameState, kind: AmbientKind) =>
 const BOX_BLOCK = { x: 0, y: 0, width: TILE.width * CUBE, height: TILE.layer }
 
 // 다리 위로 다시 그리는 칸에서 비울 곁 칸의 화면 앞쪽 상자 둘레, 밀리는 상자는 그 덮개 모양
+// sinkOf는 칸이 내려앉아 상자도 내려 그려지는 화면 거리
 export const frontBoxCut = (
   game: GameState,
   p: Point,
   moving: { to: Point; cells: Point[]; d: string } | null,
+  sinkOf: (p: Point) => number,
 ) => {
   const ahead = (b: Point) =>
     b.x + b.y > p.x + p.y && Math.abs(b.x - p.x) <= 1 && Math.abs(b.y - p.y) <= 1
@@ -79,7 +81,7 @@ export const frontBoxCut = (
   return [
     ...still.map((b) => {
       const { x, y } = toScreen(b, standHeight(game, b) - 1)
-      return coverPath(x, y, [BOX_BLOCK])
+      return coverPath(x, y + sinkOf(b), [BOX_BLOCK])
     }),
     ...(moving?.cells.some(ahead) ? [moving.d] : []),
   ].join(' ')

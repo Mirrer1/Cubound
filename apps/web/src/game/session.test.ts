@@ -991,7 +991,7 @@ describe('restoreSession 그림자 다리', () => {
   }
 
   it('다리 위에서 나가도 그 자리와 돌아갈 칸을 이어간다', () => {
-    const path: Direction[] = ['down', 'left', 'up', 'left']
+    const path: Direction[] = ['left', 'down', 'up', 'down', 'up', 'left']
     const state = path.reduce((s, d) => move(s, d).state, createState(SHADOW))
 
     expect(state.player).toEqual({ x: 4, y: 0 })

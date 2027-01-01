@@ -27,6 +27,7 @@ import {
   restartDuration,
   same,
   sceneFrame,
+  sinkAt,
   slotFrame,
   slotOf,
   swampTime,
@@ -266,9 +267,10 @@ const Board = ({
     (slot) => slot.sinkingBox || (bridgesOnTop && slot.cell.bare && slot.bridge !== undefined),
   )
 
+  const sinkOf = (p: Point) => sinkAt(scene.crackView, p)
   // 다리와 다리 위로 다시 그리는 칸이 덮지 않을 곁 칸의 화면 앞쪽 상자 모양, 큐브 모양과 따로 자름
   const boxCuts = slots.map((slot) =>
-    bridgesOnTop ? frontBoxCut(game, slot.cell.p, frame.boxCover) : '',
+    bridgesOnTop ? frontBoxCut(game, slot.cell.p, frame.boxCover, sinkOf) : '',
   )
   const boxClip = (i: number) => (boxCuts[i] ? `url(#box-cut-${drawOrder[i].key})` : undefined)
   const hidden = hiddenGuide(guideNight ?? game, guide)

@@ -119,7 +119,7 @@ const BoardSlot = ({
     </g>
   ) : (
     <Fragment>
-      {showBridge && sinkingBox && bridge && shownBridge > 0 && (
+      {(showBridge || !sinkingBox) && bridge && shownBridge > 0 && (
         <g style={bridgeFade(slot.bridgeFloor)}>
           <BoardShadow
             x={cell.x}

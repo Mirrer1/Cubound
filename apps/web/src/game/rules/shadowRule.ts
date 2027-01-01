@@ -10,9 +10,9 @@ const shadowLevel = (state: GameState, { x, y }: Point) => {
 
 const isShadow = (state: GameState, p: Point) => shadowLevel(state, p) !== null
 
-// 어둠 1수 전부터 어둠 끝까지 오를 수 있는 다리 높이
+// 어둠 동안만 오를 수 있는 다리 높이, 1수 전의 희미한 다리는 보이기만 하는 예고
 export const shadowFloor = (state: GameState, p: Point) =>
-  nightBeat(state) >= DARK_FROM - 1 ? shadowLevel(state, p) : null
+  nightBeat(state) >= DARK_FROM ? shadowLevel(state, p) : null
 
 // 밝아지는 수의 다리 위 상자 메움과 큐브 되돌림
 export const settleShadow = (

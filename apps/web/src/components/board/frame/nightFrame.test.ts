@@ -271,6 +271,28 @@ describe('nightScene', () => {
     )
   })
 
+  it('다리에서 되돌아가는 수의 빛은 큐브를 따라 다리 칸까지 간 뒤에 오르기 전 칸으로 옮겨 간다', () => {
+    const stage: Stage = {
+      ...NIGHT_STAGE,
+      heights: [[0, 0, -1, -1, -1, 0]],
+      shadow: ['..000.'],
+      goal: { x: 5, y: 0 },
+    }
+    const prev = { ...at(7, stage), player: { x: 3, y: 0 }, entry: { x: 1, y: 0 } }
+    const { state: game, events } = move(prev, 'right')
+    const walked = moveSeconds(events, NO_SWAMP) / durationOf(events)
+    const dimAt = (t: number, x: number) => {
+      const cube = playerFrame(prev, game, events, t)
+      const night = nightScene({ prev, game, events, t, cube })!
+      return veilMiddle(night.veilOf({ x, y: 0 }, 0).top)
+    }
+    const under = dimAt(0, 3)
+
+    expect(game.player).toEqual({ x: 1, y: 0 })
+    expect([dimAt(walked, 4), dimAt(walked, 1)]).toEqual([under, 1])
+    expect(dimAt(0.999, 1)).toBe(under)
+  })
+
   it('빛보다 높은 칸은 윗면이 까맣고 빛 쪽 옆면만 빛을 받는다', () => {
     const dark = scene(3, 4, 1)
     const wall = dark?.veilOf({ x: 1, y: 0 }, 2)

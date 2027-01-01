@@ -154,6 +154,50 @@ describe('slotFrame', () => {
     expect(frame.playerCover).not.toBeNull()
   })
 
+  it('희미한 다리 칸에 상자가 빠지는 수에는 그 칸 다리만 옅어져 없어진다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[0, 0, -1, -1, 0, 0, 0, 0]],
+      shadow: ['..00....'],
+      entities: [{ type: 'box', x: 1, y: 0 }],
+    }
+    const prev = { ...createState(stage), moves: 3 }
+    const { state: game, events } = move(prev, 'right')
+    const shown = (key: string) =>
+      [0, 0.5, 1].map((t) => slotsOf(game, prev, events, t).slot(key).shownBridge)
+
+    expect(game.heights[0][2]).toBe(0)
+    const [start, middle, end] = shown('2-0')
+    expect([start, end]).toEqual([0.5, 0])
+    expect(middle).toBeGreaterThan(0)
+    expect(middle).toBeLessThan(0.25)
+    expect(shown('3-0')[2]).toBe(1)
+  })
+
+  it('다리에서 상자를 밀고 되돌아가는 수에 상자는 밀기 전보다 어두워지지 않고 밝아지기만 한다', () => {
+    const stage: Stage = {
+      ...NIGHT,
+      heights: [[0, 0, -1, -1, 0, 0, 0, 0]],
+      shadow: ['..00....'],
+    }
+    const prev = {
+      ...createState(stage),
+      moves: 7,
+      player: { x: 2, y: 0 },
+      entry: { x: 1, y: 0 },
+      boxes: [{ x: 3, y: 0 }],
+    }
+    const { state: game, events } = move(prev, 'right')
+    const seen = Array.from({ length: 25 }, (_, i) => {
+      const { frame, slot } = slotsOf(game, prev, events, i / 24)
+      return (frame.boxCover?.opacity ?? slot('4-0').shade!.box!) * frame.night!.field
+    })
+
+    expect(game.player).toEqual({ x: 1, y: 0 })
+    expect(seen[0]).toBeLessThan(1)
+    expect(seen).toEqual([...seen].sort((a, b) => b - a))
+  })
+
   it('멈춘 판에서 붙여 둔 어둠 그림은 밝은 수에도 칸마다 세기 0 막', () => {
     const { prev, game, events } = after(NIGHT, ['right', 'left'])
     const { frame, slot } = slotsOf(game, prev, events, 1, 'keep')

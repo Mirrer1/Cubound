@@ -136,11 +136,18 @@ describe('frontBoxCut', () => {
     const { x, y } = toScreen(p, h)
     return coverPath(x, y, [{ x: 0, y: 0, width: TILE.width * CUBE, height: TILE.layer }])
   }
+  const flat = () => 0
 
   it('곁 칸에서 화면 앞쪽에 놓인 상자 둘레, 밀리는 상자는 그 모양', () => {
-    expect(frontBoxCut(game, { x: 4, y: 1 }, null)).toBe(outline({ x: 5, y: 1 }, 0))
+    expect(frontBoxCut(game, { x: 4, y: 1 }, null, flat)).toBe(outline({ x: 5, y: 1 }, 0))
     const moving = { to: { x: 5, y: 1 }, cells: [{ x: 5, y: 1 }], d: 'M0,0Z' }
-    expect(frontBoxCut(game, { x: 4, y: 0 }, moving)).toBe('M0,0Z')
+    expect(frontBoxCut(game, { x: 4, y: 0 }, moving, flat)).toBe('M0,0Z')
+  })
+
+  it('무너지는 칸에 놓인 상자는 칸이 내려앉은 만큼 내려 그려진 그 둘레', () => {
+    const sunk = (b: { x: number }) => (b.x === 5 ? TILE.layer / 4 : 0)
+
+    expect(frontBoxCut(game, { x: 4, y: 1 }, null, sunk)).toBe(outline({ x: 5, y: 1 }, -1 / 4))
   })
 
   it('곁 칸에서 멀어지며 밀리는 상자도 그 모양', () => {
@@ -153,11 +160,11 @@ describe('frontBoxCut', () => {
       d: 'M0,0Z',
     }
     const pushed = createState({ ...SHADOW, entities: [{ type: 'box', x: 6, y: 1 }] })
-    expect(frontBoxCut(pushed, { x: 4, y: 1 }, moving)).toBe('M0,0Z')
+    expect(frontBoxCut(pushed, { x: 4, y: 1 }, moving, flat)).toBe('M0,0Z')
   })
 
   it('뒤쪽이나 멀리 놓인 상자는 제외', () => {
-    expect(frontBoxCut(game, { x: 6, y: 1 }, null)).toBe('')
-    expect(frontBoxCut(game, { x: 2, y: 0 }, null)).toBe('')
+    expect(frontBoxCut(game, { x: 6, y: 1 }, null, flat)).toBe('')
+    expect(frontBoxCut(game, { x: 2, y: 0 }, null, flat)).toBe('')
   })
 })
