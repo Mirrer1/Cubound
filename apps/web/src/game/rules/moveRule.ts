@@ -247,7 +247,7 @@ export const move = (state: GameState, direction: Direction): MoveResult => {
     : acted.state
 
   const { state: shot, events: hookEvents } = shoot(state, spent, direction)
-  if (isSpotted(shot) && !isDark(state)) {
+  if (isSpotted(shot) && !isDark(state) && !isDark(shot)) {
     const bounced = bounce(state, spent, acted.events)
     return tick(state, bounced.state, bounced.events)
   }

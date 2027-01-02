@@ -148,12 +148,6 @@ describe('move 밝을 때 시선', () => {
     ])
   })
 
-  it('어둠 1수 전에도 튕겨 나온다', () => {
-    const { state } = move(at(FIELD, { moves: 3 }), 'up')
-
-    expect(state).toMatchObject({ player: p(3, 2), moves: 4 })
-  })
-
   it('높은 칸에서 뛰어내려도 위로 튕겨 나온다', () => {
     const stage = field('0000000', '0000000', '0001000', '0000000')
     const { state, events } = move(at(stage), 'up')
@@ -294,15 +288,24 @@ describe('move 밝을 때 시선', () => {
 })
 
 describe('move 어두울 때 시선', () => {
-  it('눈이 감겨 세 칸을 지나간다', () => {
-    const { state } = run(at(FIELD, { moves: 4 }), ['up', 'right', 'right', 'up'])
+  it('어두워지는 수에는 눈이 감겨 튕기지 않고 들어선다', () => {
+    const { state, events } = move(at(FIELD, { moves: 3 }), 'up')
 
-    expect(state).toMatchObject({ player: p(5, 0), moves: 8, entry: null })
+    expect(state).toMatchObject({ player: p(3, 1), moves: 4 })
+    expect(events).toEqual([{ type: 'moved', from: p(3, 2), to: p(3, 1) }])
+  })
+
+  it('어두워지는 수부터 네 칸을 지나간다', () => {
+    const { state } = run(at(FIELD, { moves: 3 }), ['up', 'right', 'right', 'right', 'up'])
+
+    expect(state).toMatchObject({ player: p(6, 0), moves: 8, entry: null })
   })
 
   it('시선에 든 집은 어두울 때 들어가야 클리어다', () => {
     const stage = { ...FIELD, goal: p(3, 1) }
 
+    expect(move(at(stage, { moves: 2 }), 'up').state.cleared).toBe(false)
+    expect(move(at(stage, { moves: 3 }), 'up').state.cleared).toBe(true)
     expect(move(at(stage, { moves: 4 }), 'up').state.cleared).toBe(true)
     expect(move(at(stage, { moves: 7 }), 'up').state).toMatchObject({
       cleared: true,
@@ -496,6 +499,14 @@ describe('move 밝아질 때 시선', () => {
     expect(ladder.events.map((e) => e.type)).toEqual(['moved', 'awoke', 'spotted', 'pickedUp'])
     expect(home.state).toMatchObject({ player: p(4, 2), cleared: true })
     expect(home.events.at(-1)).toEqual({ type: 'cleared' })
+  })
+
+  it('어두워지는 수에 들어와 밝아질 때까지 안에 있으면 들어온 쪽 옆 칸으로 나온다', () => {
+    const inside: Direction[] = ['up', 'right', 'right', 'right', 'left']
+    const { state, events } = run(at(FIELD, { moves: 3 }), inside)
+
+    expect(state).toMatchObject({ player: p(5, 2), moves: 8, entry: null })
+    expect(spottedOf(events)).toMatchObject([{ from: p(5, 1), to: p(5, 2), via: [] }])
   })
 
   it('어둠 마지막 수에 들어서도 곧장 튕겨 나오고 주운 사다리는 들고 온다', () => {

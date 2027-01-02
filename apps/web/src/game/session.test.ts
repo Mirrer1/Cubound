@@ -1051,9 +1051,9 @@ describe('restoreSession 눈', () => {
   }
 
   it('눈앞 길에서 나가도 들어서기 전 칸과 들어선 쪽을 이어간다', () => {
-    const state = played(EYE_STAGE, ['up', 'up', 'up', 'up', 'up'])
+    const state = played(EYE_STAGE, ['up', 'up', 'up', 'up'])
 
-    expect(state).toMatchObject({ player: { x: 3, y: 1 }, moves: 5 })
+    expect(state).toMatchObject({ player: { x: 3, y: 1 }, moves: 4 })
     expect(state.entry).toEqual({ x: 3, y: 2, direction: 'up' })
     expect(restoreSession(toSession(state), EYE_STAGE)).toEqual(state)
   })
@@ -1067,7 +1067,7 @@ describe('restoreSession 눈', () => {
   })
 
   it('들어서기 전 칸이나 들어선 쪽이 이상하면 버린다', () => {
-    const session = toSession(played(EYE_STAGE, ['up', 'up', 'up', 'up', 'up']))
+    const session = toSession(played(EYE_STAGE, ['up', 'up', 'up', 'up']))
     const broken = [
       { x: 9, y: 2, direction: 'up' },
       { x: 3, y: 2, direction: 'north' },

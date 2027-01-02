@@ -76,7 +76,7 @@ export const guideNightOf = (game: GameState, guideId: string | undefined): Game
 
 // 어둠이 바뀌기 시작하는 때와 걸리는 초, 큐브가 닿는 때가 끝이고 큐브가 제자리인 수는 그 수 연출 전체
 // 닿은 뒤 이어지는 불 번짐과 무너짐은 안 기다림, 판 전체를 다시 칠하는 무거운 장면이 길어지는 문제 방지(21-9 36수)
-// 눈에 들킨 수는 밝아지는 때가 튕겨 나가기 전이고 어두워지는 때가 튕겨 나가는 동안, 눈이 도는 수는 다 도는 동안
+// 눈에 들킨 수는 밝아지는 때가 튕겨 나가기 전이고 1수 전 막이 내리는 때가 튕겨 나가는 동안, 눈이 도는 수는 다 도는 동안
 export const nightShift = (
   events: GameEvent[],
   swamp: SwampTime,

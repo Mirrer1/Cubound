@@ -557,17 +557,22 @@ describe('갈고리가 나간 어둠 마지막 수', () => {
 })
 
 describe('눈에 들킨 수의 어둠', () => {
-  const p = (x: number, y: number) => ({ x, y })
-
-  it('밝아지는 수는 튕겨 나가기 전에 다 밝아지고 어두워지는 수는 튕겨 나가는 동안 어두워진다', () => {
+  it('밝아지는 수는 튕겨 나가기 전에 다 밝아지고 1수 전 막은 튕겨 나가는 동안 내린다', () => {
     const dawn = leaveSight().events
-    const dusk = enterSight('up', {}, { moves: 3 }).events
+    const pre = enterSight('up', {}, { moves: 2 }).events
     const light = nightShift(dawn, NO_SWAMP, 'light')
-    const dark = nightShift(dusk, NO_SWAMP, 'dark')
+    const veil = nightShift(pre, NO_SWAMP, 'pre')
 
     expect(light.delay + light.seconds).toBeLessThan(throwOf(dawn)!.from)
-    expect(dark.delay).toBeCloseTo(throwOf(dusk)!.from)
-    expect(dark.delay + dark.seconds).toBeCloseTo(durationOf(dusk))
+    expect(veil.delay).toBeCloseTo(throwOf(pre)!.from)
+    expect(veil.delay + veil.seconds).toBeCloseTo(durationOf(pre))
+  })
+
+  it('어두워지는 수에 눈의 길로 들면 튕기지 않고 걷는 동안 어두워진다', () => {
+    const { events } = enterSight('up', {}, { moves: 3 })
+
+    expect(throwOf(events)).toBeNull()
+    expect(nightShift(events, NO_SWAMP, 'dark')).toEqual({ delay: 0, seconds: durationOf(events) })
   })
 
   it('도는 눈의 밝아지는 수는 눈이 다 돌 때까지 밝아진다', () => {
@@ -581,22 +586,5 @@ describe('눈에 들킨 수의 어둠', () => {
       delay: 0,
       seconds: GAZE.turn,
     })
-  })
-
-  it('어두워지는 수에 튕겨 나온 큐브의 칸은 걷는 수만큼 밝다', () => {
-    const veils = ({ prev, game, events }: ReturnType<typeof enterSight>) =>
-      Array.from({ length: 41 }, (_, i) => {
-        const cube = playerFrame(prev, game, events, i / 40)
-        const scene = nightScene({ prev, game, events, t: i / 40, cube })!
-        const cell = p(Math.round(cube.x), Math.round(cube.y))
-        return veilMiddle(scene.veilOf(cell, 1).top) * scene.field
-      })
-    const [thrown, walked] = [
-      enterSight('up', {}, { moves: 3 }),
-      lastMove(EYE_STAGE, ['right'], at(3, EYE_STAGE)),
-    ].map(veils)
-
-    expect(Math.max(...thrown)).toBeLessThan(Math.max(...walked) + 0.05)
-    expect(thrown.at(-1)).toBeCloseTo(walked.at(-1)!)
   })
 })

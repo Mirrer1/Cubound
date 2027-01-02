@@ -931,7 +931,7 @@ describe('solve 눈', () => {
   }
 
   it('어둠을 기다려 시선을 건넌다', () => {
-    expect(solve(EYE)).toMatchObject({ status: 'solved', moves: 6 })
+    expect(solve(EYE)).toMatchObject({ status: 'solved', moves: 5 })
     expect(solve({ ...EYE, id: 'test-day' }).status).toBe('unsolvable')
   })
 
@@ -940,20 +940,20 @@ describe('solve 눈', () => {
     const lane: Stage = {
       ...EYE,
       heights: [
-        [0, 0, 0, 0, 0, 0],
-        [-1, -1, -1, -1, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0],
+        [-1, -1, -1, -1, -1, 0, 0],
       ],
-      start: { x: 4, y: 1 },
+      start: { x: 5, y: 1 },
       goal: { x: 1, y: 0 },
       entities: [{ type: 'eye', x: 0, y: 0, dir: 'right' }],
     }
     const long: Stage = {
       ...lane,
       heights: [
-        [0, 0, 0, 0, 0, 0, 0],
-        [-1, -1, -1, -1, -1, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [-1, -1, -1, -1, -1, -1, 0, 0],
       ],
-      start: { x: 5, y: 1 },
+      start: { x: 6, y: 1 },
     }
 
     expect(solve(lane)).toMatchObject({ status: 'solved', moves: 8 })

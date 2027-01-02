@@ -209,11 +209,38 @@ describe('eyeStrays', () => {
     expect(eyeStrays(EYE)).toEqual({ status: 'ok', count: 0 })
   })
 
-  it('들어온 칸이 무너지고 그 양옆이 없어 엉뚱한 칸으로 간 이동을 센다', () => {
-    const heights = [[0, 0, 1, 1], ...EYE.heights.slice(1)]
-    const result = eyeStrays({ ...EYE, heights, cracks: ['....', '....', '..11'] })
+  // 아래 (1,3)에서 금 간 (1,2)를 밟고 들어서면 온 길이 사라지는 눈길, 나갈 칸은 상자 (3,1) 너머
+  const GONE: Stage = {
+    ...EYE,
+    heights: [
+      [1, 1, 1, 1, 1],
+      [0, 0, 0, 0, 0],
+      [-1, 0, -1, -1, -1],
+      [-1, 0, -1, -1, -1],
+    ],
+    cracks: ['.....', '.....', '.1...', '.....'],
+    start: { x: 1, y: 3 },
+    entities: [...EYE.entities, { type: 'box', x: 3, y: 1 }],
+  }
+
+  it('들어온 칸이 무너져 막힌 것을 넘어 엉뚱한 칸으로 간 이동을 센다', () => {
+    const result = eyeStrays(GONE)
 
     expect(result.status === 'ok' && result.count > 0).toBe(true)
+  })
+
+  it('들어온 칸이 무너져도 눈길만 되짚어 옆으로 나온 수는 세지 않는다', () => {
+    const heights = [
+      [1, 1, 1, 1, 1],
+      [0, 0, 0, 0, 0],
+      [-1, 0, -1, 0, 0],
+    ]
+    const cracks = ['.....', '.....', '.1...']
+
+    expect(eyeStrays({ ...EYE, heights, cracks, start: { x: 4, y: 2 } })).toEqual({
+      status: 'ok',
+      count: 0,
+    })
   })
 
   it('도는 눈이 새로 본 큐브가 바로 옆으로 비켜나는 수는 세지 않는다', () => {
