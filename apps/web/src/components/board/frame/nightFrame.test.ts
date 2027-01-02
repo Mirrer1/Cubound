@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { veilMiddle } from '../view'
 import { playerFrame } from './cubeFrame'
+import { lerp } from './curveFrame'
 import { GAZE } from './eyeTimeFrame'
 import {
   type NightHold,
@@ -147,30 +148,53 @@ describe('nightScene', () => {
     expect(dark?.bridge).toBe(1)
   })
 
-  it('도착 칸은 큐브가 가는 내내 켜져 도착할 때 다 켜지고 떠나는 칸은 뒤 절반에 꺼진다', () => {
-    const prev = at(4, WIDE)
-    const game = { ...at(5, WIDE), player: { x: 2, y: 1 } }
-    const scene = (x: number) => nightScene({ prev, game, events: [], t: 0.5, cube: { x, y: 1 } })!
+  describe.each([
+    ['어두운 수', 4],
+    ['어둠이 내리는 수', 3],
+  ])('%s의 빛', (_, moves) => {
+    const prev = at(moves, WIDE)
+    const game = { ...at(moves + 1, WIDE), player: { x: 2, y: 1 } }
+    const fill = (v: number[]) => (v.length === 1 ? Array<number>(64).fill(v[0]) : v)
+    const light = (gone: number, t: number, p: Point) => {
+      const cube = { x: 1 + gone, y: 1 }
+      const { top, sides } = nightScene({ prev, game, events: [], t, cube })!.veilOf(p, 0)
+      return { top: fill(top), sides: fill(sides) }
+    }
+    const cells = [0, 1, 2, 3].flatMap((x) => [0, 1, 2].map((y) => ({ x, y })))
+    const unlit = (p: Point) =>
+      [light(0, 0, p), light(1, 1, p)].some((v) => v.top.every((d) => d === 1))
 
-    expect(scene(1.5).veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
-    expect(scene(1.5).veilOf({ x: 2, y: 1 }, 0).top[0]).toBeGreaterThan(0.2)
-    expect(scene(1.75).veilOf({ x: 1, y: 1 }, 0).top[0]).toBeGreaterThan(0.2)
-    expect(scene(2).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
-  })
+    it('바닥과 내내 빛이 닿는 칸의 벽은 수 처음 빛에서 수 끝 빛으로 큐브가 간 몫만큼 고르게 넘어가 큐브가 닿을 때 끝난다', () => {
+      const gaps = [0.25, 0.5, 0.75, 1].flatMap((gone) =>
+        cells.flatMap((p) => {
+          const [start, now, end] = [light(0, 0, p), light(gone, gone / 2, p), light(1, 1, p)]
+          const faces = unlit(p) ? (['top'] as const) : (['top', 'sides'] as const)
+          return faces.flatMap((face) =>
+            now[face].map((v, k) => Math.abs(v - lerp(start[face][k], end[face][k], gone))),
+          )
+        }),
+      )
 
-  it('어둠이 내리는 수는 첫 장면 뒤로 떠나는 칸 빛 없이 도착 칸이 큐브가 닿을 때 다 켜진다', () => {
-    const prev = at(3, WIDE)
-    const game = { ...at(4, WIDE), player: { x: 2, y: 1 } }
-    const scene = (x: number, t: number) =>
-      nightScene({ prev, game, events: [], t, cube: { x, y: 1 } })!
-    const end = scene(2, 1)
+      expect(Math.max(...gaps)).toBeLessThan(0.06)
+    })
 
-    expect(scene(1, 0).veilOf({ x: 1, y: 1 }, 0).top).toEqual([0.2])
-    expect(scene(1.5, 0.5).veilOf({ x: 1, y: 1 }, 0).top[0]).toBeGreaterThanOrEqual(
-      end.veilOf({ x: 1, y: 1 }, 0).top[0],
-    )
-    expect(scene(1.5, 0.5).veilOf({ x: 2, y: 1 }, 0).top[0]).toBeGreaterThan(0.2)
-    expect(scene(2, 0.5).veilOf({ x: 2, y: 1 }, 0).top).toEqual([0.2])
+    it.each([
+      ['새로 밝아지는', 3, [0.125, 0.25, 0.375]],
+      ['다 어두워지는', 0, [0.875, 0.75, 0.625]],
+    ])('%s 칸의 벽은 윗면 앞 변과 같은 밝기라 까만 면으로 남지 않는다', (_name, x, shares) => {
+      const p = { x, y: 0 }
+      const rest = light(x === 3 ? 1 : 0, x === 3 ? 1 : 0, p).sides
+      const lit = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => 56 + k).filter((k) => rest[k] < 1)
+      const ratios = shares.flatMap((gone) => {
+        const { top, sides } = light(gone, gone, p)
+        return lit.map((k) => (1 - sides[k]) / (1 - top[k]))
+      })
+
+      expect(unlit(p) && lit.length > 0).toBe(true)
+      expect(Math.min(...ratios)).toBeGreaterThan(0.85)
+      expect(Math.max(...ratios)).toBeLessThan(1.02)
+      expect(rest.filter((v) => v >= 0.95 && v < 1)).toEqual([])
+    })
   })
 
   it('어둠이 내리는 수에 새로 붙는 불빛은 큐브가 닿을 때 다 켜진다', () => {

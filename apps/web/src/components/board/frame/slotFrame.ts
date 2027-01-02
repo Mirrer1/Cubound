@@ -470,11 +470,12 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
   const veil = nightVeil && painted ? { ...nightVeil, cover: '' } : nightVeil
   // 사다리를 타거나 사다리 칸으로 오는 수의 사다리는 첫 3분의 1 동안 수 끝 밝기로 옮겨 감, 그 뒤 그대로
   // 큐브가 떠나며 드러나는 사다리가 큐브 빛에 밝은 노랑으로 보였다가 어두워져 번쩍이는 듯했음(21-3 54수)
-  const ladderOf = (start: ShadeLook) => {
-    const from = start.ladder ?? veilMiddle(start.veil.split(',').map(Number))
-    const settled = night!.settledVeilOf(1)
-    const end = Math.min(veilMiddle(settled(cell.p, drawn.look.h).top), ...leanedOf(settled))
-    return Math.round((from + (end - from) * Math.min(1, night!.arrived * 3)) * 100) / 100
+  const ladderOf = () => {
+    const [from, end] = [0, 1].map((settled) => {
+      const veilAt = night!.settledVeilOf(settled)
+      return Math.min(veilMiddle(veilAt(cell.p, drawn.look.h).top), ...leanedOf(veilAt))
+    })
+    return Math.round(lerp(from, end, Math.min(1, night!.arrived * 3)) * 100) / 100
   }
   // 기댄 사다리는 발 칸과 기댄 칸 중 밝은 쪽 빛, 기댄 칸 위로 나온 끝도 같은 빛
   const leanedOf = (veilAt: NightScene['veilOf']) =>
@@ -491,7 +492,7 @@ export const slotOf = (frame: SlotFrame, cell: Cell): Slot => {
     night &&
     ((frame.climbFrom && same(frame.climbFrom, cell.p)) ||
       (same(game.player, cell.p) && !same(frame.scene.before.player, cell.p)))
-      ? { ...leaning, ladder: ladderOf(leaning) }
+      ? { ...leaning, ladder: ladderOf() }
       : leaning
   const crumbled =
     climbed && night && drawn.look.crack.broken > 0

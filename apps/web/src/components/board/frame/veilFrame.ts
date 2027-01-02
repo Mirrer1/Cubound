@@ -42,7 +42,7 @@ export const nightLights = (
     wide: false,
     weight,
   })
-  // 칸에 붙은 큐브 빛, 도착 칸은 가는 내내 켜져 도착할 때 다 켜지고 떠나는 칸은 뒤 절반에 꺼지는 바뀜
+  // 칸에 붙은 큐브 빛, 큐브가 간 몫만큼 떠나는 칸에서 도착 칸으로 넘어가는 세기
   const from = prev?.player ?? game.player
   const to = game.player
   const arrived = settled ?? snap(cubeArrived(prev, game, cube, warped))
@@ -54,27 +54,21 @@ export const nightLights = (
     weight,
     cube: true,
   })
-  // 큐브가 떠나는 칸에 이번 수에 붙는 불, 그 칸 큐브 빛 대신 처음부터 다 켠 불빛
-  // 큐브 빛이 꺼지는 사이 불빛을 0부터 켜면 다리가 한 번 어두워졌다 밝아졌고, 둘을 겹치면 더 밝아졌음(21-1 31수)
+  // 큐브가 떠나는 칸에 이번 수에 붙는 불, 처음부터 다 켠 불빛
+  // 0부터 켜면 큐브 빛이 꺼지는 사이 한 번 어두워졌다 밝아지는 다리(21-1 31수)
   const catching =
     !dropping && !lifting && has(game.burning, from) && !has(before, from) && !same(from, to)
   // 제자리에서 든 불을 숯에 옮기는 수, 숯에 불이 붙는 동안 넓던 큐브 빛에서 좁은 큐브 빛으로 넘어가는 세기
   // 수 처음에 바로 좁히면 넓은 빛에 보이던 벽이 한 번에 까매졌음(21-3 7수)
   const handing =
     !dropping && prev !== null && same(from, to) && prev.flame > 0 && game.flame !== prev.flame
+  const crossed = handing ? snap(t) : arrived
   const cubeLights = dropping
     ? []
     : [
-        cubeLight(to, game.flame, handing ? snap(t) : arrived),
-        ...(handing ? [cubeLight(from, prev.flame, 1 - snap(t))] : []),
-        ...((arrived < 1 || lifting) && !catching
-          ? [
-              cubeLight(
-                from,
-                prev?.flame ?? game.flame,
-                lifting ? 1 : Math.min(1, (1 - arrived) * 2),
-              ),
-            ]
+        cubeLight(to, game.flame, crossed),
+        ...(crossed < 1 || lifting
+          ? [cubeLight(from, prev?.flame ?? game.flame, lifting ? 1 : 1 - crossed)]
           : []),
       ]
   // 어둠이 걷히는 수의 불빛은 수 처음 세기, 걷히는 내내 불빛 둘레 칸 빛 지도를 다시 그리는 무거운 장면 방지
@@ -194,7 +188,9 @@ const fromAbove = (upper: number[], sides: number[]) => {
   return all === 0 ? 1 : Math.round(Math.min(1, lit(upper) / all) * 20) / 20
 }
 
-const litVeil = (lights: NightLight[], q: Point, h: number) => {
+type RawVeil = Veil & { raw: number[] } // 거의 까만 옆면을 까맣게 바꾸기 전 옆면 빛
+
+const litVeil = (lights: NightLight[], q: Point, h: number): RawVeil => {
   // 빛보다 낮은 칸은 층마다 LOW_LIGHT씩 덜 밝게, 상자 위 빛의 층 셈은 상자 밑 땅 기준
   const above = lights
     .filter((l) => l.h >= h)
@@ -239,14 +235,15 @@ const litVeil = (lights: NightLight[], q: Point, h: number) => {
   const top = cellVeil(above, q.x, q.y)
   const reached = lows.filter((l) => l.weight > 0)
   const rise = reached.length > 0 ? h - Math.max(...reached.map((l) => l.h)) : 0
-  return { top, sides: darkSides(sides), fall: high ? fromAbove(upper, sides) : 1, rise }
+  const fall = high ? fromAbove(upper, sides) : 1
+  return { top, sides: darkSides(sides), raw: sides, fall, rise }
 }
 
 // 빛 지도 저장, 칸에서 본 닿는 빛들의 자리, 넓이, 세기, 높이와 판 끝 변이 같으면 같은 값
 // 빛은 1/8칸씩 옮겨 가 여러 프레임과 여러 칸이 한 값을 씀, 빛이 안 닿는 칸은 다 같은 열쇠
 // 빛보다 높은 칸 여부는 안 닿는 빛까지 따져 옆면 셈이 저장 전과 같음
 const VEIL_CACHE_SIZE = 4000
-const veilCache = new Map<string, Veil>()
+const veilCache = new Map<string, RawVeil>()
 
 // 빛과 칸 사이가 빛보다 높은 벽으로 막힌 경우, 두 칸 떨어진 칸만 사이 칸이 있음
 // 사이가 두 칸에 걸치면 둘 다 높을 때만 막힘
@@ -280,23 +277,28 @@ const veilKey = (lights: NightLight[], q: Point, h: number) => {
 
 // 수 처음과 끝 빛 지도 사이 값, 겹친 두 빛이 다른 빠르기로 바뀌어 수 도중 칸이 어두워졌다 밝아지는 일렁임 방지
 const betweens = new Map<string, Veil>()
-const between = (now: [string, Veil], start: [string, Veil], end: [string, Veil]) => {
+const unlit = ({ top }: Veil) => top.length === 1 && top[0] === 1
+const between = (now: [string, RawVeil], start: [string, Veil], end: [string, Veil]) => {
   const [key, veil] = now
   if (key === start[0] || key === end[0]) return veil
   const id = `${key}~${start[0]}~${end[0]}`
   const hit = betweens.get(id)
   if (hit) return hit
   const at = (list: number[], k: number) => (list.length === 1 ? list[0] : list[k])
-  const fit = (list: number[], a: number[], b: number[]) => {
-    const size = Math.max(list.length, a.length, b.length)
-    const out = Array.from({ length: size }, (_, k) =>
-      Math.min(Math.max(at(list, k), Math.min(at(a, k), at(b, k))), Math.max(at(a, k), at(b, k))),
-    )
+  const fit = (list: number[], a: number[], b: number[], edge = [1]) => {
+    const size = Math.max(list.length, a.length, b.length, edge.length)
+    const out = Array.from({ length: size }, (_, k) => {
+      const [least, most] = [Math.min(at(a, k), at(b, k)), Math.max(at(a, k), at(b, k))]
+      const v = Math.min(Math.max(at(list, k), least), most)
+      return Math.min(v, Math.max(at(edge, k), least))
+    })
     if (out.every((v, k) => v === at(list, k))) return list
     return out.every((v) => v === out[0]) ? [out[0]] : out
   }
   const top = fit(veil.top, start[1].top, end[1].top)
-  const sides = fit(veil.sides, start[1].sides, end[1].sides)
+  // 새로 밝아지거나 다 어두워지는 칸의 벽은 제 밝기까지 윗면 앞 변과 같은 밝기, 윗면만 보이고 벽이 까만 면으로 남는 구간 방지
+  const edge = unlit(start[1]) === unlit(end[1]) ? undefined : top
+  const sides = fit(veil.raw, start[1].sides, end[1].sides, edge)
   const out =
     top === veil.top && sides === veil.sides
       ? veil
@@ -306,7 +308,7 @@ const between = (now: [string, Veil], start: [string, Veil], end: [string, Veil]
   return out
 }
 
-const rawVeil = (game: GameState, all: NightLight[], q: Point, h: number): [string, Veil] => {
+const rawVeil = (game: GameState, all: NightLight[], q: Point, h: number): [string, RawVeil] => {
   const lights = all.filter((l) => !shaded(game, l, q) && !cornered(game, l, q, h))
   // 같은 빛 배치는 저장한 값, 빛 밖 칸과 빛이 안 옮겨 간 프레임은 다시 안 셈
   const key = veilKey(lights, q, h)

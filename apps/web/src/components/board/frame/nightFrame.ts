@@ -18,7 +18,7 @@ import {
   throwOf,
 } from './timeFrame'
 import { type Veil, cubeArrived, nightLights, snap, veilMap } from './veilFrame'
-import { DARK_FROM, NIGHT_CYCLE, isDark, isNightStage, nightBeat, same } from '@/game/rules'
+import { DARK_FROM, NIGHT_CYCLE, isDark, isNightStage, nightBeat } from '@/game/rules'
 import type { GameEvent, GameState, Point } from '@/game/types'
 
 export type NightPhase = 'light' | 'pre' | 'dark'
@@ -250,7 +250,7 @@ export const nightScene = ({
   // 어둠이 걷히는 구간, 해골을 기다려 늦게 걷히는 수는 떠난 칸 빛을 끄는 예외
   const slow = isSlowDawn(game, events)
   const lifting = (ends: Pick<Leg, 'game'>) => nightPhase(ends.game) === 'light' && !slow
-  // 어둠이 내리는 수는 떠난 칸 빛 없는 수 끝 빛 배치, 어두워진 뒤 떠난 칸 빛이 늦게 꺼지는 넓은 빛 방지
+  // 어둠이 내리는 수의 불빛은 수 끝 배치, 어두워진 뒤 늦게 꺼지는 불빛 방지
   // 수 첫 장면은 앞 빛 배치, 빛 지도 바꾸기와 어둠 전환 시작이 한 장면에 겹치는 무거운 장면 방지
   const endLights = from !== 'dark' && to === 'dark' && t > 0
   // 짝 칸으로 건너는 수, 큐브 빛이 도착 칸에 다가갈 때 켜짐
@@ -268,14 +268,13 @@ export const nightScene = ({
     lit ? nightLights(ends.prev, ends.game, edge, cube, edge, dropping, lifting(ends), warped) : []
   const legLights = (settled?: number) =>
     nightLights(leg.prev, leg.game, t, cube, settled, dropping, lifting(leg), warped, lighting)
-  // 도착 칸 큐브 빛과 새로 붙는 불빛의 세기는 큐브가 닿은 몫, 떠나는 칸 빛은 폭발에 밀려 떠나는 칸만
-  const arrivingLights = () => {
-    const arrived = snap(cubeArrived(leg.prev, leg.game, cube, warped))
+  // 새로 붙는 불빛의 세기는 큐브 빛처럼 큐브가 닿은 몫
+  const arrivingLights = (arrived = snap(cubeArrived(leg.prev, leg.game, cube, warped))) => {
     const fire = leg.blown ? 1 : arrived
-    return nightLights(leg.prev, leg.game, 1, cube, arrived, dropping, false, warped, fire).filter(
-      (light) => !light.cube || leg.blown || same(light, leg.game.player),
-    )
+    return nightLights(leg.prev, leg.game, 1, cube, arrived, dropping, false, warped, fire)
   }
+  const edgesOf = (): [NightLight[], NightLight[]] =>
+    endLights ? [arrivingLights(0), arrivingLights(1)] : [edgeLights(0, leg), edgeLights(1, leg)]
 
   return {
     field,
@@ -283,7 +282,7 @@ export const nightScene = ({
     leftBridge: mix(BRIDGE[from], 0),
     veilOf: veilFor(
       lit ? (endLights ? arrivingLights() : legLights()) : [],
-      lit && !endLights && t > 0 && t < 1 ? [edgeLights(0, leg), edgeLights(1, leg)] : undefined,
+      lit && t > 0 && t < 1 ? edgesOf() : undefined,
     ),
     settledVeilOf: (settled) => veilFor(lit ? legLights(settled) : []),
     edgeVeilOf: (edge) =>

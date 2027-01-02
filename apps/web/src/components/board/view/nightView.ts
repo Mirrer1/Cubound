@@ -44,8 +44,8 @@ export const lightVeil = (d: number, wide: boolean) => {
 // 불빛끼리는 더한 밝기, 큐브 빛과 불빛 사이는 밝은 쪽 밝기
 // 큐브 빛까지 더하면 두 빛이 겹친 칸의 층 테두리가 사선 계단 무늬
 const veilAt = (lights: NightLight[], px: number, py: number) => {
-  // 큐브 빛 한 벌(출발 칸과 도착 칸)은 밝은 쪽을 쓰되, 두 빛이 함께 닿는 칸은 넘어가는 동안 약한 쪽 밝기 밑으로 안 떨어짐
-  // (밝은 쪽만 고르면 빛이 넘어가는 동안 두 칸 사이 칸이 잠깐 어두워져 깜빡임)
+  // 큐브 빛 한 벌(출발 칸과 도착 칸)은 세기만큼 나눈 밝기, 둘 다 켜진 몫만 밝은 쪽
+  // 밝은 쪽만 고르면 넘어가는 동안 도착 칸이 빛 띠 없는 어두운 한 판
   const cube: { light: number; weight: number }[] = []
   let rest = 1
   for (const { x, y, wide, weight, cube: own } of lights) {
@@ -54,12 +54,12 @@ const veilAt = (lights: NightLight[], px: number, py: number) => {
     if (own) cube.push({ light, weight })
     else rest *= 1 - weight * light
   }
-  const each = Math.max(0, ...cube.map((c) => c.weight * c.light))
+  const sum = cube.reduce((all, c) => all + c.weight * c.light, 0)
   const both =
     cube.length === 2
-      ? Math.min(cube[0].light, cube[1].light) * Math.min(1, cube[0].weight + cube[1].weight)
+      ? Math.min(cube[0].light, cube[1].light) * Math.max(0, cube[0].weight + cube[1].weight - 1)
       : 0
-  return Math.min(1 - Math.max(each, both), rest)
+  return Math.min(1 - sum + both, rest)
 }
 
 // 빛 가운데에서 이 거리(체비셰프) 밖 칸은 빛이 하나도 안 닿음, 칸 안 가장 가까운 점도 마지막 매듭 밖
