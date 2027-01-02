@@ -139,6 +139,25 @@ describe('eyeScene 멈춘 판', () => {
     expect(eyeLookOf(scene, p(0, 2))).toMatchObject({ shut: 1, afloat: false })
     expect(eyeLookOf(scene, p(2, 2)).lane).toBe('')
   })
+
+  it('어두운 판을 보여 주던 가이드가 닫히면 밝아지는 수처럼 눈 쪽 칸부터 천천히 나타난다', () => {
+    const game = createState(EYE_STAGE)
+    const scene = eyeScene({
+      before: game,
+      game,
+      events: [],
+      moving: false,
+      dropping: false,
+      t: 1,
+      elapsed: 0,
+      guideFrom: nightAt(4, EYE_STAGE),
+    })
+    const [near, far] = [1, 6].map((x) => eyeLookOf(scene, p(x, 2)))
+
+    expect([near.lane, far.lane]).toEqual(['x', 'x-high'])
+    expect([near.seconds, far.seconds]).toEqual([GAZE.dawn, GAZE.dawn])
+    expect(far.late).toBeGreaterThan(near.late)
+  })
 })
 
 describe('eyeScene 움직이는 판', () => {
@@ -166,7 +185,24 @@ describe('eyeScene 움직이는 판', () => {
     expect(during(played, 0).shut).toBe(0)
     expect(near).toBeGreaterThan(0.05)
     expect(far - near).toBeGreaterThan(0.08)
-    expect(far + GAZE.ray).toBeLessThan(0.5)
+    expect(far + GAZE.dawn).toBeLessThan(0.6)
+  })
+
+  it('밝아지는 수에 나타나는 시선만 천천히 진해진다', () => {
+    const seconds = (played: Played, s: number, x: number) =>
+      eyeLookOf(during(played, s), p(x, 2)).seconds
+
+    expect(seconds(step(7), 0.15, 3)).toBe(GAZE.dawn)
+    expect(seconds(step(0), 0.15, 3)).toBe(GAZE.ray)
+    expect(seconds(step(3), 0.15, 3)).toBe(GAZE.ray)
+    expect(eyeLookOf(during(step(7), 0.15), p(1, 3)).seconds).toBe(GAZE.ray)
+  })
+
+  it('밝아져 들킨 큐브는 그 칸 시선이 거의 다 진해진 뒤에 튕긴다', () => {
+    const played = leaveSight()
+    const { event, from } = throwOf(played.events)!
+
+    expect(changeAt(played, event.from)! + GAZE.dawn).toBeLessThan(from + 0.1)
   })
 
   it('도는 판은 밝아지는 동안 돌고 거의 다 돈 뒤 새 쪽 시선만 나타난다', () => {

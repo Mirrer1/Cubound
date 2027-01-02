@@ -18,7 +18,8 @@ export const THROW = {
 }
 
 // 눈꺼풀이 옮겨 가고 눈이 돌고 시선이 나타나는 초, 들킨 칸이 물들고 옅어지는 초
-export const GAZE = { lid: 0.36, turn: 0.42, ray: 0.22, red: 0.2, fade: 0.4 }
+// dawn은 어둠이 걷히며 시선이 나타나는 초, 판 전체를 다시 칠하는 무거운 장면들보다 긴 시간
+export const GAZE = { lid: 0.36, turn: 0.42, ray: 0.22, dawn: 0.42, red: 0.2, fade: 0.4 }
 
 // 새로 뻗은 시선이 닿은 뒤에 칸이 물들게 늦추는 초, 밝아진 수와 구덩이를 메운 수
 export const REACH = { dawn: 0.08, filled: 0.15 }

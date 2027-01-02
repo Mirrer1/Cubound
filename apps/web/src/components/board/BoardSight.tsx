@@ -9,12 +9,13 @@ interface RayProps {
   name: SightName
   on: boolean
   late: number
+  seconds: number
   from: number // 처음 그려질 때의 진하기
 }
 
-const Ray = ({ name, on, late, from }: RayProps) => {
+const Ray = ({ name, on, late, seconds, from }: RayProps) => {
   const shown = { fillOpacity: on ? 1 : 0 }
-  const ref = useFade(shown.fillOpacity, GAZE.ray * 1000, from, 1, late, 'fillOpacity')
+  const ref = useFade(shown.fillOpacity, seconds * 1000, from, 1, late, 'fillOpacity')
 
   return (
     <g ref={ref} style={shown}>
@@ -43,7 +44,7 @@ const Flash = ({ on, dim }: FlashProps) => {
   )
 }
 
-interface BoardSightProps extends Pick<EyeLook, 'lane' | 'late' | 'flash'> {
+interface BoardSightProps extends Pick<EyeLook, 'lane' | 'late' | 'seconds' | 'flash'> {
   x: number
   y: number
   dim: number | null // 어둠 값, --veil과 곱함
@@ -52,7 +53,7 @@ interface BoardSightProps extends Pick<EyeLook, 'lane' | 'late' | 'flash'> {
 }
 
 // 눈이 보는 칸의 그늘과 들킨 칸의 빛, 한 번 지나간 시선은 옅어지는 동안에도 유지
-const BoardSight = ({ x, y, dim, fade, fadeRef, lane, late, flash }: BoardSightProps) => {
+const BoardSight = ({ x, y, dim, fade, fadeRef, lane, late, seconds, flash }: BoardSightProps) => {
   const now = sightsOf(lane)
   const [first] = useState(now)
   const [met, setMet] = useState(now)
@@ -71,6 +72,7 @@ const BoardSight = ({ x, y, dim, fade, fadeRef, lane, late, flash }: BoardSightP
               name={name}
               on={now.includes(name)}
               late={late}
+              seconds={seconds}
               from={first.includes(name) ? 1 : 0}
             />
           ))}

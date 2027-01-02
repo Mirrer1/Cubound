@@ -26,7 +26,7 @@ const SEAT = 0.05
 // 시선이 차례로 바뀔 때 한 칸마다 늦는 ms와 끝 칸까지 늦는 ms의 상한, dawn은 어둠이 끝난 수
 const SPREAD = { cell: 50, all: 240, dawn: 120 }
 // 밝아지는 동안 시선이 나타나기 시작하는 몫, 도는 눈은 거의 다 돈 뒤
-const APPEAR = { open: 0.4, turned: 0.75 }
+const APPEAR = { open: 0.25, turned: 0.75 }
 // 재시작에 옛 시선이 사라지고 새 시선이 나타나기 시작하는 몫
 const RESET = 0.45
 
@@ -47,6 +47,7 @@ export interface EyeLook {
   seen: boolean // 어두운 동안 가이드가 비추는 눈
   lane: string // 이 칸을 지나는 시선 이름, |로 이은 값
   late: number // 시선이 바뀔 때 이 칸이 늦는 ms
+  seconds: number // 이 칸 시선이 나타나고 사라지는 초
   flash: boolean // 들킨 칸에 빛이 켜진 동안
 }
 
@@ -59,6 +60,7 @@ export const NO_EYE: EyeLook = {
   seen: false,
   lane: '',
   late: 0,
+  seconds: GAZE.ray,
   flash: false,
 }
 
@@ -158,6 +160,7 @@ interface EyeView {
   elapsed: number // 이동이 시작한 뒤로 흐른 초
   guide?: Guide
   guideNight?: GameState | null
+  guideFrom?: GameState | null // 가이드가 열리거나 닫히기 전 장면
 }
 
 // 그 순간 판 전체의 눈 값, 눈이 없는 판은 null
@@ -172,6 +175,7 @@ export const eyeScene = ({
   elapsed,
   guide,
   guideNight = null,
+  guideFrom = null,
 }: EyeView) => {
   const shown = guideNight ?? game
   const next = sightsAt(shown)
@@ -179,7 +183,7 @@ export const eyeScene = ({
 
   const live = moving && !dropping
   const last = moving ? sightsAt(before) : next
-  const [from, to] = [nightPhase(moving ? before : shown), nightPhase(shown)]
+  const [from, to] = [nightPhase(moving ? before : (guideFrom ?? shown)), nightPhase(shown)]
   const shift = nightShift(live ? events : [], NO_SWAMP, to)
   // 어둠이 바뀐 몫 0~1, 재시작은 그 연출 전체
   const p = live ? clamp01((elapsed - shift.delay) / (shift.seconds || 1)) : dropping ? t : 1
@@ -188,6 +192,7 @@ export const eyeScene = ({
   const fills = live ? fillsOf(events) : []
   const shove = live && from === 'dark' ? shoveCue(before, game, events) : null
   const first = shove ? sightsAt(shove.state) : next
+  const isDawn = from === 'dark' && to !== 'dark' && (!shove || elapsed < shove.at)
   const late = new Map<string, number>()
   const delay = (cells: Point[], kept: number, all = SPREAD.all) => {
     const each = Math.min(SPREAD.cell, all / Math.max(1, cells.length - kept))
@@ -202,7 +207,7 @@ export const eyeScene = ({
     const now = to === 'dark' ? [] : is.cells
     // 어두워지는 수는 모든 칸이 한꺼번에 옅어지는 시선
     if (to === 'dark') return { ...is, cells: isShifted ? now : old }
-    if (from === 'dark' && (!shove || elapsed < shove.at)) {
+    if (isDawn) {
       const { cells } = first[i]
       delay(cells, 0, SPREAD.dawn)
       return { ...is, cells: p >= (isTurned ? APPEAR.turned : APPEAR.open) ? cells : [] }
@@ -234,6 +239,7 @@ export const eyeScene = ({
     target: to === 'dark' ? guide?.target : undefined,
     lanes,
     late,
+    seconds: isDawn ? GAZE.dawn : GAZE.ray,
     flashes: thrown ? flashesOf(thrown, elapsed) : [],
   }
 }
@@ -242,8 +248,9 @@ export type EyeScene = NonNullable<ReturnType<typeof eyeScene>>
 
 export const eyeLookOf = (scene: EyeScene | null, p: Point): EyeLook => {
   if (!scene) return NO_EYE
-  const { shut, afloat, target, lanes, late, flashes } = scene
+  const { shut, afloat, target, lanes, late, seconds, flashes } = scene
   const eye = scene.eyes.find((e) => same(e, p))
+  const lane = lanes.get(keyOf(p))
   return eye
     ? {
         ...NO_EYE,
@@ -256,8 +263,9 @@ export const eyeLookOf = (scene: EyeScene | null, p: Point): EyeLook => {
     : {
         ...NO_EYE,
         floor: true,
-        lane: (lanes.get(keyOf(p)) ?? []).join('|'),
+        lane: (lane ?? []).join('|'),
         late: late.get(keyOf(p)) ?? 0,
+        seconds: lane ? seconds : GAZE.ray,
         flash: has(flashes, p),
       }
 }

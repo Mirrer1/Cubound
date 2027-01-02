@@ -88,6 +88,7 @@ interface SceneView {
   guideCell?: Point
   guide?: Guide
   guideNight?: GameState | null
+  guideFrom?: GameState | null
 }
 
 // 그 순간 판 전체의 연출 값
@@ -111,6 +112,7 @@ export const sceneFrame = ({
   guideCell,
   guide,
   guideNight,
+  guideFrom,
 }: SceneView) => {
   const moving = t < 1 && prevGame !== null
   const before = moving ? prevGame : game
@@ -619,6 +621,7 @@ export const sceneFrame = ({
       elapsed: fire.elapsed,
       guide,
       guideNight,
+      guideFrom,
     }),
     skull,
     skullFrames,
