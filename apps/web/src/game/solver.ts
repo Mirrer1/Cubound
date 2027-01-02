@@ -76,8 +76,9 @@ export const forSearch = (stage: Stage): Stage => {
 
 // 게임 결과가 같은 상태는 같은 키, deep이 거짓이면 늪 깊이 제외
 const stateKey = (state: GameState, deep = true) => {
-  const filled = state.heights.flatMap((row, y) =>
-    row.flatMap((h, x) => (h === state.stage.heights[y][x] ? [] : [{ x, y }])),
+  // 같은 칸이라도 메운 높이가 다르면 다른 상태
+  const changed = state.heights.flatMap((row, y) =>
+    row.flatMap((h, x) => (h === state.stage.heights[y][x] ? [] : [`${x},${y},${h}`])),
   )
   const leaning = state.leaningLadders.map((l) => `${l.x},${l.y},${l.direction}`).sort()
   // 남은 횟수, 무너져 사라진 칸은 '-', 상자로 메운 칸은 '+'
@@ -89,7 +90,7 @@ const stateKey = (state: GameState, deep = true) => {
     `${state.player.x},${state.player.y}`,
     points(state.boxes),
     points(state.ladders),
-    points(filled),
+    changed.join(' '),
     leaning.join(' '),
     state.carrying === 'ladder',
     ...(cracks.length > 0 ? [cracks.join('')] : []),
@@ -99,12 +100,11 @@ const stateKey = (state: GameState, deep = true) => {
     ...(state.stage.rules?.mushroomWither ? [points(state.mushrooms)] : []),
     // 자란 길이는 메운 칸에 들어 있어 굳는 자리에서만 더하는 굳음 여부
     ...(state.stage.rules?.vineStop ? [state.vines.map((v) => (v.stopped ? 1 : 0)).join('')] : []),
-    // 같은 칸에 여러 번 심으면 메운 칸 자리만으로는 갈리지 않는 높이, 제자리에서 기다린 수도 다른 상태
+    // 심고 제자리에서 기다린 수가 다르면 다른 상태
     ...(state.stage.entities.some((e) => e.type === 'seed')
       ? [
           state.carrying === 'seed',
           points(state.seeds),
-          filled.map(({ x, y }) => `${x},${y},${state.heights[y][x]}`).join(' '),
           state.planted.map(({ x, y, left, rises }) => `${x},${y},${left},${rises}`).join(' '),
         ]
       : []),
@@ -158,10 +158,6 @@ const stateKey = (state: GameState, deep = true) => {
             .sort()
             .join(' '),
         ]
-      : []),
-    // 화약통에 여러 번 깎이거나 갈고리마다 다르게 메워지는 칸의 높이
-    ...(state.stage.entities.some((e) => e.type === 'keg' || e.type === 'hook')
-      ? [filled.map(({ x, y }) => `${state.heights[y][x]}`).join(' ')]
       : []),
     ...(state.trams.length > 0
       ? [state.trams.map(({ at, dir }) => `${at}${dir > 0 ? '+' : '-'}`).join(' ')]

@@ -241,6 +241,23 @@ describe('solve', () => {
     })
   })
 
+  // (1,2)를 낮은 (1,1)에서 메우면 4수, 높은 (2,2)에서 메우면 6수이고 집에는 높게 메워야 닿는 판
+  it('상자로 메운 높이가 다르면 다른 상태로 본다', () => {
+    const stage: Stage = {
+      ...STAGE,
+      heights: [
+        [-1, 0, 1, 1],
+        [-1, 0, 1, 1],
+        [1, -1, 1, 1],
+      ],
+      start: { x: 3, y: 1 },
+      goal: { x: 0, y: 2 },
+      entities: [{ type: 'box', x: 2, y: 1 }],
+    }
+
+    expect(solve(stage)).toMatchObject({ status: 'solved', moves: 8 })
+  })
+
   it('얼음 미끄러짐을 반영해 최소 이동 수를 찾는다', () => {
     const stage: Stage = {
       ...STAGE,
